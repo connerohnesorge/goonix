@@ -6,6 +6,7 @@
 package local
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -88,6 +89,14 @@ func (s *Store) AddTextPath(logicalPath string, narHash string) error {
 // WriteDerivation writes a .drv file using store computation helpers.
 func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 	phys := PhysicalPath(s.Root, drvPath)
+	// The path names the content, so a file that is already there is left
+	// alone. Windows also refuses to rename over a read-only file.
+	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
+		return s.AddTextPath(drvPath, "")
+	}
+	if err := RemoveStoreTree(phys); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
 		return err
 	}

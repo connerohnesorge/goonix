@@ -138,50 +138,48 @@ func (u *narRestorer) entry(nr *gonixnar.Reader, hdr *gonixnar.Header) error {
 }
 
 // createLinks creates the pending symlinks. A link whose target passes
-// through another pending link waits for it, so the target's kind is known
-// when the link is made; links left in a cycle are created as they are.
+// through another pending link is created after it, so the target's kind is
+// known when the link is made; a cycle is created in the order it is reached.
 func (u *narRestorer) createLinks() error {
-	pending := u.links
-	sort.Slice(pending, func(i, j int) bool { return pending[i].path < pending[j].path })
-	for len(pending) > 0 {
-		var later []pendingLink
-		for _, l := range pending {
-			if u.waitsOn(l, pending) {
-				later = append(later, l)
+	sort.Slice(u.links, func(i, j int) bool { return u.links[i].path < u.links[j].path })
+	pending := make(map[string]pendingLink, len(u.links))
+	for _, l := range u.links {
+		pending[l.path] = l
+	}
+	for _, l := range u.links {
+		// chain holds links that wait for the one after them.
+		chain := []pendingLink{l}
+		if _, ok := pending[l.path]; !ok {
+			continue
+		}
+		for len(chain) > 0 {
+			top := chain[len(chain)-1]
+			delete(pending, top.path)
+			if next, ok := u.waitsOn(top, pending); ok {
+				chain = append(chain, next)
 				continue
 			}
-			if err := makeLink(l); err != nil {
+			chain = chain[:len(chain)-1]
+			if err := makeLink(top); err != nil {
 				return err
 			}
 		}
-		if len(later) == len(pending) {
-			for _, l := range later {
-				if err := makeLink(l); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		pending = later
 	}
 	return nil
 }
 
-func (u *narRestorer) waitsOn(l pendingLink, pending []pendingLink) bool {
-	resolved := l.target
-	if !filepath.IsAbs(filepath.FromSlash(resolved)) {
-		resolved = filepath.Join(filepath.Dir(l.path), filepath.FromSlash(resolved))
+// waitsOn returns the pending link that l's target is or passes through.
+func (u *narRestorer) waitsOn(l pendingLink, pending map[string]pendingLink) (pendingLink, bool) {
+	p := l.target
+	if !filepath.IsAbs(filepath.FromSlash(p)) {
+		p = filepath.Join(filepath.Dir(l.path), filepath.FromSlash(p))
 	}
-	resolved = filepath.Clean(resolved)
-	for _, o := range pending {
-		if o.path == l.path {
-			continue
-		}
-		if resolved == o.path || strings.HasPrefix(resolved, o.path+string(filepath.Separator)) {
-			return true
+	for p = filepath.Clean(p); len(p) > len(u.root); p = filepath.Dir(p) {
+		if o, ok := pending[p]; ok {
+			return o, true
 		}
 	}
-	return false
+	return pendingLink{}, false
 }
 
 func makeLink(l pendingLink) error {
@@ -234,3 +232,7 @@ func finalizeNARModes(root string) error {
 // MakeReadOnly gives a store object Nix's permissions: directories 0555,
 // files 0555 when executable and 0444 otherwise. Symlinks are left alone.
 func MakeReadOnly(path string) error { return finalizeNARModes(path) }
+
+// RestoreNAR unpacks the NAR in r at dest, which must not exist, and makes
+// the result read-only. It does not register anything.
+func RestoreNAR(r io.Reader, dest string) error { return unpackNAR(r, dest) }

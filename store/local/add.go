@@ -24,7 +24,11 @@ import (
 
 // AddToStoreText writes a text object and registers it in the DB.
 func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err error) {
-	logicalPath, err = s.pathConfig().StorePathForText(name, contents)
+	refs, err := s.ScanReferences([]byte(contents))
+	if err != nil {
+		return "", err
+	}
+	logicalPath, err = s.pathConfig().StorePathForText(name, contents, refs...)
 	if err != nil {
 		return "", err
 	}
@@ -33,10 +37,6 @@ func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err e
 		return "", err
 	}
 	if err := os.WriteFile(phys, []byte(contents), 0o444); err != nil {
-		return "", err
-	}
-	refs, err := s.ScanReferences([]byte(contents))
-	if err != nil {
 		return "", err
 	}
 	return logicalPath, s.registerPath(logicalPath, "", 0, refs)
@@ -120,30 +120,34 @@ func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string)
 	if err := RemoveStoreTree(phys); err != nil {
 		return err
 	}
-	// Moving a directory updates its ".." entry, which needs write
-	// permission on the directory itself; restore 0555 afterwards.
-	fi, err := os.Lstat(tmp)
-	if err != nil {
+	if err := MoveStoreTree(tmp, phys); err != nil {
 		return err
-	}
-	if fi.IsDir() {
-		if err := os.Chmod(tmp, 0o755); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, phys); err != nil {
-		return err
-	}
-	if fi.IsDir() {
-		if err := os.Chmod(phys, 0o555); err != nil {
-			return err
-		}
 	}
 	refs, err := s.ScanPathReferences(logicalPath)
 	if err != nil {
 		return err
 	}
 	return s.registerPath(logicalPath, got, counted.n, refs)
+}
+
+// MoveStoreTree renames a store object. Moving a directory updates its ".."
+// entry, which needs write permission on the directory itself, so its mode is
+// changed for the move and put back afterwards.
+func MoveStoreTree(from, to string) error {
+	fi, err := os.Lstat(from)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return os.Rename(from, to)
+	}
+	if err := os.Chmod(from, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(from, to); err != nil {
+		return err
+	}
+	return os.Chmod(to, fi.Mode().Perm())
 }
 
 type countingReader struct {

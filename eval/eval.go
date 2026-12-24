@@ -56,6 +56,9 @@ type Evaluator struct {
 	curFile     string
 	importCache map[string]*Value
 
+	// textRefs holds the references of files written by builtins.toFile.
+	textRefs map[string][]string
+
 	copyPathTrace []CopyPathTraceEvent
 
 	forceTrace  bool

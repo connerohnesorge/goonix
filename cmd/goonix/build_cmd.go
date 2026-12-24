@@ -51,7 +51,17 @@ func cmdBuild(args []string) {
 
 	// Files the evaluation adds to the store (builder scripts, toFile, path
 	// coercions) go to the physical store the builder reads from.
-	ev := eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot}).WithExperimental(strings.Fields(*extraXP)...)
+	// A path is complete when it is valid or this evaluation wrote it.
+	seen := map[string]bool{}
+	trusted := func(p string) bool {
+		if seen[p] {
+			return true
+		}
+		seen[p] = true
+		valid, err := st.IsValidPath(p)
+		return err == nil && valid
+	}
+	ev := eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Trusted: trusted}).WithExperimental(strings.Fields(*extraXP)...)
 	ra.apply(ev)
 	expr, curFile, err := ra.expr(rest[0])
 	ev.SetCurFile(curFile)
@@ -155,11 +165,50 @@ func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath stri
 			return err
 		}
 	}
+	for _, src := range gd.InputSources {
+		if err := registerInputSource(st, ev, src, seen); err != nil {
+			return err
+		}
+	}
 	aterm, err := eval.SerializeGoNixDerivation(gd)
 	if err != nil {
 		return err
 	}
 	return st.WriteDerivation(aterm, drvPath)
+}
+
+// registerInputSource makes a file or tree that evaluation wrote to the store
+// valid, after the paths it refers to. Without that, no output could refer to
+// it, builds would not see its references, and gc would never collect it.
+func registerInputSource(st *local.Store, ev *eval.Evaluator, src string, seen map[string]bool) error {
+	if seen[src] {
+		return nil
+	}
+	seen[src] = true
+	valid, err := st.IsValidPath(src)
+	if err != nil || valid {
+		return err
+	}
+	phys := local.PhysicalPath(st.Root, src)
+	if _, err := os.Lstat(phys); err != nil {
+		// Not written by this evaluation. It matters only if a derivation
+		// that needs it is built, and that build reports it.
+		return nil
+	}
+	refs := ev.TextReferences(src)
+	for _, ref := range refs {
+		if err := registerInputSource(st, ev, ref, seen); err != nil {
+			return err
+		}
+	}
+	if err := local.MakeReadOnly(phys); err != nil {
+		return err
+	}
+	narHash, narSize, err := local.NarHashAndSize(phys)
+	if err != nil {
+		return err
+	}
+	return st.RegisterValidPath(src, narHash, narSize, refs)
 }
 
 // stringList is a repeatable string flag.

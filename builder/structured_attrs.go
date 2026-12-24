@@ -558,8 +558,9 @@ func (b *Builder) outputClosure(start string, outPaths map[string]string, infos 
 			return nil
 		}
 		seen[p] = struct{}{}
-		if name, ok := byPath[p]; ok {
-			info := infos[name]
+		// A sibling that was valid before this build has no info here and is
+		// looked up like any other store path.
+		if info, ok := infos[byPath[p]]; ok {
 			size += info.narSize
 			for _, ref := range info.refs {
 				if err := walk(ref); err != nil {

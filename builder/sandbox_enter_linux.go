@@ -31,6 +31,7 @@ type sandboxSpec struct {
 	StorePhys  string   `json:"storePhys"`
 	BuildDir   string   `json:"buildDir"`
 	Sentinel   string   `json:"sentinel"`
+	Root       string   `json:"root"`
 	Builder    string   `json:"builder"`
 	Args       []string `json:"args"`
 	Env        []string `json:"env"`
@@ -109,11 +110,7 @@ func sandboxSetup() error {
 	}
 	defer sentinel.Close()
 
-	root, err := os.MkdirTemp("", "goonix-sandbox-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(root)
+	root := spec.Root
 	for _, d := range []string{"bin", "dev", "nix/store", "tmp", "proc", "old", "build"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			return err
@@ -274,14 +271,14 @@ func setupSandboxDevAndEtc(root string, isolateNet bool) error {
 		return err
 	}
 	// A private devpts with its own ptmx. When the kernel refuses a new
-	// devpts instance in this namespace, Nix falls back to no ptys too.
+	// devpts instance in this namespace, the build runs without ptys.
 	if err := unix.Mount("none", filepath.Join(root, "dev/pts"), "devpts", 0, "newinstance,mode=0620"); err == nil {
 		if err := os.Symlink("/dev/pts/ptmx", filepath.Join(root, "dev/ptmx")); err != nil {
 			return err
 		}
 		_ = os.Chmod(filepath.Join(root, "dev/pts/ptmx"), 0o666)
 	}
-	if err := os.Chmod(filepath.Join(root, "tmp"), 0o1777); err != nil {
+	if err := os.Chmod(filepath.Join(root, "tmp"), 0o777|os.ModeSticky); err != nil {
 		return err
 	}
 	files := map[string]string{
@@ -294,9 +291,11 @@ func setupSandboxDevAndEtc(root string, isolateNet bool) error {
 	}
 	if isolateNet {
 		files["etc/hosts"] = "127.0.0.1 localhost\n::1 localhost\n"
+	} else {
+		files["etc/nsswitch.conf"] = "hosts: files dns\nservices: files\n"
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o444); err != nil {
 			return err
 		}
 	}
@@ -311,8 +310,27 @@ func setupSandboxDevAndEtc(root string, isolateNet bool) error {
 				return err
 			}
 		}
+		if ca := hostCAFile(); ca != "" {
+			if err := bindFileRO(ca, filepath.Join(root, "etc/ssl/certs/ca-certificates.crt")); err != nil {
+				return err
+			}
+		}
 	}
-	return nil
+	return os.Chmod(filepath.Join(root, "etc"), 0o555)
+}
+
+// hostCAFile is the certificate bundle a fixed-output build gets, found the
+// way Nix picks its ssl-cert-file setting. It is empty when there is none.
+func hostCAFile() string {
+	for _, p := range []string{os.Getenv("NIX_SSL_CERT_FILE"), os.Getenv("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt", "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt"} {
+		if p == "" {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+	}
+	return ""
 }
 
 func mountClosurePath(root, phys string) error {

@@ -52,13 +52,30 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 	if !ok {
 		return unpackErr("derivation defines no 'out' output")
 	}
+	if len(outPaths) != 1 {
+		return unpackErr("derivation must have only the output 'out'")
+	}
 	storeDir := b.Store.Config().LogicalStoreDir()
+	inputs := map[string]bool{}
+	for _, p := range b.closurePhys(d, outPaths) {
+		inputs[p] = true
+	}
 	archives := make([]string, 0, len(srcs))
 	for _, s := range srcs {
 		if !strings.HasPrefix(s, storeDir+"/") || strings.Contains(strings.TrimPrefix(s, storeDir+"/"), "/") {
 			return unpackErr("'srcs' entry is not a store path: %s", s)
 		}
-		archives = append(archives, local.PhysicalPath(b.Store.Root, s))
+		archive := local.PhysicalPath(b.Store.Root, s)
+		if !inputs[archive] {
+			return unpackErr("'srcs' entry is not an input of the derivation: %s", s)
+		}
+		// Opening a symlink could read a file outside the store.
+		if fi, err := os.Lstat(archive); err != nil {
+			return unpackErr("%s", err)
+		} else if !fi.Mode().IsRegular() {
+			return unpackErr("'srcs' entry is not a regular file: %s", s)
+		}
+		archives = append(archives, archive)
 	}
 	phys := local.PhysicalPath(b.Store.Root, outPath)
 	if err := local.RemoveStoreTree(phys); err != nil {
@@ -76,6 +93,12 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 	}
 	if err := local.MakeReadOnly(phys); err != nil {
 		return err
+	}
+	if isFixedOutput(d) {
+		if err := checkFixedOutput(drvPath, d, outPath, phys); err != nil {
+			_ = local.RemoveStoreTree(phys)
+			return err
+		}
 	}
 	refs, err := b.Store.ScanPathReferences(outPath)
 	if err != nil {
@@ -293,6 +316,9 @@ func (u *unpacker) copyLink(kind, name, linkname, from, to string) error {
 		return err
 	}
 	if fi.IsDir() {
+		if to == from || strings.HasPrefix(to, from+string(filepath.Separator)) {
+			return fmt.Errorf("%s points at a directory that contains it: %s -> %s", kind, name, linkname)
+		}
 		if err := u.charge(0); err != nil {
 			return err
 		}

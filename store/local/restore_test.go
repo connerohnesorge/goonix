@@ -2,9 +2,11 @@ package local
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/connerohnesorge/goonix/store"
 )
@@ -93,5 +95,35 @@ func TestNARRestoreFlatExecutable(t *testing.T) {
 	}
 	if !bytes.Equal(got.Bytes(), want.Bytes()) {
 		t.Fatal("flat executable did not round-trip")
+	}
+}
+
+// Restoring links takes time proportional to their number, also when each one
+// points at the next, and a link is made after the link it goes through.
+func TestNARRestoreManyLinks(t *testing.T) {
+	const n = 5000
+	u := &narRestorer{root: t.TempDir()}
+	for i := range n {
+		u.links = append(u.links, pendingLink{
+			target: fmt.Sprintf("l%05d", i+1),
+			path:   filepath.Join(u.root, fmt.Sprintf("l%05d", i)),
+		})
+	}
+	// The end of the chain points back at the start.
+	u.links[n-1].target = "l00000"
+	start := time.Now()
+	if err := u.createLinks(); err != nil {
+		t.Fatal(err)
+	}
+	// The quadratic version needed minutes for less than half of this.
+	if d := time.Since(start); d > 30*time.Second {
+		t.Errorf("%d links took %s", n, d)
+	}
+	entries, err := os.ReadDir(u.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != n {
+		t.Fatalf("created %d links, want %d", len(entries), n)
 	}
 }

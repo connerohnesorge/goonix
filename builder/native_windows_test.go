@@ -76,3 +76,29 @@ func TestNativeBuilderRefusesForeignSystem(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// A relative store root still gives the builder absolute output paths.
+func TestNativeBuilderRelativeStoreRoot(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	st, err := local.OpenStore("rel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	err = realiseAttrs(t, st, `{
+	  name = "rel-out";
+	  system = "x86_64-windows";
+	  builder = "C:\\Windows\\System32\\cmd.exe";
+	  args = [ "/c" "echo hi> %out%" ];
+	}`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -39,21 +39,33 @@ func mapLogicalStorePath(physRoot, path string) string {
 func readFileChroot(physRoot, path string) ([]byte, error) {
 	mapped := mapLogicalStorePath(physRoot, path)
 	b, err := os.ReadFile(mapped)
-	if err == nil || physRoot == "" || !strings.HasPrefix(path, store.DefaultStoreDir+"/") {
-		return b, err
+	if fallBackToHost(physRoot, path, err) {
+		return os.ReadFile(path)
 	}
-	if !os.IsNotExist(err) {
-		return b, err
-	}
-	return os.ReadFile(path)
+	return b, err
 }
 
 func readDirChroot(physRoot, path string) ([]fs.DirEntry, error) {
-	return os.ReadDir(mapLogicalStorePath(physRoot, path))
+	entries, err := os.ReadDir(mapLogicalStorePath(physRoot, path))
+	if fallBackToHost(physRoot, path, err) {
+		return os.ReadDir(path)
+	}
+	return entries, err
 }
 
 func statChroot(physRoot, path string) (fs.FileInfo, error) {
-	return os.Stat(mapLogicalStorePath(physRoot, path))
+	fi, err := os.Stat(mapLogicalStorePath(physRoot, path))
+	if fallBackToHost(physRoot, path, err) {
+		return os.Stat(path)
+	}
+	return fi, err
+}
+
+// fallBackToHost reports whether a read of path that failed with err in the
+// physical store should be tried in the host's own /nix/store. The files being
+// evaluated can live there, as nixpkgs does on NixOS.
+func fallBackToHost(physRoot, path string, err error) bool {
+	return os.IsNotExist(err) && mapLogicalStorePath(physRoot, path) != path
 }
 
 func realiseChroot(physRoot, storePath string, produce func() error) error {
@@ -148,6 +160,10 @@ func storePathMaterialised(storePath string) bool {
 // local.OpenStore's physical layout (PhysRoot/store/<basename>).
 type ChrootIOEffects struct {
 	PhysRoot string
+	// Trusted, when set, reports whether a store path is known to be complete.
+	// Any other path is written again, so what an interrupted run left there is
+	// replaced. When nil, a path that exists is taken as complete.
+	Trusted func(storePath string) bool
 }
 
 func (e ChrootIOEffects) ReadFile(path string) ([]byte, error) {
@@ -171,7 +187,13 @@ func (e ChrootIOEffects) physicalStorePath(logical string) string {
 }
 
 func (e ChrootIOEffects) RealiseStorePath(storePath string, produce func() error) error {
-	return realiseChroot(e.PhysRoot, storePath, produce)
+	if e.Trusted == nil {
+		return realiseChroot(e.PhysRoot, storePath, produce)
+	}
+	if e.Trusted(storePath) {
+		return nil
+	}
+	return produce()
 }
 
 func defaultEffects() Effects {

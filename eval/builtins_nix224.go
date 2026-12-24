@@ -45,12 +45,6 @@ func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, erro
 	}
 	phys := ev.physicalStorePath(logical)
 	err = ev.Effects.RealiseStorePath(logical, func() error {
-		if storePathMaterialised(phys) {
-			return nil
-		}
-		if err := os.RemoveAll(phys); err != nil && !os.IsNotExist(err) {
-			return err
-		}
 		return store.CopyPathToStore(sourceDir, phys)
 	})
 	if err != nil {

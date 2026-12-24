@@ -7,8 +7,6 @@ package local
 import (
 	"sort"
 
-	"github.com/nix-community/go-nix/pkg/storepath/references"
-
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -34,7 +32,7 @@ func (s *Store) scanReferences(data []byte, extra []string) ([]string, error) {
 
 // newReferenceScanner returns a scanner over the registered paths plus extra,
 // or nil when there is nothing to look for.
-func (s *Store) newReferenceScanner(extra []string) (*references.ReferenceScanner, error) {
+func (s *Store) newReferenceScanner(extra []string) (*referenceScanner, error) {
 	candidates, err := s.listValidPaths()
 	if err != nil {
 		return nil, err
@@ -56,7 +54,7 @@ func (s *Store) newReferenceScanner(extra []string) (*references.ReferenceScanne
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	return references.NewReferenceScanner(candidates)
+	return newScanner(candidates), nil
 }
 
 // ScanPathReferences scans a store object (file or directory tree) for references

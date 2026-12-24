@@ -302,8 +302,19 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 		return err
 	}
 	physOuts := make(map[string]string, len(outPaths))
+	missing, err := b.missingOutputs(outPaths)
+	if err != nil {
+		return err
+	}
+	missingPhys := make(map[string]string, len(missing))
 	for name, logical := range outPaths {
-		physOuts[name] = local.PhysicalPath(b.Store.Root, logical)
+		// The builder runs in another directory, so its outputs need the
+		// absolute store directory it also gets as NIX_STORE.
+		physOuts[name] = filepath.Join(storeDir, filepath.Base(logical))
+		if _, ok := missing[name]; !ok {
+			continue
+		}
+		missingPhys[name] = physOuts[name]
 		if err := local.RemoveStoreTree(physOuts[name]); err != nil {
 			return err
 		}
@@ -327,25 +338,33 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 			return err
 		}
 	}
-	if err := spawnNative(sp); err != nil {
-		removePhysOutputs(physOuts)
+	restore, err := stashValidOutputs(physOuts, missing)
+	if err != nil {
 		return err
 	}
-	var missing []string
-	for name, p := range physOuts {
+	spawnErr := spawnNative(sp)
+	if err := restore(); err != nil {
+		return err
+	}
+	if spawnErr != nil {
+		removePhysOutputs(missingPhys)
+		return spawnErr
+	}
+	var absent []string
+	for name, p := range missingPhys {
 		if _, err := os.Lstat(p); err != nil {
-			missing = append(missing, name)
+			absent = append(absent, name)
 		}
 	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		removePhysOutputs(physOuts)
-		return fmt.Errorf("builder for '%s' failed to produce output path for output '%s'", drvPath, strings.Join(missing, "', '"))
+	if len(absent) > 0 {
+		sort.Strings(absent)
+		removePhysOutputs(missingPhys)
+		return fmt.Errorf("builder for '%s' failed to produce output path for output '%s'", drvPath, strings.Join(absent, "', '"))
 	}
-	for _, p := range physOuts {
+	for _, p := range missingPhys {
 		if err := local.MakeReadOnly(p); err != nil {
 			return err
 		}
 	}
-	return b.registerRunOutputs(drvPath, d, outPaths, physOuts)
+	return b.registerRunOutputs(drvPath, d, outPaths, missing, missingPhys)
 }
