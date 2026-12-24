@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -163,8 +164,33 @@ func (s *Store) CollectGarbage() (deleted []string, err error) {
 		}
 		deleted = append(deleted, p)
 	}
+	if err := s.removeLeftovers(); err != nil {
+		return nil, err
+	}
 	sort.Strings(deleted)
 	return deleted, nil
+}
+
+// removeLeftovers deletes lock files, and temporary directories that
+// interrupted runs left in the store. The caller holds gc.lock exclusively, so
+// nothing uses them.
+func (s *Store) removeLeftovers() error {
+	if err := os.RemoveAll(s.locksDir()); err != nil {
+		return err
+	}
+	dir := filepath.Join(s.Root, "store")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if slices.ContainsFunc(tempPrefixes, func(p string) bool { return strings.HasPrefix(e.Name(), p) }) {
+			if err := RemoveStoreTree(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // LockForBuild holds gc.lock shared until the returned function is called.

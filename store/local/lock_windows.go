@@ -8,16 +8,14 @@ package local
 
 import (
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/windows"
 )
 
-// lockGC takes a LockFileEx lock on <root>/gc.lock: exclusive for garbage
-// collection, shared for builds. It blocks until the lock is free, like the
-// flock the Unix store takes.
-func (s *Store) lockGC(exclusive bool) (func(), error) {
-	f, err := os.OpenFile(filepath.Join(s.Root, "gc.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+// lockFile takes a LockFileEx lock on path, creating the file. It blocks until
+// the lock is free, like the flock taken on Unix.
+func lockFile(path string, exclusive bool) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
 	}

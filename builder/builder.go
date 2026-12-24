@@ -136,7 +136,7 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		if !ok {
 			return fmt.Errorf("derivation '%s' does not have wanted outputs '%s'", drvPath, name)
 		}
-		valid, err := b.Store.IsValidPath(p)
+		valid, err := b.Store.HasPath(p)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		return fmt.Errorf("build %s: %w", drvPath, err)
 	}
 	for _, name := range names {
-		valid, err := b.Store.IsValidPath(outPaths[name])
+		valid, err := b.Store.HasPath(outPaths[name])
 		if err != nil {
 			return err
 		}
@@ -191,6 +191,27 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	if len(missing) == 0 || b.trySubstituteOutputs(missing) {
 		return nil
 	}
+	// From here on only this process may write the outputs. Another one may
+	// have built them while this one waited.
+	locked := make([]string, 0, len(outPaths))
+	for _, p := range outPaths {
+		locked = append(locked, p)
+	}
+	unlock, err := b.Store.LockPaths(locked...)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if missing, err = b.missingOutputs(outPaths); err != nil || len(missing) == 0 {
+		return err
+	}
+	// closurePhys leaves out what is not there, and a builder can miss a file
+	// and still succeed.
+	for _, src := range d.InputSources {
+		if _, err := os.Lstat(local.PhysicalPath(b.Store.Root, src)); err != nil {
+			return fmt.Errorf("input source '%s' is not in the store: %w", src, err)
+		}
+	}
 	if d.Builder == builtinUnpack {
 		return b.buildBuiltinUnpack(drvPath, d, outPaths)
 	}
@@ -204,7 +225,7 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 func (b *Builder) missingOutputs(outPaths map[string]string) (map[string]string, error) {
 	missing := map[string]string{}
 	for name, p := range outPaths {
-		ok, err := b.Store.IsValidPath(p)
+		ok, err := b.Store.HasPath(p)
 		if err != nil {
 			return nil, err
 		}
@@ -252,11 +273,14 @@ func (b *Builder) buildFixedOutput(drvPath string, d *gonixdrv.Derivation, outPa
 	outPath := outPaths["out"]
 	phys := local.PhysicalPath(b.Store.Root, outPath)
 	if d.Builder == "builtin:fetchurl" {
+		if err := local.RemoveStoreTree(phys); err != nil {
+			return err
+		}
 		if err := b.fetchFixedOutputURL(drvPath, d, phys); err != nil {
 			return err
 		}
 	} else {
-		ok, err := b.Store.IsValidPath(outPath)
+		ok, err := b.Store.HasPath(outPath)
 		if err != nil {
 			return err
 		}
@@ -477,22 +501,31 @@ func (b *Builder) fetchOneURLOnce(d *gonixdrv.Derivation, rawURL, phys string) e
 	}
 	body := &fetchReader{r: r}
 	if d.Env["unpack"] == "1" {
-		return body.wrap(unpackFetched(body, rawURL, phys))
-	}
-	f, err := os.OpenFile(phys, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, body)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return body.wrap(err)
+		if err := unpackFetched(body, rawURL, phys); err != nil {
+			return body.wrap(err)
+		}
+	} else {
+		f, err := os.OpenFile(phys, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, body)
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return body.wrap(err)
+		}
 	}
 	if d.Env["executable"] == "1" {
-		if err := store.MarkExecutable(phys); err != nil {
+		fi, err := os.Lstat(phys)
+		if err != nil {
 			return err
+		}
+		if fi.Mode().IsRegular() {
+			if err := store.MarkExecutable(phys); err != nil {
+				return err
+			}
 		}
 	}
 	return local.MakeReadOnly(phys)
@@ -628,7 +661,7 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 			return err
 		}
 		cmd.Env = env
-		restore, err := stashValidOutputs(physOuts, missing)
+		restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
 		if err != nil {
 			return err
 		}
@@ -646,37 +679,55 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 
 // stashValidOutputs moves the outputs that are already valid out of the way
 // of a builder that writes straight into the physical store. The returned
-// function puts them back over whatever the builder wrote there.
-func stashValidOutputs(physOuts, missing map[string]string) (func() error, error) {
-	stashed := map[string]string{}
+// function puts them back over whatever the builder wrote there. They are not
+// valid in between, so a run that is killed leaves outputs to build again and
+// not wrong ones.
+func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]string) (func() error, error) {
+	type stash struct {
+		logical, phys, dir string
+		meta               local.PathMeta
+	}
+	var stashed []stash
 	restore := func() error {
 		var errs []error
-		for phys, dir := range stashed {
-			err := local.RemoveStoreTree(phys)
+		for _, s := range stashed {
+			err := local.RemoveStoreTree(s.phys)
 			if err == nil {
-				err = local.MoveStoreTree(filepath.Join(dir, "out"), phys)
+				err = local.MoveStoreTree(filepath.Join(s.dir, "out"), s.phys)
+			}
+			if err == nil {
+				err = b.Store.RegisterValidPath(s.logical, s.meta.NarHash, s.meta.NarSize, s.meta.Refs)
 			}
 			if err != nil {
-				errs = append(errs, fmt.Errorf("restoring '%s' from '%s': %w", phys, dir, err))
+				errs = append(errs, fmt.Errorf("restoring '%s' from '%s': %w", s.logical, s.dir, err))
 				continue
 			}
-			_ = os.RemoveAll(dir)
+			_ = os.RemoveAll(s.dir)
 		}
 		return errors.Join(errs...)
 	}
-	for name, phys := range physOuts {
+	for name, logical := range outPaths {
 		if _, ok := missing[name]; ok {
 			continue
 		}
-		dir, err := os.MkdirTemp(filepath.Dir(phys), ".valid-")
+		s := stash{logical: logical, phys: physOuts[name]}
+		var err error
+		if s.meta, err = b.Store.QueryPathMeta(logical); err != nil {
+			return nil, errors.Join(err, restore())
+		}
+		if s.dir, err = os.MkdirTemp(filepath.Dir(s.phys), local.ValidStashPrefix); err != nil {
+			return nil, errors.Join(err, restore())
+		}
+		if err = b.Store.Invalidate(logical); err == nil {
+			if err = local.MoveStoreTree(s.phys, filepath.Join(s.dir, "out")); err != nil {
+				err = errors.Join(err, b.Store.RegisterValidPath(logical, s.meta.NarHash, s.meta.NarSize, s.meta.Refs))
+			}
+		}
 		if err != nil {
+			_ = os.Remove(s.dir)
 			return nil, errors.Join(err, restore())
 		}
-		if err := local.MoveStoreTree(phys, filepath.Join(dir, "out")); err != nil {
-			_ = os.RemoveAll(dir)
-			return nil, errors.Join(err, restore())
-		}
-		stashed[phys] = dir
+		stashed = append(stashed, s)
 	}
 	return restore, nil
 }

@@ -160,10 +160,9 @@ func storePathMaterialised(storePath string) bool {
 // local.OpenStore's physical layout (PhysRoot/store/<basename>).
 type ChrootIOEffects struct {
 	PhysRoot string
-	// Trusted, when set, reports whether a store path is known to be complete.
-	// Any other path is written again, so what an interrupted run left there is
-	// replaced. When nil, a path that exists is taken as complete.
-	Trusted func(storePath string) bool
+	// Place, when set, decides whether storePath has to be written, and calls
+	// produce to do so. When nil, a path that exists is taken as complete.
+	Place func(storePath string, produce func() error) error
 }
 
 func (e ChrootIOEffects) ReadFile(path string) ([]byte, error) {
@@ -187,13 +186,10 @@ func (e ChrootIOEffects) physicalStorePath(logical string) string {
 }
 
 func (e ChrootIOEffects) RealiseStorePath(storePath string, produce func() error) error {
-	if e.Trusted == nil {
-		return realiseChroot(e.PhysRoot, storePath, produce)
+	if e.Place != nil {
+		return e.Place(storePath, produce)
 	}
-	if e.Trusted(storePath) {
-		return nil
-	}
-	return produce()
+	return realiseChroot(e.PhysRoot, storePath, produce)
 }
 
 func defaultEffects() Effects {

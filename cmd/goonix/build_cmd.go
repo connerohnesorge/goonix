@@ -51,17 +51,28 @@ func cmdBuild(args []string) {
 
 	// Files the evaluation adds to the store (builder scripts, toFile, path
 	// coercions) go to the physical store the builder reads from.
-	// A path is complete when it is valid or this evaluation wrote it.
-	seen := map[string]bool{}
-	trusted := func(p string) bool {
-		if seen[p] {
-			return true
-		}
-		seen[p] = true
-		valid, err := st.IsValidPath(p)
-		return err == nil && valid
+	// Garbage collection waits from here on: evaluation already relies on
+	// paths that are in the store.
+	unlock, err := st.LockForBuild()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	ev := eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Trusted: trusted}).WithExperimental(strings.Fields(*extraXP)...)
+	defer unlock()
+
+	var ev *eval.Evaluator
+	placed := map[string]bool{}
+	place := func(p string, produce func() error) error {
+		if placed[p] {
+			return nil
+		}
+		if err := placeSource(st, p, func() []string { return ev.TextReferences(p) }, produce); err != nil {
+			return err
+		}
+		placed[p] = true
+		return nil
+	}
+	ev = eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place}).WithExperimental(strings.Fields(*extraXP)...)
 	ra.apply(ev)
 	expr, curFile, err := ra.expr(rest[0])
 	ev.SetCurFile(curFile)
@@ -165,11 +176,6 @@ func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath stri
 			return err
 		}
 	}
-	for _, src := range gd.InputSources {
-		if err := registerInputSource(st, ev, src, seen); err != nil {
-			return err
-		}
-	}
 	aterm, err := eval.SerializeGoNixDerivation(gd)
 	if err != nil {
 		return err
@@ -177,30 +183,27 @@ func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath stri
 	return st.WriteDerivation(aterm, drvPath)
 }
 
-// registerInputSource makes a file or tree that evaluation wrote to the store
-// valid, after the paths it refers to. Without that, no output could refer to
-// it, builds would not see its references, and gc would never collect it.
-func registerInputSource(st *local.Store, ev *eval.Evaluator, src string, seen map[string]bool) error {
-	if seen[src] {
-		return nil
-	}
-	seen[src] = true
-	valid, err := st.IsValidPath(src)
-	if err != nil || valid {
+// placeSource writes a file or tree that evaluation adds to the store and makes
+// it valid. Without that, no output could refer to it, builds would not see its
+// references, and gc would never collect it. A path that is not valid yet is
+// written again: what is there may be half a copy from an interrupted run. The
+// lock keeps another goonix from replacing a path that is already in use.
+func placeSource(st *local.Store, p string, refs func() []string, produce func() error) error {
+	if ok, err := st.HasPath(p); err != nil || ok {
 		return err
 	}
-	phys := local.PhysicalPath(st.Root, src)
-	if _, err := os.Lstat(phys); err != nil {
-		// Not written by this evaluation. It matters only if a derivation
-		// that needs it is built, and that build reports it.
-		return nil
+	unlock, err := st.LockPaths(p)
+	if err != nil {
+		return err
 	}
-	refs := ev.TextReferences(src)
-	for _, ref := range refs {
-		if err := registerInputSource(st, ev, ref, seen); err != nil {
-			return err
-		}
+	defer unlock()
+	if ok, err := st.HasPath(p); err != nil || ok {
+		return err
 	}
+	if err := produce(); err != nil {
+		return err
+	}
+	phys := local.PhysicalPath(st.Root, p)
 	if err := local.MakeReadOnly(phys); err != nil {
 		return err
 	}
@@ -208,7 +211,7 @@ func registerInputSource(st *local.Store, ev *eval.Evaluator, src string, seen m
 	if err != nil {
 		return err
 	}
-	return st.RegisterValidPath(src, narHash, narSize, refs)
+	return st.RegisterValidPath(p, narHash, narSize, refs())
 }
 
 // stringList is a repeatable string flag.

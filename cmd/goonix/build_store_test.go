@@ -12,7 +12,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
@@ -274,9 +276,26 @@ func TestBuildFetchurlExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(nar.Bytes())
-	out := r.mustBuild(`import <nix/fetchurl.nix> {
+	fetch := `import <nix/fetchurl.nix> {
 	  name = "tool"; url = "file://` + src + `"; executable = true; sha256 = "` + hex.EncodeToString(sum[:]) + `";
-	}`)["out"]
+	}`
+	// A link that is in the way is replaced and not written through.
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := exec.Command(r.bin, "eval", writeNix(t, "\"${"+fetch+"}\"")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.open()
+	if err := os.Symlink(victim, r.phys(strings.TrimSpace(string(listed)))); err != nil {
+		t.Fatal(err)
+	}
+	out := r.mustBuild(fetch)["out"]
+	if b, err := os.ReadFile(victim); err != nil || string(b) != "mine" {
+		t.Errorf("file outside the store is now %q (%v)", b, err)
+	}
 	fi, err := os.Lstat(r.phys(out))
 	if err != nil {
 		t.Fatal(err)
@@ -334,5 +353,112 @@ func writeTar(t *testing.T, path string, hdrs ...*tar.Header) {
 	}
 	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Builds that start together in one store all see the whole source.
+func TestBuildConcurrentRunsShareSource(t *testing.T) {
+	r := newBuildRig(t)
+	src := filepath.Join(t.TempDir(), "big")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const files = 400
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(src, fmt.Sprint(i)), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for i := range 6 {
+		// Half of them build the same derivation.
+		file := writeNix(t, fmt.Sprintf(`derivation {
+		  name = "count-%d"; system = "x86_64-linux"; builder = "/bin/sh"; src = %s;
+		  args = [ "-c" "n=0; for f in $src/*; do read l < $f && n=$((n+1)); done; echo $n > $out" ];
+		}`, i/2, src))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			args := append([]string{"build", "--store", r.store}, r.args...)
+			out, err := exec.Command(r.bin, append(args, file)...).CombinedOutput()
+			if err != nil {
+				t.Errorf("goonix build: %v\n%s", err, out)
+				return
+			}
+			p := strings.TrimPrefix(strings.TrimSpace(string(out[bytes.LastIndex(out, []byte("out=/nix")):])), "out=")
+			if body, err := os.ReadFile(r.phys(p)); err != nil || string(body) != fmt.Sprintln(files) {
+				t.Errorf("builder saw %q files (%v), want %d", body, err, files)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// A path that is registered but gone from disk is written again.
+func TestBuildRestoresDeletedSource(t *testing.T) {
+	r := newBuildRig(t)
+	src := filepath.Join(t.TempDir(), "src.txt")
+	if err := os.WriteFile(src, []byte("hi\n"), 0o645); err != nil {
+		t.Fatal(err)
+	}
+	expr := func(name string) string {
+		return `derivation { name = "` + name + `"; system = "x86_64-linux"; builder = "/bin/sh"; src = ` + src + `;
+		  args = [ "-c" "read l < $src; [ -x $src ] && l=$l-exec; echo $l > $out" ]; }`
+	}
+	// Mode 0645 is not executable to Nix, which looks at the owner bit.
+	if got := r.read(r.mustBuild(expr("first"))["out"]); got != "hi\n" {
+		t.Errorf("out %q", got)
+	}
+	logical, err := store.Config{}.StorePathForFilesystemPath(src, "src.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(r.phys(logical)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.read(r.mustBuild(expr("second"))["out"]); got != "hi\n" {
+		t.Errorf("out %q", got)
+	}
+}
+
+// gc waits for a build that is still evaluating.
+func TestGCWaitsForEvaluation(t *testing.T) {
+	r := newBuildRig(t)
+	st := r.open()
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := exec.Command("mkfifo", fifo).Run(); err != nil {
+		t.Skip("no mkfifo")
+	}
+	file := writeNix(t, `derivation { name = "slow-eval"; system = "x86_64-linux"; builder = "/bin/sh";
+	  text = builtins.readFile `+fifo+`; args = [ "-c" "echo $text > $out" ]; }`)
+	args := append([]string{"build", "--store", r.store}, r.args...)
+	build := exec.Command(r.bin, append(args, file)...)
+	if err := build.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Opening the fifo for writing returns once evaluation reads it.
+	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	collected := make(chan error, 1)
+	go func() {
+		_, err := st.CollectGarbage()
+		collected <- err
+	}()
+	select {
+	case err := <-collected:
+		t.Errorf("gc finished during evaluation (%v)", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if _, err := w.WriteString("done"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := build.Wait(); err != nil {
+		t.Error(err)
+	}
+	if err := <-collected; err != nil {
+		t.Error(err)
 	}
 }

@@ -211,7 +211,8 @@ func finalizeNARModes(root string) error {
 		if err != nil {
 			return err
 		}
-		if info.Mode().Perm()&0o111 != 0 {
+		// As in Nix, only the owner bit makes a file executable.
+		if info.Mode().Perm()&0o100 != 0 {
 			return os.Chmod(p, 0o555)
 		}
 		return os.Chmod(p, 0o444)

@@ -8,15 +8,15 @@ package local
 
 import (
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
 
-// lockGC takes a flock on <root>/gc.lock: exclusive for garbage collection,
-// shared for builds. It blocks until the lock is free.
-func (s *Store) lockGC(exclusive bool) (func(), error) {
-	f, err := os.OpenFile(filepath.Join(s.Root, "gc.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+// lockFile takes a flock on path, creating the file. It blocks until the lock
+// is free. The lock belongs to this call: taking it twice deadlocks, also
+// within one process.
+func lockFile(path string, exclusive bool) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
 	}

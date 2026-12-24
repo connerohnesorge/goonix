@@ -338,7 +338,7 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 			return err
 		}
 	}
-	restore, err := stashValidOutputs(physOuts, missing)
+	restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
 	if err != nil {
 		return err
 	}

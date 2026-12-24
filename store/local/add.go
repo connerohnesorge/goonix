@@ -117,6 +117,15 @@ func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string)
 	if expectNarHash != "" && got != expectNarHash {
 		return fmt.Errorf("nar hash mismatch: got %s want %s", got, expectNarHash)
 	}
+	// Another process may have fetched the same path and be using it already.
+	unlock, err := s.LockPaths(logicalPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if ok, err := s.HasPath(logicalPath); err != nil || ok {
+		return err
+	}
 	if err := RemoveStoreTree(phys); err != nil {
 		return err
 	}

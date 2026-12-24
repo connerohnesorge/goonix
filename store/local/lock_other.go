@@ -6,5 +6,5 @@
 
 package local
 
-// lockGC is a no-op where flock is unavailable.
-func (s *Store) lockGC(bool) (func(), error) { return func() {}, nil }
+// lockFile is a no-op where flock is unavailable.
+func lockFile(string, bool) (func(), error) { return func() {}, nil }

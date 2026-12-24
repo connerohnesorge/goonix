@@ -326,7 +326,11 @@ func hostCAFile() string {
 		if p == "" {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(p); err == nil {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			continue
+		}
+		if fi, err := os.Stat(real); err == nil && fi.Mode().IsRegular() {
 			return real
 		}
 	}

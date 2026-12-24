@@ -1356,17 +1356,17 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err != nil {
 		return nil, err
 	}
-	err = ev.Effects.RealiseStorePath(storePath, func() error {
-		return store.WriteTextToStore(ev.physicalStorePath(storePath), content)
-	})
-	if err != nil {
-		return nil, err
-	}
 	if len(refs) > 0 {
 		if ev.textRefs == nil {
 			ev.textRefs = map[string][]string{}
 		}
 		ev.textRefs[storePath] = refs
+	}
+	err = ev.Effects.RealiseStorePath(storePath, func() error {
+		return store.WriteTextToStore(ev.physicalStorePath(storePath), content)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return StrWithContext(storePath, []StringContextElem{{StorePath: storePath}}, pos), nil
 }
