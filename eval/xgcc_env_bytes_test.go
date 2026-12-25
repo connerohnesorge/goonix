@@ -2,7 +2,6 @@ package eval_test
 
 import (
 	"bytes"
-	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 

@@ -1,5 +1,16 @@
 # Contributing
 
 - Pure Go only: `CGO_ENABLED=0 go build ./...` and `bash scripts/check-cgo.sh`.
-- Goldens: `go test ./... -update` (via `internal/golden`) after `scripts/update-goldens.sh` when Nix is available.
-- Oracle bumps: edit `internal/oracle/pins.go` and regenerate goldens deliberately.
+- `golangci-lint run ./...` (v2.14.0) reports nothing. It checks gofmt too.
+- A test of Nix's behaviour gets its expectation from Nix 2.24.9, through
+  `internal/oracle` or a file that `scripts/update-goldens.sh` wrote. Do not type
+  the expected value in.
+- `testdata/parity/known-mismatches.txt` only shrinks, and the numbers in
+  `scripts/coverage-floor.txt` only rise.
+- A change that makes evaluation more than 10% slower says why.
+- Run one part of the package comparison with
+  `GOONIX_PACKAGES=1/60 go test ./ladder -run PackageDrvPaths -v`.
+- `GOONIX_FUZZ_NIX=1 go test ./parser -run FuzzParse` compares the parser with
+  `nix-instantiate --parse`. It fails until the known language gaps are closed.
+- To move to another Nix or nixpkgs, edit `internal/oracle/pins.go`, run
+  `scripts/update-goldens.sh`, and say so in the pull request.

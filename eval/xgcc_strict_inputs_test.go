@@ -2,7 +2,6 @@ package eval
 
 import (
 	"bytes"
-	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 func TestBootstrapXgccStrictInputDrvsMatchesNix(t *testing.T) {
