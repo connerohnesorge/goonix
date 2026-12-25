@@ -127,6 +127,7 @@ func NewEvaluator() *Evaluator {
 // WithEffects returns a copy using the given effects implementation.
 func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 	c := *ev
+	c.builtinsSet = nil // it depends on the settings
 	c.Effects = coalesceEffects(eff)
 	if eff != nil {
 		c.StoreCfg.storeDir = eff.StoreDir()
@@ -146,6 +147,7 @@ func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 // WithExperimental enables Nix experimental features. "flakes" also enables "fetch-tree".
 func (ev *Evaluator) WithExperimental(features ...string) *Evaluator {
 	c := *ev
+	c.builtinsSet = nil // it depends on the settings
 	c.xp = make(map[string]bool, len(ev.xp)+len(features))
 	for k, v := range ev.xp {
 		c.xp[k] = v
@@ -335,7 +337,7 @@ func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
 
 func (ev *Evaluator) evalString(s *parser.String, env *Env) (*Value, error) {
 	var b strings.Builder
-	var ctx []StringContextElem
+	var ctx contextUnion
 	cc := CoerceContext{Mode: CoerceStrict, Pos: s.P, CopyPaths: true}
 	for _, part := range s.Parts {
 		if part.Interp == nil {
@@ -351,9 +353,9 @@ func (ev *Evaluator) evalString(s *parser.String, env *Env) (*Value, error) {
 			return nil, err
 		}
 		b.WriteString(sv.String)
-		ctx = mergeStringContexts(ctx, sv.Ctx)
+		ctx.add(sv.Ctx)
 	}
-	return StrWithContext(b.String(), ctx, s.P), nil
+	return StrWithContext(b.String(), ctx.elems, s.P), nil
 }
 
 func (ev *Evaluator) evalPath(p *parser.Path, env *Env) (*Value, error) {
@@ -743,9 +745,6 @@ func (ev *Evaluator) evalSelect(s *parser.Select, env *Env, hasDefault bool, def
 			fb = next
 			continue
 		}
-	}
-	if fb.Kind == VKBuiltin && fb.Builtin != nil && fb.Builtin.Nullary {
-		return fb.Builtin.Fn(ev, s.P, nil)
 	}
 	return fb, nil
 }

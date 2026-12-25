@@ -155,8 +155,14 @@ func (ev *Evaluator) BuiltinAttrSet() *Value {
 	}
 	av := Attrs(false)
 	for name, b := range ev.Builtins {
-		sym := ev.Intern.Intern(name)
-		av.Attrs.Binds[sym] = &AttrBinding{Value: &Value{Kind: VKBuiltin, Builtin: b}}
+		bind := &AttrBinding{Value: &Value{Kind: VKBuiltin, Builtin: b}}
+		if b.Nullary {
+			// nixVersion, storeDir and the like are values, not functions.
+			bind = &AttrBinding{Thunk: &Thunk{lazy: func(ev *Evaluator) (*Value, error) {
+				return b.Fn(ev, parser.Pos{}, nil)
+			}}}
+		}
+		av.Attrs.Binds[ev.Intern.Intern(name)] = bind
 	}
 	ev.builtinsSet = av
 	return av
@@ -901,18 +907,11 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if len(fromList) != len(toList) {
 		return nil, evalErr(pos, "'from' and 'to' arguments passed to builtins.replaceStrings have different lengths")
 	}
-	str := func(v *Value) (*Value, error) {
-		fv, err := ev.mustWHNF(v, pos)
-		if err == nil && fv.Kind != VKString {
-			err = evalErr(pos, "expected a string but found %s", nixShowType(fv))
-		}
-		return fv, err
-	}
 	from := make([]string, len(fromList))
 	var first [256]bool // the bytes that a match can start with
 	empty := false
 	for i, el := range fromList {
-		fv, err := str(el)
+		fv, err := ev.forceStringValue(el, pos)
 		if err != nil {
 			return nil, err
 		}
@@ -922,14 +921,16 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 			first[from[i][0]] = true
 		}
 	}
-	sv, err := str(args[2])
+	sv, err := ev.forceStringValue(args[2], pos)
 	if err != nil {
 		return nil, err
 	}
 	// At each position the first pattern that matches wins, and what it puts in
 	// is not searched again. A replacement is evaluated when it is used. An
 	// empty pattern matches at every position, the end included.
-	s, ctx := sv.String, copyStringContext(sv.Ctx)
+	s := sv.String
+	var ctx contextUnion
+	ctx.add(sv.Ctx)
 	to := make([]*Value, len(toList))
 	var out strings.Builder
 	for p := 0; p <= len(s); {
@@ -939,10 +940,10 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		}
 		if match >= 0 {
 			if to[match] == nil {
-				if to[match], err = str(toList[match]); err != nil {
+				if to[match], err = ev.forceStringValue(toList[match], pos); err != nil {
 					return nil, err
 				}
-				ctx = mergeStringContexts(ctx, to[match].Ctx)
+				ctx.add(to[match].Ctx)
 			}
 			out.WriteString(to[match].String)
 			if from[match] != "" {
@@ -955,7 +956,7 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		}
 		p++
 	}
-	return StrWithContext(out.String(), ctx, pos), nil
+	return StrWithContext(out.String(), ctx.elems, pos), nil
 }
 
 func builtinFromJSON(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1066,22 +1067,22 @@ func valueToJSON(ev *Evaluator, v *Value) (any, []StringContextElem, error) {
 		return ev.jsonCopiedPath(fv.Path)
 	case VKList:
 		out := make([]any, len(fv.List))
-		var ctx []StringContextElem
+		var ctx contextUnion
 		for i, el := range fv.List {
 			x, c, err := valueToJSON(ev, el)
 			if err != nil {
 				return nil, nil, err
 			}
 			out[i] = x
-			ctx = mergeStringContexts(ctx, c)
+			ctx.add(c)
 		}
-		return out, ctx, nil
+		return out, ctx.elems, nil
 	case VKAttrs:
 		if s, c, ok, err := ev.jsonAttrsCoerce(fv); err != nil || ok {
 			return s, c, err
 		}
 		m := make(map[string]any)
-		var ctx []StringContextElem
+		var ctx contextUnion
 		for sym, bind := range fv.Attrs.Binds {
 			name := ev.Intern.Lookup(sym)
 			var el *Value
@@ -1098,9 +1099,9 @@ func valueToJSON(ev *Evaluator, v *Value) (any, []StringContextElem, error) {
 				return nil, nil, err
 			}
 			m[name] = x
-			ctx = mergeStringContexts(ctx, c)
+			ctx.add(c)
 		}
-		return m, ctx, nil
+		return m, ctx.elems, nil
 	case VKLambda, VKBuiltin, VKPartialBuiltin:
 		return nil, nil, fmt.Errorf("cannot convert a function to JSON")
 	default:
@@ -2483,7 +2484,7 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	sep, err := ev.forceString(args[0])
+	sep, err := ev.forceStringValue(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2492,20 +2493,21 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 		return nil, err
 	}
 	var b strings.Builder
-	var ctx []StringContextElem
+	var ctx contextUnion
+	ctx.add(sep.Ctx)
 	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: false}
 	for i, el := range list {
 		if i > 0 {
-			b.WriteString(sep)
+			b.WriteString(sep.String)
 		}
 		sv, err := ev.coerceToString(el, cc)
 		if err != nil {
 			return nil, err
 		}
 		b.WriteString(sv.String)
-		ctx = mergeStringContexts(ctx, sv.Ctx)
+		ctx.add(sv.Ctx)
 	}
-	return StrWithContext(b.String(), ctx, pos), nil
+	return StrWithContext(b.String(), ctx.elems, pos), nil
 }
 
 func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

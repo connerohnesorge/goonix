@@ -6,6 +6,7 @@ package eval
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,16 +42,51 @@ func copyStringContext(ctx []StringContextElem) []StringContextElem {
 }
 
 func mergeStringContexts(a, b []StringContextElem) []StringContextElem {
-	if len(a) == 0 {
-		return copyStringContext(b)
+	var u contextUnion
+	u.add(a)
+	u.add(b)
+	return u.elems
+}
+
+// contextUnion collects contexts, each element once. Without that, a context
+// can double in size with every string that is built from another one twice.
+type contextUnion struct {
+	elems []StringContextElem
+	seen  map[StringContextElem]struct{} // set once elems is long
+}
+
+func (u *contextUnion) add(ctx []StringContextElem) {
+	for _, e := range ctx {
+		if u.seen == nil {
+			if slices.Contains(u.elems, e) {
+				continue
+			}
+			if len(u.elems) == 16 {
+				u.seen = make(map[StringContextElem]struct{}, 32)
+				for _, have := range u.elems {
+					u.seen[have] = struct{}{}
+				}
+			}
+		} else if _, ok := u.seen[e]; ok {
+			continue
+		}
+		if u.seen != nil {
+			u.seen[e] = struct{}{}
+		}
+		u.elems = append(u.elems, e)
 	}
-	if len(b) == 0 {
-		return copyStringContext(a)
+}
+
+// forceStringValue forces v, which must be a string, and keeps its context.
+func (ev *Evaluator) forceStringValue(v *Value, pos parser.Pos) (*Value, error) {
+	fv, err := ev.mustWHNF(v, pos)
+	if err != nil {
+		return nil, err
 	}
-	out := make([]StringContextElem, 0, len(a)+len(b))
-	out = append(out, a...)
-	out = append(out, b...)
-	return out
+	if fv.Kind != VKString {
+		return nil, evalErr(pos, "expected a string but found %s", nixShowType(fv))
+	}
+	return fv, nil
 }
 
 // coerceToString implements Nix EvalState::coerceToString for string contexts.
@@ -59,16 +95,6 @@ func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) 
 	fv, err := ev.mustWHNF(v, pos)
 	if err != nil {
 		return nil, err
-	}
-	if fv.Kind == VKBuiltin && fv.Builtin != nil && fv.Builtin.Nullary {
-		fv, err = fv.Builtin.Fn(ev, pos, nil)
-		if err != nil {
-			return nil, err
-		}
-		fv, err = ev.mustWHNF(fv, pos)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	switch fv.Kind {
@@ -123,14 +149,14 @@ func (ev *Evaluator) coerceToStringScalarList(fv *Value, cc CoerceContext) (*Val
 		return Str(formatNixToStringFloat(fv.Float), pos), nil
 	case VKList:
 		var out strings.Builder
-		var ctx []StringContextElem
+		var ctx contextUnion
 		for i, el := range fv.List {
 			sv, err := ev.coerceToString(el, cc)
 			if err != nil {
 				return nil, err
 			}
 			out.WriteString(sv.String)
-			ctx = mergeStringContexts(ctx, sv.Ctx)
+			ctx.add(sv.Ctx)
 			if i == len(fv.List)-1 {
 				break
 			}
@@ -142,7 +168,7 @@ func (ev *Evaluator) coerceToStringScalarList(fv *Value, cc CoerceContext) (*Val
 				out.WriteByte(' ')
 			}
 		}
-		return StrWithContext(out.String(), ctx, pos), nil
+		return StrWithContext(out.String(), ctx.elems, pos), nil
 	default:
 		return nil, evalErr(pos, "cannot coerce %s to string", valueKindName(fv.Kind))
 	}

@@ -107,3 +107,30 @@ func TestUnusedFunctionsAreNotEvaluatedAsInNix(t *testing.T) {
 	  (tryEval (length (map unused [ 1 ])))
 	]`)
 }
+
+func TestValueBuiltinsMatchNix(t *testing.T) {
+	assertExprMatchesNix(t, `with builtins; toJSON [
+	  (replaceStrings [ "-" ] [ "_" ] currentSystem)
+	  (replaceStrings [ storeDir ] [ "S" ] "/nix/store/x")
+	  (elem currentSystem [ "x86_64-linux" "aarch64-linux" ])
+	  (typeOf nixVersion) (typeOf nixPath) (typeOf builtins.langVersion)
+	  (isString (getAttr "nixVersion" builtins))
+	  (attrValues { inherit (builtins) storeDir; } == [ storeDir ])
+	]`)
+}
+
+func TestStringContextIsASet(t *testing.T) {
+	// Doubling the context at each step would need 2^40 elements.
+	assertExprMatchesNix(t, `with builtins; let
+	  c = substring 0 0 "${toFile "c" ""}";
+	  steps = f: attrNames (getContext (foldl' (s: _: f s) c (genList (i: i) 40)));
+	in toJSON [
+	  (steps (s: "${s}${s}"))
+	  (steps (s: s + s))
+	  (steps (s: substring 0 0 (toString [ s s ])))
+	  (steps (s: concatStringsSep "" [ s s ]))
+	  (steps (s: substring 0 2 (replaceStrings [ "x" ] [ s ] "x${s}")))
+	  (attrNames (getContext (concatStringsSep c [ "a" "b" ])))
+	  (attrNames (getContext (concatStringsSep c [ ])))
+	]`)
+}
