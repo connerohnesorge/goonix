@@ -262,11 +262,14 @@ func builtinMap(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	f, err := ev.mustWHNF(args[0], pos)
+	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
-	list, err := forceList(ev, pos, args[1])
+	if len(list) == 0 {
+		return List(), nil // the function is not evaluated
+	}
+	f, err := ev.mustWHNF(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -309,21 +312,16 @@ func builtinFilter(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
+	elems, err := forceList(ev, pos, args[1])
+	if err != nil {
+		return nil, err
+	}
+	if len(elems) == 0 {
+		return List(), nil // the function is not evaluated
+	}
 	pred, err := ev.mustWHNF(args[0], pos)
 	if err != nil {
 		return nil, err
-	}
-	lv, err := ev.mustWHNF(args[1], pos)
-	if err != nil {
-		return nil, err
-	}
-	var elems []*Value
-	if lv.Kind == VKNull {
-		elems = nil
-	} else if lv.Kind != VKList {
-		return nil, evalErr(pos, "filter expects a list")
-	} else {
-		elems = lv.List
 	}
 	var out []*Value
 	for _, el := range elems {
@@ -346,11 +344,14 @@ func builtinSort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	comp, err := ev.mustWHNF(args[0], pos)
+	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
-	list, err := forceList(ev, pos, args[1])
+	if len(list) == 0 {
+		return List(), nil // the function is not evaluated
+	}
+	comp, err := ev.mustWHNF(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2015,11 +2016,14 @@ func builtinElem(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	needle, err := ev.forceValue(args[0])
+	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
-	list, err := forceList(ev, pos, args[1])
+	if len(list) == 0 {
+		return Bool(false), nil // the element is not evaluated
+	}
+	needle, err := ev.forceValue(args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -2117,10 +2121,6 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	f, err := ev.mustWHNF(args[0], pos)
-	if err != nil {
-		return nil, err
-	}
 	set, err := ev.forceAttrs(args[1], pos)
 	if err != nil {
 		return nil, err
@@ -2140,11 +2140,13 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 				if inBind.Thunk != nil {
 					val = Deferred(inBind.Thunk)
 				}
-				r, err := ev.applyCall2(f, Str(name, pos), val, pos)
+				// f is evaluated only when an attribute is used: a set can
+				// take f from itself, as idrisPackages does.
+				f, err := ev.mustWHNF(args[0], pos)
 				if err != nil {
 					return nil, err
 				}
-				return r, nil
+				return ev.applyCall2(f, Str(name, pos), val, pos)
 			},
 		}
 		out.Attrs.Binds[sym] = &AttrBinding{Thunk: t}

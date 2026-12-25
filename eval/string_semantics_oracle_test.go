@@ -90,3 +90,20 @@ func TestReplaceStringsMatchesNix(t *testing.T) {
 	  (attrNames (getContext (replaceStrings [ "@" ] [ "${toFile "unused" ""}" ] "x")))
 	]`)
 }
+
+// A set can take the function for mapAttrs from itself, as idrisPackages does.
+func TestUnusedFunctionsAreNotEvaluatedAsInNix(t *testing.T) {
+	assertExprMatchesNix(t, `with builtins; let
+	  unused = throw "evaluated";
+	  self = { f = n: v: n + v; } // mapAttrs self.f { a = "b"; };
+	in toJSON [
+	  self.a
+	  (attrNames (mapAttrs unused { a = 1; }))
+	  (map unused [ ])
+	  (filter unused [ ])
+	  (sort unused [ ])
+	  (elem unused [ ])
+	  (tryEval (mapAttrs unused { a = 1; }).a)
+	  (tryEval (length (map unused [ 1 ])))
+	]`)
+}
