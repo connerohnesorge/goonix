@@ -7,9 +7,9 @@ import (
 	"reflect"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestBootstrapXgccStrictInputEnvMatchesNix(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store/drvshow"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestXgccEnvBytesVsNixATerm(t *testing.T) {

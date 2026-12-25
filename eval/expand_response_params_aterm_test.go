@@ -7,10 +7,10 @@ import (
 	"sort"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store/drvshow"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestExpandResponseParamsATermMatchesNix(t *testing.T) {

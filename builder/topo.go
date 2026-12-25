@@ -68,4 +68,3 @@ func ValidateTopo(order []string, load Loader) error {
 	}
 	return nil
 }
-

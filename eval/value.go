@@ -68,7 +68,6 @@ type Value struct {
 	Builtin *Builtin
 	Partial *PartialBuiltin
 
-
 	// Deferred is a lazy let binding referenced before full evaluation.
 	Deferred *Thunk
 }
@@ -262,7 +261,6 @@ func blackholeAttrs() *Value {
 		},
 	}
 }
-
 
 // ToData converts a forced eval Value into data.Value (shallow for containers).
 func ToData(v *Value, intern *data.Interner) *data.Value {

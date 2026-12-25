@@ -2010,7 +2010,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		name := ev.Intern.Lookup(sym)
 		inBind := bind
 		t := &Thunk{
-			pos:  pos,
+			pos: pos,
 			lazy: func(ev *Evaluator) (*Value, error) {
 				// Nix passes the attribute's value to f unevaluated.
 				val := inBind.Value

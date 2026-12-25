@@ -11,8 +11,8 @@ import (
 	"github.com/nix-community/go-nix/pkg/narinfo"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
 
-	"github.com/connerohnesorge/goonix/substituter"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/substituter"
 )
 
 const sampleNarinfo = `

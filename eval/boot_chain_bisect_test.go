@@ -1,9 +1,9 @@
 package eval_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
-	"encoding/json"
 	"path/filepath"
 	"testing"
 

@@ -20,9 +20,9 @@ import (
 
 // Store is a content-addressed store with SQLite metadata.
 type Store struct {
-	Root   string
+	Root    string
 	pathCfg store.Config
-	DB     *sql.DB
+	DB      *sql.DB
 }
 
 // OpenStore opens or creates a store at physical root (logical paths use /nix/store unless configured).

@@ -40,8 +40,8 @@ const (
 	tokenURI
 	tokenID
 	tokenText
-	tokenISText   // indented string text (contributes to min-indent)
-	tokenISPlain  // indented string escape chunk (no indent)
+	tokenISText  // indented string text (contributes to min-indent)
+	tokenISPlain // indented string escape chunk (no indent)
 	tokenEllipsis
 
 	// String / indented string delimiters
@@ -71,14 +71,14 @@ const (
 
 	// Operators
 	tokenImpl   // ->
-	tokenOr       // ||
-	tokenAnd      // &&
-	tokenEqEq     // ==
-	tokenNotEq    // !=
-	tokenLeq      // <=
-	tokenGeq      // >=
-	tokenUpdate   // //
-	tokenConcat   // ++
+	tokenOr     // ||
+	tokenAnd    // &&
+	tokenEqEq   // ==
+	tokenNotEq  // !=
+	tokenLeq    // <=
+	tokenGeq    // >=
+	tokenUpdate // //
+	tokenConcat // ++
 	tokenPlus
 	tokenMinus
 	tokenStar

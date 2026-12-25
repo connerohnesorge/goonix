@@ -1,9 +1,9 @@
 package eval_test
 
 import (
-	"testing"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
+	"testing"
 )
 
 func TestSkeletonLetParsed(t *testing.T) {
@@ -24,9 +24,13 @@ let
 in mkSystemFromSkeleton { cpu = "x"; kernel = "linux"; }
 `
 	expr, err := parser.ParseString(src)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ev := eval.NewEvaluator()
 	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ev.ForceValue(val)
 }

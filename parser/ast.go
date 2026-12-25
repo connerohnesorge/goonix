@@ -29,8 +29,8 @@ type Expr interface {
 
 // StringPart is either literal text or an interpolated expression.
 type StringPart struct {
-	Pos  Pos
-	Text string   // set when Interp is nil
+	Pos    Pos
+	Text   string // set when Interp is nil
 	Interp Expr   // set for ${...} parts
 }
 
@@ -42,7 +42,7 @@ type Integer struct {
 	Text string
 }
 
-func (*Integer) exprNode()   {}
+func (*Integer) exprNode()  {}
 func (e *Integer) Pos() Pos { return e.P }
 
 // Float literal.
@@ -51,7 +51,7 @@ type Float struct {
 	Text string
 }
 
-func (*Float) exprNode()   {}
+func (*Float) exprNode()  {}
 func (e *Float) Pos() Pos { return e.P }
 
 // Var is a variable reference.
@@ -60,7 +60,7 @@ type Var struct {
 	Name string
 }
 
-func (*Var) exprNode()   {}
+func (*Var) exprNode()  {}
 func (e *Var) Pos() Pos { return e.P }
 
 // String is a double-quoted string, possibly with interpolations.
@@ -69,16 +69,16 @@ type String struct {
 	Parts []StringPart
 }
 
-func (*String) exprNode()   {}
+func (*String) exprNode()  {}
 func (e *String) Pos() Pos { return e.P }
 
-// IndentedString is a ''...'' string.
+// IndentedString is a ”...” string.
 type IndentedString struct {
 	P     Pos
 	Parts []StringPart
 }
 
-func (*IndentedString) exprNode()   {}
+func (*IndentedString) exprNode()  {}
 func (e *IndentedString) Pos() Pos { return e.P }
 
 // Path literal.
@@ -87,7 +87,7 @@ type Path struct {
 	Text string
 }
 
-func (*Path) exprNode()   {}
+func (*Path) exprNode()  {}
 func (e *Path) Pos() Pos { return e.P }
 
 // URI literal.
@@ -96,16 +96,16 @@ type URI struct {
 	Text string
 }
 
-func (*URI) exprNode()   {}
+func (*URI) exprNode()  {}
 func (e *URI) Pos() Pos { return e.P }
 
 // List of expressions.
 type List struct {
-	P      Pos
-	Elems  []Expr
+	P     Pos
+	Elems []Expr
 }
 
-func (*List) exprNode()   {}
+func (*List) exprNode()  {}
 func (e *List) Pos() Pos { return e.P }
 
 // AttrName is one segment of an attribute path.
@@ -156,12 +156,12 @@ type AttrSetMember struct {
 }
 
 type Inherit struct {
-	Pos    Pos
-	From   Expr // nil for plain inherit
-	Names  []AttrName
+	Pos   Pos
+	From  Expr // nil for plain inherit
+	Names []AttrName
 }
 
-func (*AttrSet) exprNode()   {}
+func (*AttrSet) exprNode()  {}
 func (e *AttrSet) Pos() Pos { return e.P }
 
 // Call is function application.
@@ -171,7 +171,7 @@ type Call struct {
 	Args []Expr
 }
 
-func (*Call) exprNode()   {}
+func (*Call) exprNode()  {}
 func (e *Call) Pos() Pos { return e.P }
 
 // Select is e.attr or e.a.b.
@@ -181,7 +181,7 @@ type Select struct {
 	Path []AttrName
 }
 
-func (*Select) exprNode()   {}
+func (*Select) exprNode()  {}
 func (e *Select) Pos() Pos { return e.P }
 
 // SelectOr is e.attr or default.
@@ -192,7 +192,7 @@ type SelectOr struct {
 	Default Expr
 }
 
-func (*SelectOr) exprNode()   {}
+func (*SelectOr) exprNode()  {}
 func (e *SelectOr) Pos() Pos { return e.P }
 
 // HasAttr is e ? attrpath.
@@ -202,7 +202,7 @@ type HasAttr struct {
 	Path []AttrName
 }
 
-func (*HasAttr) exprNode()   {}
+func (*HasAttr) exprNode()  {}
 func (e *HasAttr) Pos() Pos { return e.P }
 
 // UnaryOp is unary ! or -.
@@ -212,18 +212,18 @@ type UnaryOp struct {
 	Expr Expr
 }
 
-func (*UnaryOp) exprNode()   {}
+func (*UnaryOp) exprNode()  {}
 func (e *UnaryOp) Pos() Pos { return e.P }
 
 // BinaryOp is a binary operator expression.
 type BinaryOp struct {
-	P    Pos
-	Op   string
-	Left Expr
+	P     Pos
+	Op    string
+	Left  Expr
 	Right Expr
 }
 
-func (*BinaryOp) exprNode()   {}
+func (*BinaryOp) exprNode()  {}
 func (e *BinaryOp) Pos() Pos { return e.P }
 
 // ConcatStrings is forced string concatenation with +.
@@ -236,7 +236,7 @@ type ConcatStrings struct {
 	ForceString bool
 }
 
-func (*ConcatStrings) exprNode()   {}
+func (*ConcatStrings) exprNode()  {}
 func (e *ConcatStrings) Pos() Pos { return e.P }
 
 // If expression.
@@ -247,7 +247,7 @@ type If struct {
 	Else Expr
 }
 
-func (*If) exprNode()   {}
+func (*If) exprNode()  {}
 func (e *If) Pos() Pos { return e.P }
 
 // Assert expression.
@@ -257,41 +257,41 @@ type Assert struct {
 	Body Expr
 }
 
-func (*Assert) exprNode()   {}
+func (*Assert) exprNode()  {}
 func (e *Assert) Pos() Pos { return e.P }
 
 // With expression.
 type With struct {
-	P    Pos
+	P     Pos
 	Attrs Expr
-	Body Expr
+	Body  Expr
 }
 
-func (*With) exprNode()   {}
+func (*With) exprNode()  {}
 func (e *With) Pos() Pos { return e.P }
 
 // Let expression.
 type Let struct {
-	P    Pos
+	P     Pos
 	Attrs *AttrSet
-	Body Expr
+	Body  Expr
 }
 
-func (*Let) exprNode()   {}
+func (*Let) exprNode()  {}
 func (e *Let) Pos() Pos { return e.P }
 
 // Formal is one formal parameter.
 type Formal struct {
-	P    Pos
-	Name string
+	P       Pos
+	Name    string
 	Default Expr
 }
 
 // Formals is the parameter set of a lambda.
 type Formals struct {
-	P         Pos
-	Params    []Formal
-	Ellipsis  bool
+	P        Pos
+	Params   []Formal
+	Ellipsis bool
 }
 
 // Lambda is a function.
@@ -303,7 +303,7 @@ type Lambda struct {
 	ArgFirst bool // true when written arg @ formals :
 }
 
-func (*Lambda) exprNode()   {}
+func (*Lambda) exprNode()  {}
 func (e *Lambda) Pos() Pos { return e.P }
 
 // Parens wraps an expression (only used internally if needed).
@@ -312,7 +312,7 @@ type Parens struct {
 	Expr Expr
 }
 
-func (*Parens) exprNode()   {}
+func (*Parens) exprNode()  {}
 func (e *Parens) Pos() Pos { return e.P }
 
 // CurPos is the __curPos pseudo-variable.
@@ -320,5 +320,5 @@ type CurPos struct {
 	P Pos
 }
 
-func (*CurPos) exprNode()   {}
+func (*CurPos) exprNode()  {}
 func (e *CurPos) Pos() Pos { return e.P }

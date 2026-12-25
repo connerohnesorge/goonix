@@ -4,12 +4,12 @@
 
 package parser
 
-// indStringPart is one piece of a '' string before stripIndentation (Nix parser-state.hh).
+// indStringPart is one piece of a ” string before stripIndentation (Nix parser-state.hh).
 type indStringPart struct {
-	pos          Pos
-	text         string
-	hasIndent    bool
-	interp       Expr
+	pos       Pos
+	text      string
+	hasIndent bool
+	interp    Expr
 }
 
 func stringLitExpr(pos Pos, s string) Expr {

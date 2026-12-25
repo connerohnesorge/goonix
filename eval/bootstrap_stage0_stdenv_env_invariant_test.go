@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store/drvshow"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func bootstrapStage0StdenvGo(t *testing.T) (goKey string, gd *gonixdrv.Derivation, ev *eval.Evaluator) {
