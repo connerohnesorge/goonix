@@ -195,6 +195,9 @@ func (s *Store) registerPath(logicalPath, narHash string, narSize int64, refs []
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO ValidPaths(path, narHash, narSize) VALUES (?, ?, ?)`, logicalPath, narHash, narSize); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM Refs WHERE referrer = ?`, logicalPath); err != nil {
+		return err
+	}
 	for _, ref := range refs {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO Refs(referrer, reference) VALUES (?, ?)`, logicalPath, ref); err != nil {
 			return err

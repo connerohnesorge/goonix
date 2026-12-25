@@ -100,7 +100,7 @@ func spawnNative(sp *nativeSpawn) error {
 				err = fmt.Errorf("NtResumeProcess: status 0x%x", r)
 			}
 		}
-		windows.CloseHandle(h)
+		_ = windows.CloseHandle(h)
 	}
 	if err != nil {
 		_ = cmd.Process.Kill()

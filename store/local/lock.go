@@ -66,7 +66,10 @@ func (s *Store) Invalidate(logicalPath string) error {
 
 // tempPrefixes start the names of the directories that store objects are
 // written in before they are moved into place.
-var tempPrefixes = []string{".import-", ".add-", ValidStashPrefix}
+var tempPrefixes = []string{".import-", ".add-", ValidStashPrefix, trashPrefix}
+
+// trashPrefix starts the names of store objects that gc is deleting.
+const trashPrefix = ".trash-"
 
 // ValidStashPrefix starts the names of the directories that hold a valid
 // output while a builder writes at its path.

@@ -472,3 +472,16 @@ func TestBuildArgumentEscapes(t *testing.T) {
 		t.Errorf("argument is %q, want %q", got, want)
 	}
 }
+
+// An output that is registered but gone from disk is built again.
+func TestBuildRestoresDeletedOutput(t *testing.T) {
+	r := newBuildRig(t)
+	const expr = `derivation { name = "again"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo hi > $out" ]; }`
+	out := r.mustBuild(expr)["out"]
+	if err := os.Remove(r.phys(out)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.read(r.mustBuild(expr)["out"]); got != "hi\n" {
+		t.Errorf("out %q", got)
+	}
+}

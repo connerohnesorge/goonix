@@ -46,6 +46,7 @@ func TestParseDrvNameOracleVariants(t *testing.T) {
 		{"gcc-13.3.0", `(builtins.parseDrvName "gcc-13.3.0").name + "|" + (builtins.parseDrvName "gcc-13.3.0").version`},
 		{"gcc-unwrapped", `(builtins.parseDrvName "gcc-unwrapped-13.3.0").name`},
 		{"xgcc", `(builtins.parseDrvName "xgcc-13.3.0").name`},
+		{"first dash", `toString (map (s: with builtins.parseDrvName s; "${name}|${version}") [ "foo-bar-1.0-2" "foo-1-bar" "a/b-1" "foo-1.0.drv" "foo-" "-1" "a--b" "a-_b" "a-[b" "" ])`},
 		{"no-version", `(builtins.parseDrvName "gcc").name`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

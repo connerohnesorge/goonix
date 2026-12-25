@@ -57,6 +57,7 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 		names []string
 	}
 	var jobs []job
+	total := 0
 	for _, set := range packageSets {
 		var names []string
 		out, err := c.nix(c.pre + "builtins.attrNames " + set)
@@ -67,6 +68,7 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 			t.Fatal(err)
 		}
 		var mine []string
+		total += len(names) / parts
 		for i, n := range names {
 			if i%parts == part-1 {
 				mine = append(mine, n)
@@ -105,8 +107,10 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 		}
 	}
 	t.Logf("part %s: %d of %d derivations match", sel, match, len(c.results))
-	if len(c.results) == 0 {
-		t.Error("nothing was compared")
+	sort.Strings(c.failed)
+	t.Logf("Nix fails on %d: %q", len(c.failed), c.failed)
+	if len(c.failed) > total/50 || len(c.results) < total/2 {
+		t.Errorf("only %d of %d packages were compared", len(c.results), total)
 	}
 }
 
@@ -134,6 +138,7 @@ type packageComparison struct {
 	env      []string
 	mu       sync.Mutex
 	results  []packageResult
+	failed   []string // Nix itself fails on these
 }
 
 func (c *packageComparison) nix(expr string) ([]byte, error) {
@@ -179,8 +184,13 @@ func (c *packageComparison) compare(set string, names []string) {
 	if err != nil {
 		if len(names) > 1 {
 			halves()
+			return
 		}
-		return // Nix does not evaluate it either.
+		// An error that tryEval does not catch, such as an abort.
+		c.mu.Lock()
+		c.failed = append(c.failed, strings.TrimPrefix(set+"."+names[0], "pkgs."))
+		c.mu.Unlock()
+		return
 	}
 	var want, got map[string]*string
 	if err := json.Unmarshal(out, &want); err != nil {

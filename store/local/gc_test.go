@@ -144,3 +144,50 @@ func TestAutoRootHashMatchesNixHash(t *testing.T) {
 		t.Fatalf("auto root hash go=%s nix-hash=%s", got, want)
 	}
 }
+
+// What gc cannot delete is no longer valid, and neither is what refers to it.
+func TestGCFailureLeavesNothingDamagedValid(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const a, b = "/nix/store/00000000000000000000000000000000-a", "/nix/store/11111111111111111111111111111111-b"
+	for p, refs := range map[string][]string{a: {b}, b: nil} {
+		if err := os.WriteFile(PhysicalPath(st.Root, p), []byte("x"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RegisterValidPath(p, "h", 1, refs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A directory that is not empty stops the move of b.
+	if err := os.MkdirAll(filepath.Join(st.Root, "store", trashPrefix+filepath.Base(b), "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CollectGarbage(); err == nil {
+		t.Fatal("gc succeeded, want an error")
+	}
+	for _, p := range []string{a, b} {
+		if ok, err := st.IsValidPath(p); err != nil || ok {
+			t.Errorf("%s is valid (%v)", p, err)
+		}
+	}
+}
+
+func TestRegisterReplacesReferences(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const p = "/nix/store/00000000000000000000000000000000-p"
+	for _, ref := range []string{"/nix/store/11111111111111111111111111111111-old", "/nix/store/22222222222222222222222222222222-new"} {
+		if err := st.RegisterValidPath(p, "h", 1, []string{ref}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := st.QueryReferences(p); err != nil || len(got) != 1 || got[0] != ref {
+			t.Errorf("references %q (%v), want %q", got, err, ref)
+		}
+	}
+}

@@ -2355,18 +2355,12 @@ func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err != nil {
 		return nil, err
 	}
-	base := s
-	if i := strings.LastIndex(base, "/"); i >= 0 {
-		base = base[i+1:]
-	}
-	base = strings.TrimSuffix(base, ".drv")
-	name := base
-	version := ""
-	if i := strings.LastIndex(base, "-"); i > 0 {
-		verPart := base[i+1:]
-		if len(verPart) > 0 && verPart[0] >= '0' && verPart[0] <= '9' {
-			name = base[:i]
-			version = verPart
+	// The version starts after the first dash that no letter follows.
+	name, version := s, ""
+	for i := 0; i+1 < len(s); i++ {
+		if c := s[i+1] | 0x20; s[i] == '-' && (c < 'a' || c > 'z') {
+			name, version = s[:i], s[i+1:]
+			break
 		}
 	}
 	out := Attrs(false)

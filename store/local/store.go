@@ -107,8 +107,11 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 		return err
 	}
 	defer unlock()
-	if err := store.WriteTextToStore(phys, string(content)); err != nil {
-		return err
+	// Another process may have written it since, and be using it.
+	if old, err := os.ReadFile(phys); err != nil || !bytes.Equal(old, content) {
+		if err := store.WriteTextToStore(phys, string(content)); err != nil {
+			return err
+		}
 	}
 	return s.AddTextPath(drvPath, "")
 }

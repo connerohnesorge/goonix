@@ -81,7 +81,7 @@ func (c *Client) trySubstitute(st *local.Store, storePath string, seen map[strin
 		return true, nil
 	}
 	seen[storePath] = struct{}{}
-	ok, err := st.IsValidPath(storePath)
+	ok, err := st.HasPath(storePath)
 	if err != nil {
 		return false, err
 	}
