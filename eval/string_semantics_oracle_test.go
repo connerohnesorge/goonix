@@ -75,3 +75,18 @@ func TestStringContextBuiltinsMatchNix(t *testing.T) {
 	assertExprMatchesNix(t, pre+`toString [ (use (baseNameOf "${d}")) (use (dirOf "${d}/a/b")) ]`)
 	assertExprMatchesNix(t, `builtins.toJSON (map (s: [ (baseNameOf s) (dirOf s) ]) [ "" "/" "a" "a/" "a//" "/a" "/a/b/" "a/b//c" "//" ])`)
 }
+
+func TestReplaceStringsMatchesNix(t *testing.T) {
+	assertExprMatchesNix(t, `with builtins; toJSON [
+	  (replaceStrings [ "+" "%" "/" ] [ "%2B" "%25" "%2F" ] "a+b%c/d")
+	  (replaceStrings [ "a" "b" ] [ "b" "a" ] "abab")
+	  (replaceStrings [ "ab" "a" ] [ "1" "2" ] "aab")
+	  (replaceStrings [ "a" "ab" ] [ "1" "2" ] "aab")
+	  (replaceStrings [ "" ] [ "-" ] "abc")
+	  (replaceStrings [ "b" "" ] [ "X" "-" ] "abc")
+	  (replaceStrings [ "" ] [ "-" ] "")
+	  (replaceStrings [ "a" "z" ] [ "b" (throw "unused") ] "aaa")
+	  (attrNames (getContext (replaceStrings [ "@" ] [ "${toFile "used" ""}" ] "x@")))
+	  (attrNames (getContext (replaceStrings [ "@" ] [ "${toFile "unused" ""}" ] "x")))
+	]`)
+}

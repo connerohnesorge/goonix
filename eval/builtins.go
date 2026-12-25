@@ -898,25 +898,63 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		return nil, err
 	}
 	if len(fromList) != len(toList) {
-		return nil, evalErr(pos, "replaceStrings: from and to must be the same length")
+		return nil, evalErr(pos, "'from' and 'to' arguments passed to builtins.replaceStrings have different lengths")
 	}
-	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos})
+	str := func(v *Value) (*Value, error) {
+		fv, err := ev.mustWHNF(v, pos)
+		if err == nil && fv.Kind != VKString {
+			err = evalErr(pos, "expected a string but found %s", nixShowType(fv))
+		}
+		return fv, err
+	}
+	from := make([]string, len(fromList))
+	var first [256]bool // the bytes that a match can start with
+	empty := false
+	for i, el := range fromList {
+		fv, err := str(el)
+		if err != nil {
+			return nil, err
+		}
+		if from[i] = fv.String; from[i] == "" {
+			empty = true
+		} else {
+			first[from[i][0]] = true
+		}
+	}
+	sv, err := str(args[2])
 	if err != nil {
 		return nil, err
 	}
-	out := sv.String
-	for i := range fromList {
-		from, err := ev.forceString(fromList[i])
-		if err != nil {
-			return nil, err
+	// At each position the first pattern that matches wins, and what it puts in
+	// is not searched again. A replacement is evaluated when it is used. An
+	// empty pattern matches at every position, the end included.
+	s, ctx := sv.String, copyStringContext(sv.Ctx)
+	to := make([]*Value, len(toList))
+	var out strings.Builder
+	for p := 0; p <= len(s); {
+		match := -1
+		if empty || p < len(s) && first[s[p]] {
+			match = slices.IndexFunc(from, func(f string) bool { return strings.HasPrefix(s[p:], f) })
 		}
-		to, err := ev.forceString(toList[i])
-		if err != nil {
-			return nil, err
+		if match >= 0 {
+			if to[match] == nil {
+				if to[match], err = str(toList[match]); err != nil {
+					return nil, err
+				}
+				ctx = mergeStringContexts(ctx, to[match].Ctx)
+			}
+			out.WriteString(to[match].String)
+			if from[match] != "" {
+				p += len(from[match])
+				continue
+			}
 		}
-		out = strings.ReplaceAll(out, from, to)
+		if p < len(s) {
+			out.WriteByte(s[p])
+		}
+		p++
 	}
-	return StrWithContext(out, copyStringContext(sv.Ctx), pos), nil
+	return StrWithContext(out.String(), ctx, pos), nil
 }
 
 func builtinFromJSON(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
