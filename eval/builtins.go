@@ -574,28 +574,31 @@ func builtinListToAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if !ok {
 			return nil, evalErr(pos, "missing name attribute")
 		}
+		nv := nb.Value
+		if nb.Thunk != nil {
+			if nv, err = ev.forceThunk(nb.Thunk); err != nil {
+				return nil, err
+			}
+		}
+		ns, err := ev.forceString(nv)
+		if err != nil {
+			return nil, err
+		}
+		// The first of two equal names wins, and Nix does not look for a value
+		// in the second.
+		sym := ev.Intern.Intern(ns)
+		if _, dup := out.Attrs.Binds[sym]; dup {
+			continue
+		}
 		vb, ok := item.Attrs.Binds[valSym]
 		if !ok {
 			return nil, evalErr(pos, "missing value attribute")
 		}
-		var ns string
-		if nb.Thunk != nil {
-			nv, err := ev.forceThunk(nb.Thunk)
-			if err != nil {
-				return nil, err
-			}
-			ns, err = ev.forceString(nv)
-		} else {
-			ns, err = ev.forceString(nb.Value)
-		}
-		if err != nil {
-			return nil, err
-		}
 		// Nix reports the position of the `value` attribute.
 		if vb.Thunk != nil {
-			out.Attrs.Binds[ev.Intern.Intern(ns)] = &AttrBinding{Thunk: vb.Thunk, Pos: vb.Pos}
+			out.Attrs.Binds[sym] = &AttrBinding{Thunk: vb.Thunk, Pos: vb.Pos}
 		} else {
-			out.Attrs.Binds[ev.Intern.Intern(ns)] = &AttrBinding{Value: vb.Value, Pos: vb.Pos}
+			out.Attrs.Binds[sym] = &AttrBinding{Value: vb.Value, Pos: vb.Pos}
 		}
 	}
 	return out, nil
@@ -651,13 +654,6 @@ func (ev *Evaluator) deepForce(v *Value) error {
 		}
 	}
 	return nil
-}
-
-func (ev *Evaluator) deepForceValue(v *Value) (*Value, error) {
-	if err := ev.deepForce(v); err != nil {
-		return nil, err
-	}
-	return ev.forceValue(v)
 }
 
 func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1244,38 +1240,6 @@ func (ev *Evaluator) computeAttrsToDerivation(attrs *Value) (*DerivationValue, e
 		ev.drvStrictByAttrs[attrs.Attrs] = drv
 	}
 	return drv, nil
-}
-
-func (ev *Evaluator) derivationValueToAttrs(drv *DerivationValue) *Value {
-	av := Attrs(false)
-	set := func(name string, v *Value) {
-		av.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v}
-	}
-	set("type", Str("derivation", parser.Pos{}))
-	set("name", Str(drv.Name, parser.Pos{}))
-	set("system", Str(drv.System, parser.Pos{}))
-	set("builder", Str(drv.Builder, parser.Pos{}))
-	set("drvPath", drvPathString(drv.DrvPath, parser.Pos{}))
-	if drv.OutPaths != nil {
-		for outName, p := range drv.OutPaths {
-			ctx := []StringContextElem{{DrvPath: drv.DrvPath, Output: outName}}
-			set(outName, StrWithContext(p, ctx, parser.Pos{}))
-		}
-		if p, ok := drv.OutPaths["out"]; ok {
-			set("outPath", StrWithContext(p, []StringContextElem{{DrvPath: drv.DrvPath, Output: "out"}}, parser.Pos{}))
-		}
-	}
-	args := make([]*Value, len(drv.Args))
-	for i, a := range drv.Args {
-		args[i] = Str(a, parser.Pos{})
-	}
-	set("args", List(args...))
-	env := Attrs(false)
-	for k, v := range drv.Env {
-		env.Attrs.Binds[ev.Intern.Intern(k)] = &AttrBinding{Value: Str(v, parser.Pos{})}
-	}
-	set("env", env)
-	return av
 }
 
 func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2395,9 +2359,7 @@ func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if i := strings.LastIndex(base, "/"); i >= 0 {
 		base = base[i+1:]
 	}
-	if strings.HasSuffix(base, ".drv") {
-		base = strings.TrimSuffix(base, ".drv")
-	}
+	base = strings.TrimSuffix(base, ".drv")
 	name := base
 	version := ""
 	if i := strings.LastIndex(base, "-"); i > 0 {

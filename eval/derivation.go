@@ -109,7 +109,7 @@ func (ev *Evaluator) persistStrictDrvToChroot(drvPath string, gd *gonixdrv.Deriv
 	}
 	phys := local.PhysicalPath(root, drvPath)
 	var buf bytes.Buffer
-	if err := gd.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, gd); err != nil {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(phys), 0o755)

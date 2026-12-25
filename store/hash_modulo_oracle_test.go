@@ -13,12 +13,6 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 )
 
-func nixDrvPath(t *testing.T, expr string) string {
-	t.Helper()
-	lay := oracle.MustLayout(t)
-	return lay.EvalRaw(t, expr)
-}
-
 func goDrvPath(t *testing.T, attrs string) string {
 	t.Helper()
 	strictArg := attrs

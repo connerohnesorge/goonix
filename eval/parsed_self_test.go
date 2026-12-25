@@ -55,7 +55,9 @@ in mk { cpu = "x"; kernel = "linux"; }
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestLambdaFormalsLetBodyCallsWithParsed(t *testing.T) {
@@ -76,7 +78,9 @@ in mk { cpu = "x"; kernel = "linux"; }
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestLambdaLetBodyCallsWithParsed(t *testing.T) {
@@ -97,5 +101,7 @@ in mk { cpu = "x"; kernel = "linux"; }
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }

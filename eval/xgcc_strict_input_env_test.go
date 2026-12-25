@@ -2,6 +2,7 @@ package eval
 
 import (
 	"bytes"
+	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestBootstrapXgccStrictInputEnvMatchesNix(t *testing.T) {
@@ -24,7 +24,7 @@ func TestBootstrapXgccStrictInputEnvMatchesNix(t *testing.T) {
 	if len(nixATerm) == 0 {
 		t.Fatalf("materialise nix drv %s", nixDrvPath)
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

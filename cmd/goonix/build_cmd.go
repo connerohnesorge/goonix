@@ -133,7 +133,7 @@ func cmdBuild(args []string) {
 				return nil, err
 			}
 			defer f.Close()
-			return gonixdrv.ReadDerivation(f)
+			return store.ReadDerivation(f)
 		},
 	}
 	if err := b.BuildRealisation(drvPath); err != nil {

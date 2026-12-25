@@ -51,7 +51,7 @@ func TestNARRestoreRoundTrip(t *testing.T) {
 	if err := unpackNAR(bytes.NewReader(want.Bytes()), out); err != nil {
 		t.Fatal(err)
 	}
-	defer RemoveStoreTree(out)
+	defer func() { _ = RemoveStoreTree(out) }()
 	var got bytes.Buffer
 	if err := store.DumpPath(&got, out); err != nil {
 		t.Fatal(err)

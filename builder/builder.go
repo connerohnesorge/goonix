@@ -86,7 +86,7 @@ func (b *Builder) BuildRealisation(rootDrv string) error {
 				return nil, err
 			}
 			defer f.Close()
-			return gonixdrv.ReadDerivation(f)
+			return store.ReadDerivation(f)
 		}
 	}
 	// TopoSort rejects an unloadable graph before anything runs.

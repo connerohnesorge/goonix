@@ -1,0 +1,26 @@
+version: "2"
+linters:
+  # The default set: errcheck, govet, ineffassign, staticcheck, unused.
+  exclusions:
+    presets:
+      # Close, Flush, Remove, RemoveAll and printing without an error check.
+      # A file that was written is closed with a check: review looks for that.
+      - std-error-handling
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # The defaults leave these out.
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # Error texts copy Nix's, capitals and full stops included.
+        - -ST1005
+formatters:
+  enable: [gofmt]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

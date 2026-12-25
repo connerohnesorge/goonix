@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,7 +11,6 @@ import (
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store/drvshow"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestExpandResponseParamsATermMatchesNix(t *testing.T) {
@@ -56,7 +56,7 @@ func TestExpandResponseParamsATermMatchesNix(t *testing.T) {
 	if bytes.Equal(nixATerm, goATerm) {
 		return
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

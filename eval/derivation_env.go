@@ -134,17 +134,6 @@ func (c *derivationInputCollector) toGoNixMaps() (map[string][]string, []string)
 	return drvs, srcs
 }
 
-func isSRIHashString(h string) bool {
-	if h == "" {
-		return false
-	}
-	if strings.HasPrefix(h, "sha256-") || strings.HasPrefix(h, "sha512-") ||
-		strings.HasPrefix(h, "sha1-") || strings.HasPrefix(h, "md5-") {
-		return true
-	}
-	return false
-}
-
 func (ev *Evaluator) coerceDerivationEnvString(v *Value, pos parser.Pos, col *derivationInputCollector) (string, []StringContextElem, error) {
 	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {

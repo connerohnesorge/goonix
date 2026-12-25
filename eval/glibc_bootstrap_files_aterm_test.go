@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,7 +12,6 @@ import (
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store/drvshow"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestGlibcBootstrapFilesATermMatchesNix(t *testing.T) {
@@ -78,8 +78,8 @@ func TestGlibcBootstrapFilesATermMatchesNix(t *testing.T) {
 		if start < 0 {
 			start = 0
 		}
-		nd, _ := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
-		gdParsed, _ := gonixdrv.ReadDerivation(bytes.NewReader(goATerm))
+		nd, _ := store.ReadDerivation(bytes.NewReader(nixATerm))
+		gdParsed, _ := store.ReadDerivation(bytes.NewReader(goATerm))
 		for _, k := range sortedEnvKeys(nd.Env, gdParsed.Env) {
 			if nd.Env[k] != gdParsed.Env[k] {
 				t.Logf("env.%s differs nix len=%d go len=%d", k, len(nd.Env[k]), len(gdParsed.Env[k]))

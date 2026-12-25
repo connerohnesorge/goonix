@@ -1110,11 +1110,6 @@ func (ev *Evaluator) forceValue(v *Value) (*Value, error) {
 	return v, nil
 }
 
-// forceValueDeep is forceWHNF (legacy name for call sites).
-func (ev *Evaluator) forceValueDeep(v *Value) (*Value, error) {
-	return ev.mustWHNF(v, parser.Pos{})
-}
-
 func (ev *Evaluator) forceBool(e *Evaluator, v *Value, env *Env) (bool, error) {
 	if v == nil {
 		return false, nil
@@ -1355,34 +1350,6 @@ func (ev *Evaluator) isDerivationType(v *Value) (bool, error) {
 		return false, err
 	}
 	return tv.Kind == VKString && tv.String == "derivation", nil
-}
-
-func (ev *Evaluator) derivationAttrSetDrvPath(v *Value) (string, bool) {
-	if v == nil || v.Kind != VKAttrs {
-		return "", false
-	}
-	intern := ev.Intern
-	tb := v.Attrs.Binds[intern.Intern("type")]
-	if tb == nil {
-		return "", false
-	}
-	tv, err := ev.attrBindingValue(tb)
-	if err != nil || tv == nil || tv.Kind != VKString || tv.String != "derivation" {
-		return "", false
-	}
-	db := v.Attrs.Binds[intern.Intern("drvPath")]
-	if db == nil {
-		return "", false
-	}
-	dv, err := ev.attrBindingValue(db)
-	if err != nil || dv == nil {
-		return "", false
-	}
-	s, err := ev.coerceToString(dv, CoerceContext{Mode: CoerceString, CopyPaths: false})
-	if err != nil {
-		return "", false
-	}
-	return s.String, s.String != ""
 }
 
 // ForceAttrBinding evaluates a set/let binding, forcing thunks when present.

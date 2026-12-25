@@ -32,5 +32,7 @@ in mkSystemFromSkeleton { cpu = "x"; kernel = "linux"; }
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }

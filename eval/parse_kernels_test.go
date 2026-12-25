@@ -23,7 +23,9 @@ func TestParseKernelsDarwinAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsListForce(t *testing.T) {
@@ -39,7 +41,9 @@ func TestParseKernelsListForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsIosWhole(t *testing.T) {
@@ -55,7 +59,9 @@ func TestParseKernelsIosWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsMacosWhole(t *testing.T) {
@@ -71,7 +77,9 @@ func TestParseKernelsMacosWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsAttrValues(t *testing.T) {
@@ -87,7 +95,9 @@ func TestParseKernelsAttrValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsMacosFamilies(t *testing.T) {

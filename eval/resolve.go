@@ -256,9 +256,7 @@ func resolveExpr(expr parser.Expr, env *resolveEnv) (parser.Expr, error) {
 			}
 			out.Binds = append(out.Binds, nb)
 		}
-		for _, inh := range e.Inherit {
-			out.Inherit = append(out.Inherit, inh)
-		}
+		out.Inherit = append(out.Inherit, e.Inherit...)
 		return out, nil
 	case *parser.Call:
 		f, err := resolveExpr(e.Fun, env)

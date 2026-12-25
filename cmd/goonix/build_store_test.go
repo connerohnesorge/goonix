@@ -462,3 +462,13 @@ func TestGCWaitsForEvaluation(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Quotes, backslashes and line breaks in arguments survive the .drv file.
+func TestBuildArgumentEscapes(t *testing.T) {
+	r := newBuildRig(t)
+	out := r.mustBuild(`derivation { name = "args"; system = "x86_64-linux"; builder = "/bin/sh";
+	  args = [ "-c" "printf '%s' \"$1\" > $out" "x" "a\"b\\n\n\t\\" ]; }`)["out"]
+	if got, want := r.read(out), "a\"b\\n\n\t\\"; got != want {
+		t.Errorf("argument is %q, want %q", got, want)
+	}
+}

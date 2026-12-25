@@ -20,7 +20,7 @@ func FixedOutputPaths(cfg Config, d *gonixdrv.Derivation) (map[string]string, er
 	if d == nil {
 		return nil, fmt.Errorf("nil derivation")
 	}
-	name := derivationName(d)
+	name := DerivationName(d)
 	if name == "" {
 		return nil, fmt.Errorf("derivation missing name")
 	}
@@ -54,9 +54,9 @@ func FlatSHA256OutputPath(cfg Config, name, sha256Base16 string) (string, error)
 
 // MakeFixedOutputPath implements Nix 2.24.9 store-api makeFixedOutputPath.
 func MakeFixedOutputPath(cfg Config, d *gonixdrv.Derivation, outName string, o *gonixdrv.Output) (string, error) {
-	pathName := d.Name()
+	pathName := DerivationName(d)
 	if outName != "out" {
-		pathName = d.Name() + "-" + outName
+		pathName = DerivationName(d) + "-" + outName
 	}
 	algo := fixedMethodAlgo(d, o)
 	base16Hash := o.Hash
@@ -143,7 +143,7 @@ func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvA
 			return "", "", err
 		}
 	}
-	base16 = hw.Hash.Format(nixhash.Base16, false)
+	base16 = hw.Format(nixhash.Base16, false)
 	algo := envAlgo
 	if algo == "" {
 		algo = hw.Hash.Algo().String()

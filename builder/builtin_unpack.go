@@ -229,7 +229,7 @@ func (u *unpacker) entry(tr *tar.Reader, hdr *tar.Header) error {
 			return err
 		}
 		return os.MkdirAll(dest, 0o755)
-	case tar.TypeReg, tar.TypeRegA:
+	case tar.TypeReg:
 		if err := u.charge(hdr.Size); err != nil {
 			return err
 		}

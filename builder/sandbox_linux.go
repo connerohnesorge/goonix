@@ -64,7 +64,7 @@ func (b *Builder) execBuildCommandMount(cmd *exec.Cmd) error {
 	if err != nil {
 		return errMountFallback
 	}
-	defer local.RemoveStoreTree(root)
+	defer func() { _ = local.RemoveStoreTree(root) }()
 	spec := sandboxSpec{
 		Root:       root,
 		StorePhys:  storePhys,

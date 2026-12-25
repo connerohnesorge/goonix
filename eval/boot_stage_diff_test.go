@@ -256,14 +256,6 @@ func TestDfoldStageOrderMatchesNixOracle(t *testing.T) {
 	}
 }
 
-func evalOracleNixOptional(path string) (map[string]any, error) {
-	lay, err := oracle.FindLayout()
-	if err != nil {
-		return nil, err
-	}
-	return lay.EvalImportJSONAllowError(path)
-}
-
 func TestLinuxBootStageChainMatchesNixOracle(t *testing.T) {
 	root := testutil.ModuleRoot(t)
 	path := filepath.Join(root, "testdata", "oracle", "linux_boot_stage_chain.nix")

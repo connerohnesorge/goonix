@@ -179,7 +179,7 @@ func fodOutputHashSRI(algo, mode string, body []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return raw.Hash.Format(nixhash.SRI, false), nil
+		return raw.Format(nixhash.SRI, false), nil
 	}
 	var h *nixhash.Hash
 	switch algo {

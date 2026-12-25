@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store/drvshow"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestXgccEnvBytesVsNixATerm(t *testing.T) {
@@ -26,7 +26,7 @@ func TestXgccEnvBytesVsNixATerm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestTexinfoEnvBytesVsNixATermPaired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

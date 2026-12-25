@@ -8,11 +8,13 @@ import (
 	"sort"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // FromDerivation builds one nix-show entry from a parsed .drv.
 func FromDerivation(d *gonixdrv.Derivation) Entry {
-	name := d.Name()
+	name := store.DerivationName(d)
 	env := make(map[string]string, len(d.Env))
 	for k, v := range d.Env {
 		env[k] = NormalizePathValue(v)

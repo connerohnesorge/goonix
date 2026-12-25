@@ -160,7 +160,9 @@ in parse.mkSystemFromSkeleton sk
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMkSystemFromStringX8664Linux(t *testing.T) {

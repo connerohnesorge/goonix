@@ -10,6 +10,8 @@ import (
 	"sort"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // Loader loads a derivation by store .drv path.
@@ -22,7 +24,7 @@ func LoadFromFile(drvPath string) (*gonixdrv.Derivation, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return gonixdrv.ReadDerivation(f)
+	return store.ReadDerivation(f)
 }
 
 // BuildClosure walks inputDrvs recursively and returns a nix-show document.

@@ -203,7 +203,7 @@ func fixedOutputModulo(d *gonixdrv.Derivation) (ModuloResult, bool) {
 
 // OutputPathsModulo computes output store paths using hashDerivationModulo (maskOutputs=true).
 func OutputPathsModulo(cfg Config, d *gonixdrv.Derivation, cache *ModuloCache) (map[string]string, error) {
-	name := derivationName(d)
+	name := DerivationName(d)
 	if name == "" {
 		return nil, fmt.Errorf("derivation missing name")
 	}

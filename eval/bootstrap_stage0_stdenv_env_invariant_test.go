@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"github.com/connerohnesorge/goonix/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -67,7 +68,7 @@ func bootstrapStage0StdenvNixATerm(t *testing.T) (nixKey string, nd *gonixdrv.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err = gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err = store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func bootstrapStageStdenvNixShared(t *testing.T, stage string) (nixKey string, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err = gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err = store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,15 +59,6 @@ func TestDerivationStrictRung08ToFile(t *testing.T) {
 	assertDerivationStrictRungInStore(t, storeRoot, attrs)
 }
 
-func assertDerivationStrictDrvPathInStore(t *testing.T, storeRoot, attrs string) {
-	t.Helper()
-	nixPath := oracle.MustLayout(t).EvalStrictDrvPathInStore(t, storeRoot, attrs)
-	goPath, _ := goDerivationStrictOracle(t, storeRoot, attrs)
-	if nixPath != goPath {
-		t.Fatalf("drvPath mismatch in store %q\nnix=%q\ngo=%q", storeRoot, nixPath, goPath)
-	}
-}
-
 func TestDerivationStrictRung09InputDrv(t *testing.T) {
 	assertDerivationStrictRung(t, `let dep = builtins.derivationStrict { name = "rung09-dep"; system = "x86_64-linux"; builder = "/bin/sh"; }; in {
 	  name = "rung09-top";

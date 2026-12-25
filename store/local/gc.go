@@ -296,7 +296,7 @@ func (s *Store) deleteValidPath(logical string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	for _, q := range []struct {
 		sql  string
 		args []any

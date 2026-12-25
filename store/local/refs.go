@@ -93,7 +93,7 @@ func (s *Store) RegisterReferences(referrer string, refs []string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	for _, ref := range refs {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO Refs(referrer, reference) VALUES (?, ?)`, referrer, ref); err != nil {
 			return err

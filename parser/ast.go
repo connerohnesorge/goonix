@@ -34,8 +34,6 @@ type StringPart struct {
 	Interp Expr   // set for ${...} parts
 }
 
-func (StringPart) exprNode() {}
-
 // Integer literal.
 type Integer struct {
 	P    Pos

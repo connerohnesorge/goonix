@@ -53,7 +53,9 @@ func structuredNameFromJSON(raw string) string {
 	return meta.Name
 }
 
-func derivationName(d *gonixdrv.Derivation) string {
+// DerivationName returns the name of d, which structured attributes keep in
+// their JSON.
+func DerivationName(d *gonixdrv.Derivation) string {
 	if d == nil {
 		return ""
 	}
@@ -72,10 +74,6 @@ func NameFromDerivationValue(env map[string]string, structured bool, jsonEnv str
 		return ""
 	}
 	return env["name"]
-}
-
-func ensureStructuredName(d *gonixdrv.Derivation) {
-	_ = derivationName(d)
 }
 
 func isStorePathNameRune(r rune) bool {

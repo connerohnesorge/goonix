@@ -27,12 +27,12 @@ func TestFetchTreeStringRevIsHonoured(t *testing.T) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, ".tar.gz") || strings.Contains(r.URL.Path, "/archive") {
-			w.Write(ball)
+			_, _ = w.Write(ball)
 			return
 		}
 		if strings.Contains(r.URL.Path, "/repository/commits") {
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`[{"id":"` + rev + `"}]`))
+			_, _ = w.Write([]byte(`[{"id":"` + rev + `"}]`))
 			return
 		}
 		w.WriteHeader(http.StatusOK)

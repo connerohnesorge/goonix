@@ -126,16 +126,6 @@ type Thunk struct {
 	locked bool   // true while this thunk is being forced (blackhole)
 }
 
-func (v *Value) force(e *Evaluator) (*Value, error) {
-	if v == nil {
-		return Null(), nil
-	}
-	if v.Kind != VKAttrs && v.Attrs != nil {
-		// already forced attrs
-	}
-	return v, nil
-}
-
 func (v *Value) DisplayString(e *Evaluator, intern *data.Interner) string {
 	switch v.Kind {
 	case VKNull:

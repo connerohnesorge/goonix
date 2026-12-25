@@ -5,6 +5,7 @@
 package local
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -23,23 +24,9 @@ import (
 // on what it points at. On a case-insensitive store a name that collides with
 // a sibling gets the case-hack suffix. Everything ends up read-only.
 func unpackNAR(r io.Reader, dest string) error {
-	nr, err := gonixnar.NewReader(r)
-	if err != nil {
-		return err
-	}
-	defer nr.Close()
 	u := &narRestorer{root: dest, names: map[string]map[string]int{}, disk: map[string]string{"/": dest}}
-	for {
-		hdr, err := nr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if err := u.entry(nr, hdr); err != nil {
-			return err
-		}
+	if err := store.ReadNAR(bufio.NewReader(r), u.entry); err != nil {
+		return err
 	}
 	if err := u.createLinks(); err != nil {
 		return err
@@ -101,7 +88,7 @@ func narSplit(p string) (parent, name string) {
 	return parent, p[i+1:]
 }
 
-func (u *narRestorer) entry(nr *gonixnar.Reader, hdr *gonixnar.Header) error {
+func (u *narRestorer) entry(hdr *gonixnar.Header, contents io.Reader) error {
 	target, err := u.diskPath(hdr.Path)
 	if err != nil {
 		return err
@@ -120,7 +107,7 @@ func (u *narRestorer) entry(nr *gonixnar.Reader, hdr *gonixnar.Header) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(f, nr)
+		_, err = io.Copy(f, contents)
 		closeErr := f.Close()
 		if err != nil {
 			return err

@@ -252,27 +252,6 @@ func groupKeysByPairID(doc drvshow.Document, root string) map[string][]string {
 	return lists
 }
 
-func pairClosureByNameStdenv(nixDoc, goDoc drvshow.Document) map[string]keyPair {
-	// Legacy pairing without roots: first key per pair ID in arbitrary map order.
-	nixBy := make(map[string]string)
-	for k, e := range nixDoc.Derivations {
-		id := drvshow.NameStdenvPairID(e)
-		if _, ok := nixBy[id]; !ok {
-			nixBy[id] = k
-		}
-	}
-	out := make(map[string]keyPair)
-	for k, e := range goDoc.Derivations {
-		id := drvshow.NameStdenvPairID(e)
-		nk, ok := nixBy[id]
-		if !ok {
-			continue
-		}
-		out[id] = keyPair{nixKey: nk, goKey: k}
-	}
-	return out
-}
-
 // topoLeavesFirstByDepth sorts by max input-chain depth (leaves first), stable by name.
 func topoLeavesFirstByDepth(deps map[string][]string, pairs map[string]keyPair) ([]string, error) {
 	memo := make(map[string]int)
@@ -318,45 +297,6 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-// topoLeavesFirst returns nodes in an order where every dependency appears before its dependents.
-func topoLeavesFirst(deps map[string][]string, pairs map[string]keyPair) ([]string, error) {
-	inDegree := make(map[string]int, len(pairs))
-	for logical := range pairs {
-		inDegree[logical] = 0
-	}
-	dependents := make(map[string][]string)
-	for logical, ds := range deps {
-		for _, d := range ds {
-			dependents[d] = append(dependents[d], logical)
-			inDegree[logical]++
-		}
-	}
-	var queue []string
-	for logical, deg := range inDegree {
-		if deg == 0 {
-			queue = append(queue, logical)
-		}
-	}
-	sort.Strings(queue)
-	var order []string
-	for len(queue) > 0 {
-		n := queue[0]
-		queue = queue[1:]
-		order = append(order, n)
-		for _, dep := range dependents[n] {
-			inDegree[dep]--
-			if inDegree[dep] == 0 {
-				queue = append(queue, dep)
-				sort.Strings(queue)
-			}
-		}
-	}
-	if len(order) != len(pairs) {
-		return nil, fmt.Errorf("cycle in derivation graph (ordered %d of %d)", len(order), len(pairs))
-	}
-	return order, nil
 }
 
 // FormatByteCulprit reports the culprit and a contextual byte diff of ATerm bodies.
