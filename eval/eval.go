@@ -15,6 +15,7 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -32,6 +33,9 @@ import (
 type EvalError struct {
 	Pos parser.Pos
 	Msg string
+	// Thrown marks what builtins.throw and assert raise. builtins.tryEval
+	// catches nothing else.
+	Thrown bool
 }
 
 func (e *EvalError) Error() string {
@@ -42,7 +46,22 @@ func (e *EvalError) Error() string {
 }
 
 func evalErr(pos parser.Pos, msg string, args ...any) error {
-	return &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
+	e := &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
+	for _, a := range args {
+		if cause, ok := a.(error); ok && isThrown(cause) {
+			e.Thrown = true
+		}
+	}
+	return e
+}
+
+func thrownErr(pos parser.Pos, msg string) error {
+	return &EvalError{Pos: pos, Msg: msg, Thrown: true}
+}
+
+func isThrown(err error) bool {
+	var e *EvalError
+	return errors.As(err, &e) && e.Thrown
 }
 
 // Evaluator walks the parser AST with lazy semantics.
@@ -267,7 +286,7 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 			return nil, err
 		}
 		if !c {
-			return nil, evalErr(e.P, "assertion failed")
+			return nil, thrownErr(e.P, "assertion failed")
 		}
 		return ev.evalExpr(e.Body, env)
 	case *parser.With:

@@ -122,17 +122,27 @@ func (ev *Evaluator) coerceToStringScalarList(fv *Value, cc CoerceContext) (*Val
 	case VKFloat:
 		return Str(formatNixToStringFloat(fv.Float), pos), nil
 	case VKList:
-		var parts []string
+		var out strings.Builder
 		var ctx []StringContextElem
-		for _, el := range fv.List {
+		for i, el := range fv.List {
 			sv, err := ev.coerceToString(el, cc)
 			if err != nil {
 				return nil, err
 			}
-			parts = append(parts, sv.String)
+			out.WriteString(sv.String)
 			ctx = mergeStringContexts(ctx, sv.Ctx)
+			if i == len(fv.List)-1 {
+				break
+			}
+			// As in Nix, no space follows an empty list.
+			if el, err = ev.forceValue(el); err != nil {
+				return nil, err
+			}
+			if el.Kind != VKList || len(el.List) != 0 {
+				out.WriteByte(' ')
+			}
 		}
-		return StrWithContext(strings.Join(parts, " "), ctx, pos), nil
+		return StrWithContext(out.String(), ctx, pos), nil
 	default:
 		return nil, evalErr(pos, "cannot coerce %s to string", valueKindName(fv.Kind))
 	}

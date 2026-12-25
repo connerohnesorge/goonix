@@ -22,6 +22,8 @@ import (
 	"sync"
 
 	"github.com/connerohnesorge/goonix/internal/nixfiles"
+
+	"github.com/connerohnesorge/goonix/parser"
 )
 
 // NixPath resolves <name> paths using NIX_PATH and -I entries.
@@ -124,7 +126,7 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("file '%s' was not found in the Nix search path (add it using $NIX_PATH or -I)", name)
+	return "", thrownErr(parser.Pos{}, fmt.Sprintf("file '%s' was not found in the Nix search path (add it using $NIX_PATH or -I)", name))
 }
 
 var corepkgsOnce sync.Once

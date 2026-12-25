@@ -140,16 +140,17 @@ func derivationValueToGoNix(drv *DerivationValue) (*gonixdrv.Derivation, error) 
 	if len(outputs) == 0 {
 		outputs = map[string]struct{}{"out": {}}
 	}
-	hashAlgo := drv.Env["outputHashAlgo"]
-	hash := drv.Env["outputHash"]
-	hashMode := drv.Env["outputHashMode"]
+	hashAttrs := drv.Env
+	if drv.structuredHash != nil {
+		hashAttrs = drv.structuredHash
+	}
+	hash, fixed := hashAttrs["outputHash"]
 	for out := range outputs {
 		o := &gonixdrv.Output{Path: ""}
-		if hash != "" && out == "out" {
-			base16, drvAlgo, err := store.ParseFixedOutputHash(hash, hashAlgo, hashMode)
-			if err == nil {
-				o.Hash = base16
-				o.HashAlgorithm = drvAlgo
+		if fixed && out == "out" {
+			var err error
+			if o.Hash, o.HashAlgorithm, err = store.ParseFixedOutputHash(hash, hashAttrs["outputHashAlgo"], hashAttrs["outputHashMode"]); err != nil {
+				return nil, err
 			}
 		}
 		d.Outputs[out] = o

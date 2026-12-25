@@ -229,7 +229,7 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		algo = &a
 		algoName = name
 	}
-	hw, err := nixhash.ParseAny(hashStr, algo)
+	hw, err := store.ParseHashAlgo(hashStr, algo)
 	if err != nil {
 		if algoName != "" {
 			return nil, evalErr(pos, "hash '%s' has wrong length for hash algorithm '%s'", hashStr, algoName)

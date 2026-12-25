@@ -17,6 +17,7 @@ package store
 import (
 	"crypto/sha256"
 	"io"
+	"strings"
 
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 	"github.com/nix-community/go-nix/pkg/nixhash"
@@ -24,7 +25,17 @@ import (
 
 // ParseHash parses a Nix hash string (hex, nix base32, SRI, etc.).
 func ParseHash(s string) (*nixhash.HashWithEncoding, error) {
-	return nixhash.ParseAny(s, nil)
+	return ParseHashAlgo(s, nil)
+}
+
+// ParseHashAlgo parses s, which need not name its algorithm when algo does. As
+// in Nix, an SRI hash may lack the padding at its end.
+func ParseHashAlgo(s string, algo *nixhash.Algorithm) (*nixhash.HashWithEncoding, error) {
+	if name, digest, sri := strings.Cut(s, "-"); sri {
+		digest = strings.TrimRight(digest, "=")
+		s = name + "-" + digest + strings.Repeat("=", (4-len(digest)%4)%4)
+	}
+	return nixhash.ParseAny(s, algo)
 }
 
 // FormatHash renders h with the requested encoding.

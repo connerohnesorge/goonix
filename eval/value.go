@@ -100,6 +100,10 @@ type LambdaValue struct {
 
 // DerivationValue holds evaluated derivation fields.
 type DerivationValue struct {
+	// structuredHash holds the outputHash* attributes when they are in __json
+	// and not in Env.
+	structuredHash map[string]string
+
 	Name             string
 	System           string
 	Builder          string

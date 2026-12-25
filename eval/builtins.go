@@ -665,8 +665,11 @@ func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	successSym := ev.Intern.Intern("success")
 	valueSym := ev.Intern.Intern("value")
 	if err != nil {
+		if !isThrown(err) {
+			return nil, err
+		}
 		out.Attrs.Binds[successSym] = &AttrBinding{Value: Bool(false)}
-		out.Attrs.Binds[valueSym] = &AttrBinding{Value: Str(err.Error(), pos)}
+		out.Attrs.Binds[valueSym] = &AttrBinding{Value: Bool(false)}
 		return out, nil
 	}
 	out.Attrs.Binds[successSym] = &AttrBinding{Value: Bool(true)}
@@ -682,11 +685,18 @@ func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	return nil, evalErr(pos, "%s", msg)
+	return nil, thrownErr(pos, msg)
 }
 
 func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	return builtinThrow(ev, pos, args)
+	if err := arity(pos, args, 1); err != nil {
+		return nil, err
+	}
+	msg, err := ev.forceString(args[0])
+	if err != nil {
+		return nil, err
+	}
+	return nil, evalErr(pos, "evaluation aborted with the following error message: '%s'", msg)
 }
 
 func builtinTrace(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

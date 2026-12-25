@@ -126,7 +126,16 @@ func FixedOutputDrvHashAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
 // ParseFixedOutputHash resolves env outputHash / outputHashAlgo into base16 hash and drv hashAlgo.
 func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvAlgo string, err error) {
 	if envHash == "" {
-		return "", "", fmt.Errorf("missing outputHash")
+		// Nix takes an empty hash as one of all zeros.
+		algo, err := nixhash.ParseAlgorithm(envAlgo)
+		if err != nil {
+			return "", "", fmt.Errorf("empty hash requires explicit hash algorithm")
+		}
+		zero, err := nixhash.NewHash(algo, make([]byte, algo.Func().Size()))
+		if err != nil {
+			return "", "", err
+		}
+		envHash = zero.Format(nixhash.SRI, true)
 	}
 	hw, err := ParseHash(envHash)
 	if err != nil {
@@ -138,7 +147,7 @@ func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvA
 		if aerr != nil {
 			return "", "", err
 		}
-		hw, err = nixhash.ParseAny(envHash, &algo)
+		hw, err = ParseHashAlgo(envHash, &algo)
 		if err != nil {
 			return "", "", err
 		}
