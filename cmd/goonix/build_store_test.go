@@ -485,3 +485,28 @@ func TestBuildRestoresDeletedOutput(t *testing.T) {
 		t.Errorf("out %q", got)
 	}
 }
+
+func TestBuildStructuredFixedOutput(t *testing.T) {
+	r := newBuildRig(t)
+	f := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(f, []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var nar bytes.Buffer
+	if err := store.DumpPath(&nar, f); err != nil {
+		t.Fatal(err)
+	}
+	recursive, flat := sha256.Sum256(nar.Bytes()), sha256.Sum256([]byte("hi\n"))
+	for mode, sum := range map[string][32]byte{"recursive": recursive, "flat": flat} {
+		// The attributes are written for bash, which the sandbox does not have.
+		out := r.mustBuild(`derivation { name = "fixed"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true;
+		  outputHashMode = "` + mode + `"; outputHash = "sha256:` + hex.EncodeToString(sum[:]) + `";
+		  args = [ "-c" ''
+		    while read -r l; do case "$l" in *"['out']='"*) p=''${l#*"['out']='"}; p=''${p%%"'"*}; esac; done < /build/.attrs.sh
+		    echo hi > "$p"
+		  '' ]; }`)["out"]
+		if got := r.read(out); got != "hi\n" {
+			t.Errorf("%s: out %q", mode, got)
+		}
+	}
+}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestTryEvalMatchesNix(t *testing.T) {
-	assertExprMatchesNix(t, `builtins.toJSON (map builtins.tryEval [ (throw "x") (assert false; 1) (1 + 1) (toString [ (throw "y") ]) <not-in-the-path> (builtins.findFile [ ] "gone") ])`)
+	assertExprMatchesNix(t, `builtins.toJSON (map builtins.tryEval [ (throw "x") (assert false; 1) (1 + 1) (toString [ (throw "y") ]) <not-in-the-path> (builtins.findFile [ ] "gone") (builtins.addErrorContext "ctx" (throw "x")) (baseNameOf (throw "x")) (dirOf (throw "x")) (builtins.sort (a: b: throw "x") [ 2 1 ]) ])`)
 	lay := oracle.MustLayout(t)
 	for _, e := range []string{`abort "x"`, `1 + "a"`, `{ }.a`, `builtins.head [ ]`, `import /does/not/exist`} {
 		expr := `toString (builtins.tryEval (` + e + `)).success`
@@ -34,6 +34,8 @@ func TestFixedOutputHashFormsMatchNix(t *testing.T) {
 	for _, attrs := range []string{
 		`{ outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4"; }`,
 		`{ outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4="; outputHashMode = "recursive"; }`,
+		`{ outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4= sha512-abc"; }`,
+		`{ outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4="; outputHashAlgo = "foo"; }`,
 		`{ outputHash = ""; outputHashAlgo = "sha256"; }`,
 		`{ outputHash = ""; outputHashAlgo = "sha512"; outputHashMode = "nar"; }`,
 		`{ __structuredAttrs = true; outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4"; outputHashMode = "recursive"; }`,
@@ -41,7 +43,11 @@ func TestFixedOutputHashFormsMatchNix(t *testing.T) {
 		assertExprMatchesNix(t, drv+attrs+`)).drvPath`)
 	}
 	lay := oracle.MustLayout(t)
-	for _, attrs := range []string{`{ outputHash = ""; }`, `{ outputHash = "nonsense"; outputHashAlgo = "sha256"; }`, `{ outputHash = "sha256-AAAA"; }`} {
+	for _, attrs := range []string{`{ outputHash = ""; }`, `{ outputHash = "nonsense"; outputHashAlgo = "sha256"; }`, `{ outputHash = "sha256-AAAA"; }`,
+		`{ outputHash = "sha256-ZE/HKzo3ejKpW/ih3sJwn2hzCtsBhAXeJWGezYd6Yc4="; outputHashAlgo = "sha512"; }`,
+		`{ outputHash = ""; outputHashAlgo = "sha256"; outputs = [ "dev" ]; }`,
+		`{ outputHash = ""; outputHashAlgo = "sha256"; outputs = [ "out" "dev" ]; }`,
+	} {
 		expr := drv + attrs + `)).drvPath`
 		if _, err := lay.EvalExprAllowError(t, expr); err == nil {
 			t.Fatalf("Nix accepts %s", attrs)
@@ -57,4 +63,15 @@ func TestDerivationKeepsContextOfCutStringsLikeNix(t *testing.T) {
 	assertExprMatchesNix(t, `let d = n: a: derivation ({ name = n; system = "x"; builder = "b"; } // a);
 	  cut = builtins.substring 0 3 "${d "dep" { }}";
 	  in toString [ (d "plain" { inherit cut; }).drvPath (d "structured" { __structuredAttrs = true; inherit cut; }).drvPath ]`)
+}
+
+func TestStringContextBuiltinsMatchNix(t *testing.T) {
+	const pre = `let d = derivation { name = "d"; system = "x"; builder = "b"; outputs = [ "out" "dev" ]; };
+	  s = "${d.out} ${d.dev} ${d.drvPath}"; ctx = builtins.getContext;
+	  use = v: (derivation { name = "u"; system = "x"; builder = "b"; inherit v; }).drvPath; in `
+	assertExprMatchesNix(t, pre+`builtins.toJSON (ctx s)`)
+	assertExprMatchesNix(t, pre+`builtins.toJSON (ctx (builtins.appendContext "x" (ctx s)))`)
+	assertExprMatchesNix(t, pre+`use (builtins.appendContext "x" (ctx "${d.out} ${d.dev}"))`)
+	assertExprMatchesNix(t, pre+`toString [ (use (baseNameOf "${d}")) (use (dirOf "${d}/a/b")) ]`)
+	assertExprMatchesNix(t, `builtins.toJSON (map (s: [ (baseNameOf s) (dirOf s) ]) [ "" "/" "a" "a/" "a//" "/a" "/a/b/" "a/b//c" "//" ])`)
 }

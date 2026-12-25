@@ -16,6 +16,7 @@ package eval
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,6 +146,9 @@ func derivationValueToGoNix(drv *DerivationValue) (*gonixdrv.Derivation, error) 
 		hashAttrs = drv.structuredHash
 	}
 	hash, fixed := hashAttrs["outputHash"]
+	if _, out := outputs["out"]; fixed && (len(outputs) != 1 || !out) {
+		return nil, errors.New("multiple outputs are not supported in fixed-output derivations")
+	}
 	for out := range outputs {
 		o := &gonixdrv.Output{Path: ""}
 		if fixed && out == "out" {

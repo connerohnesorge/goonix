@@ -125,38 +125,27 @@ func FixedOutputDrvHashAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
 
 // ParseFixedOutputHash resolves env outputHash / outputHashAlgo into base16 hash and drv hashAlgo.
 func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvAlgo string, err error) {
+	// Nix ignores the name of an algorithm that it does not know.
+	var want *nixhash.Algorithm
+	if a, err := nixhash.ParseAlgorithm(envAlgo); err == nil {
+		want = &a
+	}
 	if envHash == "" {
 		// Nix takes an empty hash as one of all zeros.
-		algo, err := nixhash.ParseAlgorithm(envAlgo)
-		if err != nil {
+		if want == nil {
 			return "", "", fmt.Errorf("empty hash requires explicit hash algorithm")
 		}
-		zero, err := nixhash.NewHash(algo, make([]byte, algo.Func().Size()))
-		if err != nil {
-			return "", "", err
-		}
-		envHash = zero.Format(nixhash.SRI, true)
+		envHash = strings.Repeat("00", want.Func().Size())
 	}
-	hw, err := ParseHash(envHash)
+	hw, err := ParseHashAlgo(envHash, want)
 	if err != nil {
-		// Nix keeps legacy nix-base32 in env when outputHashAlgo is explicit (fetchurl in nixpkgs).
-		if envAlgo == "" {
-			return "", "", err
-		}
-		algo, aerr := nixhash.ParseAlgorithm(envAlgo)
-		if aerr != nil {
-			return "", "", err
-		}
-		hw, err = ParseHashAlgo(envHash, &algo)
-		if err != nil {
-			return "", "", err
-		}
+		return "", "", err
+	}
+	if want != nil && hw.Algo() != *want {
+		return "", "", fmt.Errorf("hash '%s' should have type '%s'", envHash, envAlgo)
 	}
 	base16 = hw.Format(nixhash.Base16, false)
-	algo := envAlgo
-	if algo == "" {
-		algo = hw.Hash.Algo().String()
-	}
+	algo := hw.Algo().String()
 	mode := envMode
 	switch mode {
 	case "nar", "recursive":

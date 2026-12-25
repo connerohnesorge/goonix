@@ -166,17 +166,45 @@ func (s *Store) CollectGarbage() (deleted []string, err error) {
 	if err := s.forgetPaths(deleted); err != nil {
 		return nil, err
 	}
-	for _, p := range deleted {
-		phys := PhysicalPath(s.Root, p)
-		err := MoveStoreTree(phys, filepath.Join(filepath.Dir(phys), trashPrefix+filepath.Base(phys)))
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-	}
-	if err := s.removeLeftovers(); err != nil {
+	if err := s.deletePending(); err != nil {
 		return nil, err
 	}
 	return deleted, nil
+}
+
+// deletePending deletes the files of forgotten paths, those that an earlier run
+// did not get to included.
+func (s *Store) deletePending() error {
+	if err := s.removeLeftovers(); err != nil {
+		return err
+	}
+	rows, err := s.DB.Query(`SELECT path FROM GcPending WHERE path NOT IN (SELECT path FROM ValidPaths)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return err
+		}
+		phys := PhysicalPath(s.Root, p)
+		err := MoveStoreTree(phys, filepath.Join(filepath.Dir(phys), trashPrefix+filepath.Base(phys)))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := s.removeLeftovers(); err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`DELETE FROM GcPending`)
+	return err
 }
 
 // removeLeftovers deletes lock files, and temporary directories that
@@ -295,7 +323,8 @@ func (s *Store) inStore(path string) bool {
 	return strings.HasPrefix(path, prefix) && len(path) > len(prefix)
 }
 
-// forgetPaths removes everything the database says about paths.
+// forgetPaths removes everything the database says about paths, and notes that
+// their files are to be deleted.
 func (s *Store) forgetPaths(paths []string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -307,6 +336,7 @@ func (s *Store) forgetPaths(paths []string) error {
 		`DELETE FROM Refs WHERE referrer = ?1 OR reference = ?1`,
 		`DELETE FROM DerivationOutputs WHERE path = ?1 OR drvPath = ?1`,
 		`DELETE FROM GcRoots WHERE path = ?1`,
+		`INSERT OR IGNORE INTO GcPending(path) VALUES (?1)`,
 	} {
 		stmt, err := tx.Prepare(q)
 		if err != nil {

@@ -29,10 +29,11 @@ func ParseHash(s string) (*nixhash.HashWithEncoding, error) {
 }
 
 // ParseHashAlgo parses s, which need not name its algorithm when algo does. As
-// in Nix, an SRI hash may lack the padding at its end.
+// in Nix, an SRI hash may lack the padding, and what follows it is ignored.
 func ParseHashAlgo(s string, algo *nixhash.Algorithm) (*nixhash.HashWithEncoding, error) {
 	if name, digest, sri := strings.Cut(s, "-"); sri {
-		digest = strings.TrimRight(digest, "=")
+		digest, _, _ = strings.Cut(digest, "=")
+		digest = strings.ReplaceAll(digest, "\n", "")
 		s = name + "-" + digest + strings.Repeat("=", (4-len(digest)%4)%4)
 	}
 	return nixhash.ParseAny(s, algo)

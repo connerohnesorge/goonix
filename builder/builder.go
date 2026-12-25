@@ -307,22 +307,24 @@ func (b *Builder) buildFixedOutput(drvPath string, d *gonixdrv.Derivation, outPa
 // is trusted by every later build.
 func checkFixedOutput(drvPath string, d *gonixdrv.Derivation, outPath, phys string) error {
 	want := d.Outputs["out"].Hash
-	algo := d.Env["outputHashAlgo"]
-	if algo == "" {
-		algo = d.Outputs["out"].HashAlgorithm
+	// The output says it all. The attributes are in __json when the derivation
+	// has structured attributes.
+	mode, algo, ok := strings.Cut(d.Outputs["out"].HashAlgorithm, ":")
+	if !ok {
+		mode, algo = "", mode
 	}
 	var err error
-	switch mode := d.Env["outputHashMode"]; mode {
-	case "flat", "":
+	switch mode {
+	case "":
 		err = local.VerifyFlatOutput(phys, want, algo)
-	case "nar", "recursive":
+	case "r":
 		err = local.VerifyRecursiveOutput(phys, want)
 	case "text":
 		err = verifyTextOutput(outPath, phys, want, algo)
 	case "git":
 		err = local.VerifyGitOutput(phys, want, algo)
 	default:
-		return fmt.Errorf("invalid value '%s' for 'outputHashMode' attribute", mode)
+		return fmt.Errorf("unknown hash method '%s' in '%s'", mode, drvPath)
 	}
 	if err != nil {
 		return fixedOutputHashError(drvPath, algo, want, err)
