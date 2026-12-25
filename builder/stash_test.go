@@ -1,0 +1,60 @@
+package builder
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/connerohnesorge/goonix/store/local"
+)
+
+// While a builder may write at the path of a valid output, that output is not
+// valid, so an interrupted run cannot leave a wrong one behind.
+func TestStashValidOutputs(t *testing.T) {
+	st, err := local.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const out = "/nix/store/00000000000000000000000000000000-x"
+	const dep = "/nix/store/11111111111111111111111111111111-dep"
+	phys := local.PhysicalPath(st.Root, out)
+	if err := os.WriteFile(phys, []byte("old"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RegisterValidPath(out, "hash", 3, []string{dep}); err != nil {
+		t.Fatal(err)
+	}
+	b := &Builder{Store: st}
+	restore, err := b.stashValidOutputs(map[string]string{"out": out}, map[string]string{"out": phys}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if valid, err := st.IsValidPath(out); err != nil || valid {
+		t.Errorf("valid while stashed: %v %v", valid, err)
+	}
+	if err := os.WriteFile(phys, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(phys); err != nil || string(body) != "old" {
+		t.Errorf("restored %q %v", body, err)
+	}
+	meta, err := st.QueryPathMeta(out)
+	if err != nil || meta.NarHash != "hash" || meta.NarSize != 3 || len(meta.Refs) != 1 || meta.Refs[0] != dep {
+		t.Errorf("metadata %+v %v", meta, err)
+	}
+
+	// What a killed run leaves is cleaned up by gc.
+	if _, err := b.stashValidOutputs(map[string]string{"out": out}, map[string]string{"out": phys}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CollectGarbage(); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(st.Root, "store", ".valid-*")); len(left) != 0 {
+		t.Errorf("left behind: %q", left)
+	}
+}

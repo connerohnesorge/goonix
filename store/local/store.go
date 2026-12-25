@@ -6,6 +6,7 @@
 package local
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -42,6 +43,14 @@ func OpenStoreWithConfig(physicalRoot string, cfg store.Config) (*Store, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Switching a new database to WAL fails at once when another process does
+	// the same, whatever the timeout, so one opens it at a time.
+	unlock, err := lockFile(filepath.Join(physicalRoot, "db.lock"), true)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	defer unlock()
 	s := &Store{Root: physicalRoot, pathCfg: cfg, DB: db}
 	if err := s.initSchema(); err != nil {
 		_ = db.Close()
@@ -88,14 +97,17 @@ func (s *Store) AddTextPath(logicalPath string, narHash string) error {
 // WriteDerivation writes a .drv file using store computation helpers.
 func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 	phys := PhysicalPath(s.Root, drvPath)
-	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
+	// The path names the content, so a file that is already there is left
+	// alone. Windows also refuses to rename over a read-only file.
+	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
+		return s.AddTextPath(drvPath, "")
+	}
+	unlock, err := s.LockPaths(drvPath)
+	if err != nil {
 		return err
 	}
-	tmp := phys + ".tmp"
-	if err := os.WriteFile(tmp, content, 0o444); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, phys); err != nil {
+	defer unlock()
+	if err := store.WriteTextToStore(phys, string(content)); err != nil {
 		return err
 	}
 	return s.AddTextPath(drvPath, "")

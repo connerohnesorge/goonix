@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/connerohnesorge/goonix/store/local"
 )
 
 func (b *Builder) execBuildCommand(cmd *exec.Cmd) error {
@@ -56,7 +58,15 @@ func (b *Builder) execBuildCommandMount(cmd *exec.Cmd) error {
 	if len(args) == 0 {
 		args = []string{cmd.Path}
 	}
+	// The setup process pivots into root and cannot remove it afterwards. Its
+	// mounts live in its own namespace, so here root holds only plain files.
+	root, err := os.MkdirTemp("", "goonix-sandbox-")
+	if err != nil {
+		return errMountFallback
+	}
+	defer local.RemoveStoreTree(root)
 	spec := sandboxSpec{
+		Root:       root,
 		StorePhys:  storePhys,
 		BuildDir:   cmd.Dir,
 		Sentinel:   sentinel,

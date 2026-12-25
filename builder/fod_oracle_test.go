@@ -166,10 +166,12 @@ func fodOutputHashSRI(algo, mode string, body []byte) (string, error) {
 			return "", err
 		}
 		defer os.RemoveAll(dir)
-		if err := os.WriteFile(filepath.Join(dir, "downloaded"), body, 0o644); err != nil {
+		// Nix writes the download as the output itself in every mode.
+		file := filepath.Join(dir, "downloaded")
+		if err := os.WriteFile(file, body, 0o644); err != nil {
 			return "", err
 		}
-		narB32, _, err := local.NarHashAndSize(dir)
+		narB32, _, err := local.NarHashAndSize(file)
 		if err != nil {
 			return "", err
 		}

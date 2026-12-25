@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 	"github.com/nix-community/go-nix/pkg/nixhash"
@@ -38,15 +39,22 @@ func (c Config) MakeStorePath(name string, digest []byte) (string, error) {
 	return c.MakeAbsolute(name, digest)
 }
 
-// StorePathForText builds the store path for a text file with the given name and contents.
-func (c Config) StorePathForText(name, contents string) (string, error) {
+// StorePathForText builds the store path for a text file with the given name
+// and contents. refs are the store paths the text refers to; they are part of
+// the path's hash.
+func (c Config) StorePathForText(name, contents string, refs ...string) (string, error) {
 	contentHash := sha256.Sum256([]byte(contents))
 	hexHash := hex.EncodeToString(contentHash[:])
 	storeDir := c.storeDir()
 	if storeDir == "" {
 		storeDir = storepath.StoreDir
 	}
-	payload := "text:sha256:" + hexHash + ":" + storeDir + ":" + name
+	kind := "text"
+	refs = slices.Compact(slices.Sorted(slices.Values(refs)))
+	for _, ref := range refs {
+		kind += ":" + ref
+	}
+	payload := kind + ":sha256:" + hexHash + ":" + storeDir + ":" + name
 	digest := nixhash.CompressHash(sha256Sum([]byte(payload)), 20)
 	return c.MakeStorePath(name, digest)
 }
@@ -74,21 +82,53 @@ func (c Config) StorePathForFilesystemPath(sourcePath, name string) (string, err
 }
 
 // WriteTextToStore writes contents to storePath (must already be computed).
+// The file appears there complete or not at all.
 func WriteTextToStore(storePath, contents string) error {
-	if info, err := os.Stat(storePath); err == nil && info.IsDir() {
-		if err := os.RemoveAll(storePath); err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(storePath), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(storePath, []byte(contents), 0o444)
+	return placeInStore(storePath, func(tmp string) error {
+		return os.WriteFile(tmp, []byte(contents), 0o444)
+	})
 }
 
 // CopyPathToStore copies a filesystem tree to storePath (caller must compute path first).
+// The copy appears there complete or not at all.
 func CopyPathToStore(source, storePath string) error {
-	return copyPathRecursive(source, storePath)
+	return placeInStore(storePath, func(tmp string) error {
+		return copyPathRecursive(source, tmp)
+	})
+}
+
+// placeInStore has write create an object at a temporary path beside
+// storePath, then moves it into place, replacing what was there. An
+// interrupted run therefore never leaves half an object at a store path.
+func placeInStore(storePath string, write func(tmp string) error) error {
+	dir := filepath.Dir(storePath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmpDir, err := os.MkdirTemp(dir, ".add-")
+	if err != nil {
+		return err
+	}
+	defer removeTree(tmpDir)
+	tmp := filepath.Join(tmpDir, "x")
+	if err := write(tmp); err != nil {
+		return err
+	}
+	if err := removeTree(storePath); err != nil {
+		return err
+	}
+	return os.Rename(tmp, storePath)
+}
+
+// removeTree is os.RemoveAll for trees with read-only directories.
+func removeTree(path string) error {
+	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o755)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }
 
 func copyPathRecursive(src, dst string) error {
@@ -114,7 +154,16 @@ func copyPathRecursive(src, dst string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, data, info.Mode()&0o777)
+		if err := os.WriteFile(dst, data, info.Mode()&0o777); err != nil {
+			return err
+		}
+		// A Windows executable mark lives in a stream the copy does not carry.
+		if IsExecutable(src, info) {
+			if dfi, err := os.Lstat(dst); err == nil && !IsExecutable(dst, dfi) {
+				return MarkExecutable(dst)
+			}
+		}
+		return nil
 	}
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err

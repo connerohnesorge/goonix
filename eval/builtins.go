@@ -1346,9 +1346,21 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	}
 	content := contentV.String
 	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	storePath, err := cfg.StorePathForText(name, content)
+	var refs []string
+	for _, elem := range contentV.Ctx {
+		if elem.StorePath != "" {
+			refs = append(refs, topStorePath(cfg.LogicalStoreDir(), elem.StorePath))
+		}
+	}
+	storePath, err := cfg.StorePathForText(name, content, refs...)
 	if err != nil {
 		return nil, err
+	}
+	if len(refs) > 0 {
+		if ev.textRefs == nil {
+			ev.textRefs = map[string][]string{}
+		}
+		ev.textRefs[storePath] = refs
 	}
 	err = ev.Effects.RealiseStorePath(storePath, func() error {
 		return store.WriteTextToStore(ev.physicalStorePath(storePath), content)
@@ -1357,6 +1369,20 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		return nil, err
 	}
 	return StrWithContext(storePath, []StringContextElem{{StorePath: storePath}}, pos), nil
+}
+
+// TextReferences returns the store paths that a file written by
+// builtins.toFile refers to. Other files evaluation adds have no references.
+func (ev *Evaluator) TextReferences(storePath string) []string { return ev.textRefs[storePath] }
+
+// topStorePath cuts a path inside a store object down to the object itself.
+func topStorePath(storeDir, p string) string {
+	rest, ok := strings.CutPrefix(p, storeDir+"/")
+	if !ok {
+		return p
+	}
+	base, _, _ := strings.Cut(rest, "/")
+	return storeDir + "/" + base
 }
 
 // nixContextElemString is Nix's NixStringContextElem::to_string for a derivation reference.
@@ -1589,14 +1615,29 @@ func builtinCurrentSystem(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 }
 
 func currentSystemString() string {
-	switch runtime.GOOS {
-	case "linux":
-		return "x86_64-linux"
-	case "darwin":
-		return "aarch64-darwin"
-	default:
-		return runtime.GOOS + "-" + runtime.GOARCH
+	return hostSystem(runtime.GOARCH, runtime.GOOS)
+}
+
+// hostSystem is Nix's system string for a Go arch and OS: the CPU as
+// nixpkgs' systems.parse names it, then the kernel. Windows is
+// x86_64-windows / aarch64-windows, as NovaNix and nixpkgs spell it.
+func hostSystem(goarch, goos string) string {
+	cpu := goarch
+	switch goarch {
+	case "amd64":
+		cpu = "x86_64"
+	case "arm64":
+		cpu = "aarch64"
+	case "386":
+		cpu = "i686"
+	case "arm":
+		cpu = "armv7l"
+	case "riscv64":
+		cpu = "riscv64"
+	case "ppc64le":
+		cpu = "powerpc64le"
 	}
+	return cpu + "-" + goos
 }
 
 func builtinFetchurl(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
