@@ -43,8 +43,8 @@ func OpenStoreWithConfig(physicalRoot string, cfg store.Config) (*Store, error) 
 	if err != nil {
 		return nil, err
 	}
-	// Each connection has three files open, and any number of builds and
-	// downloads use the store at a time. Nothing may start a query inside
+	// Each connection has files open, and any number of builds and downloads use
+	// the store at a time. Nothing may start a query inside
 	// another one, since the last connection could be taken.
 	db.SetMaxOpenConns(maxConnections)
 	db.SetMaxIdleConns(maxConnections)

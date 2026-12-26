@@ -38,6 +38,8 @@ const (
 	// max-substitution-jobs, since unpacking keeps a processor busy.
 	narInfoJobs = 25
 	narJobs     = 8
+	// diskJobs limits how many narinfo files it reads from disk at a time.
+	diskJobs = 8
 	// disabledFor is how long a cache that cannot be reached is left alone.
 	disabledFor = time.Minute
 )
@@ -68,10 +70,11 @@ type Client struct {
 	base       string // CacheURL without its settings
 	requireSig bool
 
-	narInfoLimit, narLimit limit
-	cacheInfos             flights[struct{}]
-	narInfos               flights[*NarInfo]
-	nars                   flights[struct{}]
+	narInfoLimit, narLimit, diskLimit limit
+
+	cacheInfos flights[struct{}]
+	narInfos   flights[*NarInfo]
+	nars       flights[struct{}]
 
 	mu            sync.Mutex
 	infoOK        bool // nix-cache-info was checked
@@ -111,6 +114,7 @@ func NewClient(cfg Config) *Client {
 		requireSig:   cfg.RequireSig == nil || *cfg.RequireSig,
 		narInfoLimit: make(limit, narInfoJobs),
 		narLimit:     make(limit, narJobs),
+		diskLimit:    make(limit, diskJobs),
 	}
 	base, settings, _ := strings.Cut(cfg.CacheURL, "?")
 	c.base = strings.TrimRight(base, "/")
@@ -131,7 +135,8 @@ func NewClient(cfg Config) *Client {
 // storePath, or could not be reached a moment ago. Of the calls that run while
 // the cache goes down, one says how, and the others only that it did.
 //
-// Cancelling ctx ends the call.
+// Cancelling ctx ends the call, but not in the middle of a query of the store or
+// of a NAR that comes from a file:// cache.
 func (c *Client) TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	if c == nil {
 		return false, nil
@@ -319,11 +324,6 @@ func (c *Client) closure(ctx context.Context, fail context.CancelCauseFunc, st *
 					return
 				}
 				ni, err := c.narInfos.do(ctx, st.Root+"\x00"+p, func() (*NarInfo, error) {
-					// Reading the ones on disk counts too: each is an open file.
-					if err := c.narInfoLimit.enter(ctx); err != nil {
-						return nil, err
-					}
-					defer c.narInfoLimit.leave()
 					return c.narInfo(ctx, newNarInfoCache(st.Root, c.base), p)
 				})
 				if err != nil && !errors.Is(err, errNotFound) {
@@ -367,7 +367,13 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 	if err != nil {
 		return nil, err
 	}
-	if text, ok := disk.get(file); ok {
+	// Not the place of a download: what is on disk does not wait for a server.
+	if err := c.diskLimit.enter(ctx); err != nil {
+		return nil, err
+	}
+	text, ok := disk.get(file)
+	c.diskLimit.leave()
+	if ok {
 		if text == "" {
 			return nil, fmt.Errorf("'%s' %w", c.url(file), errNotFound)
 		}
@@ -376,7 +382,7 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 			return ni, nil
 		}
 	}
-	text, err := c.get(ctx, file)
+	text, err = c.getNarInfo(ctx, file)
 	if errors.Is(err, errNotFound) {
 		disk.put(file, "")
 	}
@@ -527,13 +533,21 @@ func IsNetworkUnavailable(err error) bool {
 	return errors.As(err, &transient)
 }
 
+func (c *Client) getNarInfo(ctx context.Context, file string) (string, error) {
+	if err := c.narInfoLimit.enter(ctx); err != nil {
+		return "", err
+	}
+	defer c.narInfoLimit.leave()
+	return c.get(ctx, file)
+}
+
 // FetchNarInfo downloads the narinfo of storePath and checks its signature.
 func (c *Client) FetchNarInfo(storePath string) (*NarInfo, error) {
 	file, err := narInfoFile(storePath)
 	if err != nil {
 		return nil, err
 	}
-	text, err := c.get(context.Background(), file)
+	text, err := c.getNarInfo(context.Background(), file)
 	if err != nil {
 		return nil, c.reason(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -353,7 +354,10 @@ func TestCancelWhileWaitingForLock(t *testing.T) {
 		_, err := client.TrySubstitute(ctx, st, p)
 		done <- err
 	}()
-	for c.requests(".nar") < 2 { // the narinfo counts too
+	for i := 0; c.requests(".nar") < 2; i++ { // the narinfo counts too
+		if i == 20000 {
+			t.Fatal("no download")
+		}
 		time.Sleep(time.Millisecond)
 	}
 	time.Sleep(20 * time.Millisecond) // to reach the lock
@@ -370,4 +374,53 @@ func TestCancelWhileWaitingForLock(t *testing.T) {
 	if ok, err := client.TrySubstitute(context.Background(), st, p); err != nil || !ok {
 		t.Errorf("afterwards: %v, %v", ok, err)
 	}
+}
+
+// A narinfo that is on disk does not wait for a server that does not answer.
+func TestNarInfoOnDiskDoesNotWait(t *testing.T) {
+	c := newFakeCache(t)
+	const limit = 25
+	var hang atomic.Bool
+	hung, asked := make(chan struct{}), make(chan struct{}, limit)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hang.Load() && strings.HasSuffix(r.URL.Path, ".narinfo") {
+			select {
+			case asked <- struct{}{}:
+				<-hung
+			case <-hung:
+			}
+		}
+		c.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	client, st := c.clientAt(srv.URL), openStore(t)
+	p := c.add(t, "p", "p", nil, nil)
+	known := c.add(t, "known", "known", []string{base(p)}, nil)
+	if ok, err := client.TrySubstitute(context.Background(), st, known); err != nil || !ok {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	for _, path := range []string{known, p} {
+		if err := st.Invalidate(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hang.Store(true)
+	var wg sync.WaitGroup
+	for i := range limit {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = client.TrySubstitute(context.Background(), st, fmt.Sprintf("/nix/store/%032d-p", i))
+		}()
+	}
+	for range limit {
+		<-asked
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if ok, err := client.TrySubstitute(ctx, st, known); err != nil || !ok {
+		t.Errorf("%v, %v", ok, err)
+	}
+	close(hung)
+	wg.Wait()
 }

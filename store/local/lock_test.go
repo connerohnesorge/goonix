@@ -7,6 +7,7 @@ package local
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -35,13 +36,37 @@ func TestLockPathsContext(t *testing.T) {
 	}
 	unlockA()
 	unlock()
-	time.Sleep(100 * time.Millisecond) // the abandoned wait gets b now
+	time.Sleep(100 * time.Millisecond) // for a wait that goes on to get b
 	ctx, cancel = context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if unlock, err = st.LockPathsContext(ctx, nil, a, b); err != nil {
 		t.Fatal(err)
 	}
 	unlock()
+}
+
+// A wait that can be cancelled also ends when the lock is free.
+func TestLockPathsContextGetsLock(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	unlock, err := st.LockPaths("/nix/store/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := false
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	again, err := st.LockPathsContext(ctx, func() { free = true; unlock() }, "/nix/store/a")
+	if err != nil || !free {
+		t.Fatalf("%v, waited: %v", err, free)
+	}
+	defer again()
+	if u, err := lockFile(filepath.Join(st.locksDir(), "a"), true, false); u != nil || err != nil {
+		t.Errorf("the lock is free: %v", err)
+	}
 }
 
 func TestConnectionsAreLimited(t *testing.T) {

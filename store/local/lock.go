@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // lockGC locks <root>/gc.lock: exclusively for garbage collection, shared for
@@ -59,32 +60,22 @@ func (s *Store) LockPathsContext(ctx context.Context, waiting func(), logical ..
 	return unlock, nil
 }
 
-// waitForLock is LockFile, but returns when ctx is done. The wait itself cannot
-// be interrupted: it goes on by itself then, and gives the lock back.
+// waitForLock is LockFile, but gives up when ctx is done. A blocked flock cannot
+// be interrupted, and would keep a thread and the file until the lock is free,
+// so this looks at the lock again and again.
 func waitForLock(ctx context.Context, file string) (func(), error) {
 	if ctx.Done() == nil {
 		return LockFile(file, true)
 	}
-	type result struct {
-		unlock func()
-		err    error
-	}
-	locked := make(chan result)
-	go func() {
-		unlock, err := LockFile(file, true)
+	for pause := time.Millisecond; ; pause = min(2*pause, 50*time.Millisecond) {
 		select {
-		case locked <- result{unlock, err}:
 		case <-ctx.Done():
-			if err == nil {
-				unlock()
-			}
+			return nil, context.Cause(ctx)
+		case <-time.After(pause):
 		}
-	}()
-	select {
-	case got := <-locked:
-		return got.unlock, got.err
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		if unlock, err := lockFile(file, true, false); unlock != nil || err != nil {
+			return unlock, err
+		}
 	}
 }
 
