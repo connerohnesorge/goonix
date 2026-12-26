@@ -15,7 +15,6 @@
 package eval
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -137,20 +136,29 @@ func (np *NixPath) FindFile(name string) (string, error) {
 // corepkgs files (<nix/fetchurl.nix>).
 func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 	for _, e := range entries {
-		var c string
-		switch {
-		case e.prefix == "":
-			c = filepath.Join(e.path, name)
-		case name == e.prefix:
-			c = e.path
-		case strings.HasPrefix(name, e.prefix+"/"):
-			c = filepath.Join(e.path, name[len(e.prefix)+1:])
-		default:
+		suffix := name
+		if e.prefix != "" {
+			var ok bool
+			suffix, ok = strings.CutPrefix(name, e.prefix)
+			if !ok || suffix != "" && suffix[0] != '/' {
+				continue
+			}
+			suffix = strings.TrimPrefix(suffix, "/")
+		}
+		// -I takes a directory relative to the working directory.
+		found, err := AbsPath(e.path)
+		if err != nil {
+			return "", err
+		}
+		if _, err := os.Lstat(found); err != nil {
 			continue
 		}
-		if _, err := os.Stat(cmp.Or(c, ".")); err == nil {
-			// -I takes a directory relative to the working directory.
-			return AbsPath(c)
+		if suffix != "" {
+			found += "/" + suffix
+		}
+		// A symlink to nothing exists.
+		if _, err := os.Lstat(found); err == nil {
+			return filepath.Clean(found), nil
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {

@@ -31,7 +31,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
-| Printing | `goonix eval` with `--json`, `--xml` and `--raw` matches Nix in output and exit code on about 100 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
+| Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error, as Nix | `builder.TestOutputChecksMatchNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
@@ -43,11 +43,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: leftmost-longest regular expressions, `tryEval` giving the error text
   as its value, deep recursion in `deepSeq` and printing, numbers accepted where
   Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
-- `goonix eval` prints sets as `{ ... }` and strings without quotes. `--json`,
-  `--xml` and `--raw` print what Nix prints.
-- Without `--strict`, a variable that refers to a later binding of the same `let`
-  or `rec` prints as its value once that is evaluated. Nix still shows it as
-  unevaluated.
+- `goonix eval` takes a variable that refers to a later binding of the same `let`
+  or `rec` for that binding. In Nix it is a value of its own, which prints as
+  `<CODE>` until it is evaluated, and never as `«repeated»`.
 - Builds run one at a time.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
   is an error.

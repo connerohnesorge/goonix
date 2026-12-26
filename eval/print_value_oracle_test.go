@@ -38,6 +38,8 @@ func TestPrintValueMatchesNix(t *testing.T) {
 		`let x = [ 1 2 ]; in [ x (x ++ [ ]) ]`,
 		`{ m = __nixVersion; }`,
 		`(derivation { name = "a"; system = "b"; builder = "c"; }).all`,
+		`[ "" (1) https://example.org/x ]`,
+		`{ a = ""; b = (1); c = ("x"); d = https://example.org/x; e = (([ ])); f = let x = 1; in (x); }`,
 		`[ (throw "a") ]`,
 		`{ b = throw "b"; }`,
 	} {
