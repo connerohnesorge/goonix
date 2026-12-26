@@ -4,17 +4,25 @@
 
 package parser
 
+import (
+	"cmp"
+	"slices"
+)
+
 // CheckVars is the error that Nix gives, before it evaluates anything, for a
 // variable that no scope defines. known reports the names that are defined
-// outside the expression. Inside a with any name is accepted.
-func CheckVars(e Expr, known func(name string) bool) error {
-	c := varChecker{known: known, bound: map[string]int{}}
+// outside the expression. Inside a with any name is accepted. Of several such
+// variables the error names the one that Nix comes to first, which goes through
+// the names of a set or function by age: age is less for an older name.
+func CheckVars(e Expr, known func(name string) bool, age func(name string) int) error {
+	c := varChecker{known: known, age: age, bound: map[string]int{}}
 	c.expr(e)
 	return c.err
 }
 
 type varChecker struct {
 	known func(string) bool
+	age   func(string) int
 	bound map[string]int // how many scopes around here define a name
 	withs int
 	err   error
@@ -75,9 +83,13 @@ func (c *varChecker) expr(e Expr) {
 		}
 		c.bind(names, 1)
 		if e.Formals != nil {
+			var defaults []checked
 			for _, f := range e.Formals.Params {
-				c.expr(f.Default)
+				if f.Default != nil {
+					defaults = append(defaults, checked{age: c.age(f.Name), value: f.Default})
+				}
 			}
+			c.byAge(defaults)
 		}
 		c.expr(e.Body)
 		c.bind(names, -1)
@@ -110,39 +122,61 @@ func (c *varChecker) expr(e Expr) {
 	}
 }
 
+// checked is the value of a name in a set, or the default of a parameter.
+type checked struct {
+	age   int
+	name  string // of a plain inherit from outside a recursive set, or empty
+	value Expr
+}
+
+func (c *varChecker) byAge(values []checked) {
+	slices.SortStableFunc(values, func(a, b checked) int { return cmp.Compare(a.age, b.age) })
+	for _, v := range values {
+		if v.name != "" { // the name in the set does not count
+			c.bound[v.name]--
+		}
+		c.expr(v.value)
+		if v.name != "" {
+			c.bound[v.name]++
+		}
+	}
+}
+
 // set checks the members of a set, and then body in the scope of its names.
 func (c *varChecker) set(a *AttrSet, recursive bool, body Expr) {
 	var names []string
-	if recursive {
-		for _, inh := range a.Inherit {
-			// A plain inherit takes the name from outside the set.
-			if inh.From == nil {
-				for _, n := range inh.Names {
-					c.use(n.Name, n.Pos)
-				}
-			}
-			for _, n := range inh.Names {
+	values := make([]checked, 0, len(a.Binds))
+	for _, inh := range a.Inherit {
+		for i := range inh.Names {
+			n := &inh.Names[i]
+			outer := ""
+			if recursive {
 				names = append(names, n.Name)
+				outer = n.Name
+			}
+			if inh.From == nil {
+				values = append(values, checked{c.age(n.Name), outer, &Var{P: n.Pos, Name: n.Name}})
 			}
 		}
-		for _, b := range a.Binds {
-			if b.Path[0].Expr == nil {
+	}
+	for _, b := range a.Binds {
+		if b.Path[0].Expr == nil {
+			if recursive {
 				names = append(names, b.Path[0].Name)
 			}
+			values = append(values, checked{age: c.age(b.Path[0].Name), value: b.Value})
 		}
 	}
 	c.bind(names, 1)
 	for _, inh := range a.Inherit {
 		c.expr(inh.From)
-		if inh.From == nil && !recursive {
-			for _, n := range inh.Names {
-				c.use(n.Name, n.Pos)
-			}
-		}
 	}
+	c.byAge(values)
 	for _, b := range a.Binds {
-		c.path(b.Path)
-		c.expr(b.Value)
+		if b.Path[0].Expr != nil {
+			c.path(b.Path)
+			c.expr(b.Value)
+		}
 	}
 	c.expr(body)
 	c.bind(names, -1)

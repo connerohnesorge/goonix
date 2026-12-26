@@ -178,7 +178,8 @@ func mergeAttrs(into, from *AttrSet) error {
 
 // addInherit records inh in set, failing on a name that is already defined.
 func addInherit(set *AttrSet, inh Inherit) error {
-	for i, n := range inh.Names {
+	own := make(map[string]Pos, len(inh.Names))
+	for _, n := range inh.Names {
 		if b, prev := findStatic(set, n.Name); b != nil || prev != nil {
 			var pp Pos
 			if b != nil {
@@ -188,11 +189,10 @@ func addInherit(set *AttrSet, inh Inherit) error {
 			}
 			return dupAttr([]AttrName{n}, n.Pos, pp)
 		}
-		for _, m := range inh.Names[:i] {
-			if m.Name == n.Name {
-				return dupAttr([]AttrName{n}, n.Pos, m.Pos)
-			}
+		if first, dup := own[n.Name]; dup {
+			return dupAttr([]AttrName{n}, n.Pos, first)
 		}
+		own[n.Name] = n.Pos
 	}
 	set.Inherit = append(set.Inherit, inh)
 	indexInherit(set, inh)

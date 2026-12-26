@@ -126,7 +126,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 		return nil, err
 	}
 	ev.internNames(expr)
-	if err := parser.CheckVars(expr, known); err != nil {
+	if err := parser.CheckVars(expr, known, ev.age); err != nil {
 		return nil, err
 	}
 	prev := ev.curFile

@@ -64,7 +64,7 @@ func (ev *Evaluator) call(f *Value, pos parser.Pos, args ...*Value) (*Value, err
 }
 
 func (ev *Evaluator) notFunction(pos parser.Pos, v *Value) error {
-	return evalErr(pos, "attempt to call something which is not a function but %s: %s", nixShowType(v), ev.errorPrint(v))
+	return evalErr(pos, "attempt to call something which is not a function but %s: %s", nixShowType(v), ev.errorPrint(ownList(v)))
 }
 
 // lazyCall is f applied to args, evaluated when it is used.

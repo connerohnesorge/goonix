@@ -343,8 +343,32 @@ func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
 	return b.unforced(), nil
 }
 
-func (ev *Evaluator) evalBool(e parser.Expr, env *Env, pos parser.Pos) (bool, error) {
+// evalOperand evaluates e for an operator or another part of an expression that
+// needs its value now. Nix has that value in a variable of its own there, so a
+// list is not the same as the one that its elements may refer to. Only an error
+// message tells: with d = [ d ], that of d + 1 has [ [ «repeated» ] ].
+func (ev *Evaluator) evalOperand(e parser.Expr, env *Env) (*Value, error) {
 	v, err := ev.evalExpr(e, env)
+	if err != nil {
+		return nil, err
+	}
+	if v, err = ev.forceValue(v); err != nil {
+		return nil, err
+	}
+	return ownList(v), nil
+}
+
+// ownList returns a copy of a list, and any other value itself.
+func ownList(v *Value) *Value {
+	if v.Kind != VKList {
+		return v
+	}
+	own := *v
+	return &own
+}
+
+func (ev *Evaluator) evalBool(e parser.Expr, env *Env, pos parser.Pos) (bool, error) {
+	v, err := ev.evalOperand(e, env)
 	if err != nil {
 		return false, err
 	}
@@ -434,11 +458,8 @@ func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Valu
 	var text strings.Builder
 	var ctx contextUnion
 	for i, part := range c.Parts {
-		v, err := ev.evalExpr(part, env)
+		v, err := ev.evalOperand(part, env)
 		if err != nil {
-			return nil, err
-		}
-		if v, err = ev.forceValue(v); err != nil {
 			return nil, err
 		}
 		if i == 0 && !c.ForceString {
@@ -481,14 +502,14 @@ func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Valu
 }
 
 func (ev *Evaluator) evalOpUpdate(b *parser.BinaryOp, env *Env) (*Value, error) {
-	l, err := ev.evalExpr(b.Left, env)
+	l, err := ev.evalOperand(b.Left, env)
 	if err != nil {
 		return nil, err
 	}
 	if l, err = ev.forceAttrs(l, b.P); err != nil {
 		return nil, err
 	}
-	r, err := ev.evalExpr(b.Right, env)
+	r, err := ev.evalOperand(b.Right, env)
 	if err != nil {
 		return nil, err
 	}

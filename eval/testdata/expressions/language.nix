@@ -569,3 +569,80 @@ let outputOf = x: x; toFile = outputOf; in [ outputOf ] == [ toFile ]
 let toFile = x: x; outputOf = toFile; in [ outputOf ] == [ toFile ]
 let a = { name = { inherit a; zz = throw "N"; }; zz = throw "K"; }; in a
 let u = with { }; ((p5 > p4) p3); in { p5 = throw "p5"; p4 = throw "p4"; p3 = throw "p3"; }
+
+# The list in the message is not the one that its elements refer to where Nix has a copy.
+let d = [d]; in d 1
+let d = [d]; in d + 1
+let d = [d]; in 1 + d
+let d = [d]; in "${d}"
+let d = [d]; in "a" + d
+let d = [d]; in if d then 1 else 2
+let d = [d]; in assert d; 1
+let d = [d]; in !d
+let d = [d]; in d && true
+let d = [d]; in d // {}
+let d = [d]; in {} // d
+let d = [d]; in d.a
+let d = [d]; in with d; a
+let d = [d]; in -d
+let d = [d]; in d * 2
+let d = [d]; in 2 - d
+let d = [d]; in d < 1
+let d = [d]; in 1 < d
+let d = [d]; in d ++ 1
+let d = [d]; in 1 ++ d
+let d = [d]; in { ${d} = 1; }
+let d = [d]; in {}.${d}
+let d = [d]; in builtins.stringLength d
+let d = [d]; in builtins.attrNames d
+let d = [d]; in builtins.map d [1]
+let d = [d]; in builtins.map d d
+let d = [d]; in builtins.head (map d [1])
+let d = [d]; in builtins.substring d 1 ""
+let d = [d]; in builtins.add d 1
+let d = [d]; in builtins.foldl' d 1 [1]
+let d = [d]; in builtins.filter d [1]
+let d = [d]; in builtins.elemAt [1] d
+let d = [d]; in ({a}: a) d
+let d = [d]; in (x: x + 1) d
+let d = [d]; in (x: x 1) d
+let d = [d]; f = x: x; in (f d) 1
+let d = [d]; in (builtins.head d) 1
+let d = [d d]; in d 1
+let d = [d d d]; in d 1
+let d = [d d d]; in d + 1
+let d = [d]; e = d; in e 1
+let d = [d]; in builtins.concatStringsSep "" d
+let d = [d]; in builtins.concatStringsSep d []
+let d = [d]; in builtins.throw d
+let d = [d]; in abort d
+let d = [d]; in (if true then d else 1) + 1
+let d = [d]; in { inherit (d) a; }.a
+let d = [d]; in builtins.getAttr d {}
+let d = [d]; in builtins.getAttr "a" d
+let d = [d]; in { __functor = d; } 1
+let d = [d]; in { __functor = x: d; } 1
+let d = [d]; in builtins.toPath d
+let d = [d]; in builtins.genList d 1
+let d = [d]; in builtins.head (builtins.genList d 1)
+let d = [d]; in builtins.listToAttrs [d]
+let d = [d]; in builtins.listToAttrs [{name=d;value=1;}]
+let d = [d]; in builtins.hasAttr d {}
+let d = [d]; in d ? a.b
+let d = [d]; in d -> true
+let d = [d]; in import d
+let d = [d]; in builtins.div 1 d
+let d = [d]; in builtins.lessThan d 1
+let d = [d]; in builtins.toFile d ""
+
+# Of several undefined variables, the error names the one in the oldest name.
+{ zz = u1; name = u2; }
+rec { zz = u1; name = u2; inherit type; }
+rec { inherit type; }
+let zz = u1; name = u2; in u3
+{ ${u1} = u2; zz = u3; }
+{ inherit (u1) zz; name = u2; }
+{ inherit u1 name; }
+{ zz ? u1, name ? u2 }: u3
+{ x = u1; y = { x = u2; }; }
+u1 > u2
