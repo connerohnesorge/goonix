@@ -6,5 +6,5 @@
 
 package local
 
-// lockFile is a no-op where flock is unavailable.
-func lockFile(string, bool) (func(), error) { return func() {}, nil }
+// LockFile is a no-op where flock is unavailable.
+func LockFile(string, bool) (func(), error) { return func() {}, nil }

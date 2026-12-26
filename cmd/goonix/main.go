@@ -154,6 +154,9 @@ func cmdParse(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := eval.NewEvaluator().CheckVars(expr); err != nil {
+		return err
+	}
 	fmt.Println(parser.Print(expr))
 	return nil
 }

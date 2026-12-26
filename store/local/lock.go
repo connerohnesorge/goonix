@@ -13,7 +13,7 @@ import (
 // lockGC locks <root>/gc.lock: exclusively for garbage collection, shared for
 // builds.
 func (s *Store) lockGC(exclusive bool) (func(), error) {
-	return lockFile(filepath.Join(s.Root, "gc.lock"), exclusive)
+	return LockFile(filepath.Join(s.Root, "gc.lock"), exclusive)
 }
 
 func (s *Store) locksDir() string { return filepath.Join(s.Root, "locks") }
@@ -34,7 +34,7 @@ func (s *Store) LockPaths(logical ...string) (unlock func(), err error) {
 	}
 	// Always in the same order, so that two callers cannot wait for each other.
 	for _, p := range slices.Compact(slices.Sorted(slices.Values(logical))) {
-		u, err := lockFile(filepath.Join(s.locksDir(), filepath.Base(p)), true)
+		u, err := LockFile(filepath.Join(s.locksDir(), filepath.Base(p)), true)
 		if err != nil {
 			unlock()
 			return nil, err

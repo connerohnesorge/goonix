@@ -1,0 +1,113 @@
+{
+	"added": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/l2fs4ksx1r7qnilqhjhbh3ian3ybkvnn-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"shortRev\":\"000000000000\"}"
+	},
+	"bad name": {
+		"error": "name 'a b' contains illegal character ' '"
+	},
+	"bad ref": {
+		"error": "invalid Mercurial branch/tag name '--config=x'"
+	},
+	"bookmark": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"branch": {
+		"value": "{\"branch\":\"side\",\"path\":\"/nix/store/nrzrydzisrp487zkyk778gsxr8mdbda5-source\",\"rev\":\"cd97e2d47f6df901d742115b43d1e2c42fcc0ab4\",\"revCount\":2,\"shortRev\":\"cd97e2d47f6d\"}"
+	},
+	"deleted": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"empty repository": {
+		"error": "hg failed with exit code 255"
+	},
+	"fetchTree": {
+		"value": "{\"narHash\":\"sha256-seaKHRr5fvGlYXYqwAH5fxPN5GxCzC5WzoqRW63u0zQ=\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c\"}"
+	},
+	"fetchTree URL": {
+		"value": "{\"narHash\":\"sha256-L8VCNl/RBhTdWWiuYj71b/3SFIKb92LVaODjIrgjws8=\",\"path\":\"/nix/store/nrzrydzisrp487zkyk778gsxr8mdbda5-source\",\"rev\":\"cd97e2d47f6df901d742115b43d1e2c42fcc0ab4\",\"revCount\":2,\"shortRev\":\"cd97e2d\"}"
+	},
+	"fetchTree modified": {
+		"value": "{\"narHash\":\"sha256-cDUzngVe2SugzDretltKPAi9XgeBPi2f5JANJYsfwtU=\",\"path\":\"/nix/store/qiqwk52p76dx2h885ykb3nxy7kcrk67x-source\"}"
+	},
+	"fetchTree ref": {
+		"value": "{\"narHash\":\"sha256-L8VCNl/RBhTdWWiuYj71b/3SFIKb92LVaODjIrgjws8=\",\"path\":\"/nix/store/nrzrydzisrp487zkyk778gsxr8mdbda5-source\",\"rev\":\"cd97e2d47f6df901d742115b43d1e2c42fcc0ab4\",\"revCount\":2,\"shortRev\":\"cd97e2d\"}"
+	},
+	"fetchTree rev": {
+		"value": "{\"narHash\":\"sha256-L8VCNl/RBhTdWWiuYj71b/3SFIKb92LVaODjIrgjws8=\",\"path\":\"/nix/store/nrzrydzisrp487zkyk778gsxr8mdbda5-source\",\"rev\":\"cd97e2d47f6df901d742115b43d1e2c42fcc0ab4\",\"revCount\":2,\"shortRev\":\"cd97e2d\"}"
+	},
+	"fetchTree submodules": {
+		"error": "input attribute 'submodules' not supported by scheme 'hg'"
+	},
+	"fetchTree wrong revCount": {
+		"error": "'revCount' attribute mismatch in input 'hg+file://@ROOT@/repo?ref=default\u0026rev=a36f46c5dc6306aeb43955cc3dacf0c90e890da0', expected 9"
+	},
+	"modified": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/qiqwk52p76dx2h885ykb3nxy7kcrk67x-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"shortRev\":\"000000000000\"}"
+	},
+	"modified on a branch": {
+		"value": "{\"branch\":\"side\",\"path\":\"/nix/store/49h445fx15zz5difx8v7vy1il74nxcib-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"shortRev\":\"000000000000\"}"
+	},
+	"name": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/prlmbcacjgwkf6xirv3q67mfbzikgah7-hello\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"no such directory": {
+		"error": "hg failed with exit code 255"
+	},
+	"no such ref": {
+		"error": "hg failed with exit code 255"
+	},
+	"no such rev": {
+		"error": "hg failed with exit code 255"
+	},
+	"no url": {
+		"error": "'url' argument required"
+	},
+	"not a repository": {
+		"error": "hg failed with exit code 255"
+	},
+	"number of a commit": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/kx2j3y6ykqg2nf1584lwzj3dk5lpcp1k-source\",\"rev\":\"1fc5f7e82461a5a3cdb3a3042a1fd7aebc045b9b\",\"revCount\":0,\"shortRev\":\"1fc5f7e82461\"}"
+	},
+	"path": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"path as url": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"removed": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/namlivxcjyi5gsmmvakdkrj3n5fhznwq-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"shortRev\":\"000000000000\"}"
+	},
+	"rev": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/kx2j3y6ykqg2nf1584lwzj3dk5lpcp1k-source\",\"rev\":\"1fc5f7e82461a5a3cdb3a3042a1fd7aebc045b9b\",\"revCount\":0,\"shortRev\":\"1fc5f7e82461\"}"
+	},
+	"rev of a branch": {
+		"value": "{\"branch\":\"side\",\"path\":\"/nix/store/nrzrydzisrp487zkyk778gsxr8mdbda5-source\",\"rev\":\"cd97e2d47f6df901d742115b43d1e2c42fcc0ab4\",\"revCount\":2,\"shortRev\":\"cd97e2d47f6d\"}"
+	},
+	"rev of a changed tree": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"short rev": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/kx2j3y6ykqg2nf1584lwzj3dk5lpcp1k-source\",\"rev\":\"1fc5f7e82461a5a3cdb3a3042a1fd7aebc045b9b\",\"revCount\":0,\"shortRev\":\"1fc5f7e82461\"}"
+	},
+	"string": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"string without a scheme": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"tag": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/kx2j3y6ykqg2nf1584lwzj3dk5lpcp1k-source\",\"rev\":\"1fc5f7e82461a5a3cdb3a3042a1fd7aebc045b9b\",\"revCount\":0,\"shortRev\":\"1fc5f7e82461\"}"
+	},
+	"tip": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"unknown attribute": {
+		"error": "unsupported argument 'ref' to 'fetchMercurial'"
+	},
+	"untracked": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	},
+	"url": {
+		"value": "{\"branch\":\"default\",\"path\":\"/nix/store/vn3293ib5x4dj9xs891rpqrncvnqv3bj-source\",\"rev\":\"a36f46c5dc6306aeb43955cc3dacf0c90e890da0\",\"revCount\":3,\"shortRev\":\"a36f46c5dc63\"}"
+	}
+}
