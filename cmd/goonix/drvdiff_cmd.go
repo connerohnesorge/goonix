@@ -5,10 +5,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
+
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/drvdiff"
@@ -26,41 +29,46 @@ func cmdDerivationShow(args []string) error {
 		return err
 	}
 
-	lay, err := oracle.FindLayout()
+	if *nixDrv == "" && *nixInst == "" && *goEval == "" {
+		return usagef("derivation-show: pass --nix-drv, --nix-instantiate, or --go-eval")
+	}
+	if *nixDrv == "" {
+		lay, err := oracle.FindLayout()
+		if err != nil {
+			return err
+		}
+		if *nixInst == "" {
+			ev, drvPath, err := evalFileDrvPath(lay, *goEval)
+			if err != nil {
+				return err
+			}
+			return showDerivations(ev.DerivationClosure(drvPath, map[string]bool{}), func(p string) (*gonixdrv.Derivation, error) {
+				if d, ok := ev.RegisteredDerivation(p); ok {
+					return d, nil
+				}
+				return nil, fmt.Errorf("derivation '%s' was not registered during evaluation", p)
+			})
+		}
+		if *nixDrv, err = drvshow.MaterializeNixDrv(lay, *nixInst); err != nil {
+			return err
+		}
+	}
+	// Only Nix's database knows what the files in its store refer to.
+	closure, err := exec.Command("nix-store", "--query", "--requisites", *nixDrv).Output()
+	if err != nil {
+		return fmt.Errorf("nix-store --query --requisites %s: %w", *nixDrv, err)
+	}
+	drvPaths := slices.DeleteFunc(strings.Fields(string(closure)), func(p string) bool { return !strings.HasSuffix(p, ".drv") })
+	return showDerivations(drvPaths, drvshow.LoadFromFile)
+}
+
+func showDerivations(drvPaths []string, load drvshow.Loader) error {
+	out, err := eval.ShowDerivations(drvPaths, load)
 	if err != nil {
 		return err
 	}
-
-	if *nixDrv != "" {
-		doc, err := drvshow.NixClosure(*nixDrv)
-		if err != nil {
-			return err
-		}
-		return emitJSON(doc)
-	}
-	if *nixInst != "" {
-		p, err := drvshow.MaterializeNixDrv(lay, *nixInst)
-		if err != nil {
-			return err
-		}
-		doc, err := drvshow.NixClosure(p)
-		if err != nil {
-			return err
-		}
-		return emitJSON(doc)
-	}
-	if *goEval != "" {
-		ev, path, err := evalFileDrvPath(lay, *goEval)
-		if err != nil {
-			return err
-		}
-		doc, err := ev.DerivationShowClosure(path)
-		if err != nil {
-			return err
-		}
-		return emitJSON(doc)
-	}
-	return usagef("derivation-show: pass --nix-drv, --nix-instantiate, or --go-eval")
+	fmt.Println(out)
+	return nil
 }
 
 func cmdDrvDiff(args []string) error {
@@ -113,11 +121,7 @@ func cmdDrvDiff(args []string) error {
 		return err
 	}
 	fmt.Print(drvdiff.FormatReport(report))
-	if report.ByteFirst != nil {
-		fmt.Print(drvdiff.FormatByteCulprit(report.ByteFirst))
-		return nil
-	}
-	if report.Deepest != nil {
+	if report.ByteFirst == nil && report.Deepest != nil {
 		nixEntry := nixDoc.Derivations[report.Deepest.NixKey]
 		goEntry := goDoc.Derivations[report.Deepest.GoonixKey]
 		nixATerm := drvdiff.ReadNixStoreATerm(report.Deepest.NixKey)
@@ -159,13 +163,4 @@ func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, e
 	default:
 		return nil, "", fmt.Errorf("eval result is not a drv path")
 	}
-}
-
-func emitJSON(v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Println(string(b))
-	return nil
 }

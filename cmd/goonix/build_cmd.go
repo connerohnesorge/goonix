@@ -2,10 +2,12 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
+	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
@@ -31,9 +33,7 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(a.files) != 1 || len(a.attrs) != 1 || a.stdin {
-		return usagef("build expects one file and one attribute")
-	}
+	drvFiles := a.takeDrvFiles()
 	if physRoot == "" {
 		physRoot = defaultBuildStoreRoot()
 	}
@@ -98,36 +98,76 @@ func cmdBuild(args []string) error {
 		return err
 	}
 	target.ev = ev
-	var fv *eval.Value
+	var pkgs []eval.Package
 	err = a.each(ev, func(auto, v *eval.Value) error {
-		var err error
-		fv, err = ev.AutoCall(auto, v)
+		found, err := ev.Packages(auto, v)
+		pkgs = append(pkgs, found...)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
+	var targets []builder.Target
+	var drvs []*gonixdrv.Derivation // of the targets
+	targeted := map[string]bool{}
+	// Every output is built, whichever is wanted.
+	addTarget := func(drvPath, output string) error {
+		if err := target.WriteDerivation(drvPath); err != nil {
+			return err
+		}
+		drv, err := ev.Derivation(drvPath)
+		if err != nil {
+			return err
+		}
+		if output == "" { // of a .drv file
+			output = "out"
+			if name, ok := drv.Env["outputName"]; ok {
+				output = name
+			}
+		}
+		if drv.Outputs[output] == nil {
+			return fmt.Errorf("derivation '%s' does not have an output named '%s'", drvPath, output)
+		}
+		if !targeted[drvPath] {
+			targeted[drvPath] = true
+			targets = append(targets, builder.Target{DrvPath: drvPath})
+			drvs = append(drvs, drv)
+		}
+		return nil
+	}
+	for _, file := range drvFiles {
+		drvPath, output, _ := strings.Cut(file, "!")
+		if err := addTarget(drvPath, output); err != nil {
+			return err
+		}
+	}
+	for _, p := range pkgs {
+		drvPath, output, err := packagePath(ev, p)
+		if err != nil {
+			return err
+		}
+		if err := addTarget(drvPath, output); err != nil {
+			return err
+		}
+	}
+	if err := b.Build(targets...); err != nil {
+		return err
+	}
+	for _, drv := range drvs {
+		if err := printOutputs(st, drv); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printOutputs prints the name and path of every output.
+func printOutputs(st *local.Store, drv *gonixdrv.Derivation) error {
+	outPaths, err := store.LogicalOutputPaths(drv)
 	if err != nil {
 		return err
 	}
-	gd, err := ev.Derivation(drvPath)
-	if err != nil {
-		return err
-	}
-	if err := target.Build(drvPath); err != nil {
-		return err
-	}
-	outPaths, err := store.LogicalOutputPaths(gd)
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(outPaths))
-	for name := range outPaths {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(outPaths)) {
 		p := st.Config().RewriteDefaultStoreDir(outPaths[name])
 		// On Windows the result is printed where it is on disk, the path a
 		// user runs, as NovaNix prints it.
@@ -145,13 +185,28 @@ type buildStore struct {
 	store   *local.Store
 	builder *builder.Builder
 	ev      *eval.Evaluator
-	written map[string]bool // derivations that are in the store
+	written map[string]bool // the derivations and sources that WriteDerivation has seen
 }
 
 func (s *buildStore) IsValid(p string) (bool, error) { return s.store.HasPath(p) }
 
+// WriteDerivation writes a derivation and all that it needs into the store. One
+// that this evaluation did not make has to be there.
 func (s *buildStore) WriteDerivation(drvPath string) error {
-	return writeRegisteredDrvClosure(s.store, s.ev, drvPath, s.written)
+	for _, p := range s.ev.DerivationClosure(drvPath, s.written) {
+		drv, err := s.ev.Derivation(p)
+		if err != nil {
+			return err
+		}
+		aterm, err := eval.SerializeGoNixDerivation(drv)
+		if err != nil {
+			return err
+		}
+		if err := s.store.WriteDerivation(aterm, p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *buildStore) Build(drvPath string) error {
@@ -159,27 +214,6 @@ func (s *buildStore) Build(drvPath string) error {
 		return err
 	}
 	return s.builder.BuildRealisation(drvPath)
-}
-
-func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, seen map[string]bool) error {
-	if seen[drvPath] {
-		return nil
-	}
-	seen[drvPath] = true
-	gd, err := ev.Derivation(drvPath)
-	if err != nil {
-		return err
-	}
-	for dep := range gd.InputDerivations {
-		if err := writeRegisteredDrvClosure(st, ev, dep, seen); err != nil {
-			return err
-		}
-	}
-	aterm, err := eval.SerializeGoNixDerivation(gd)
-	if err != nil {
-		return err
-	}
-	return st.WriteDerivation(aterm, drvPath)
 }
 
 // placeSource writes a file or tree that evaluation adds to the store and makes

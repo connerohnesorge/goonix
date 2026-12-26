@@ -11,12 +11,14 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // exprArgs holds the arguments that eval, instantiate and build share with
@@ -126,6 +128,50 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 		a.attrs = []string{""}
 	}
 	return a, nil
+}
+
+// takeDrvFiles applies the two rules that only nix-build has. The files that are
+// derivations in the store, or links to them, are not evaluated: it takes them
+// out of a and returns their paths, which may end in !output. And with - no file
+// counts.
+func (a *exprArgs) takeDrvFiles() []string {
+	if a.stdin {
+		a.files = nil
+	}
+	if a.fromArgs {
+		return nil
+	}
+	var drvs, others []string
+	for _, file := range a.files {
+		drvPath, output, hasOutput := strings.Cut(linkTarget(file), "!")
+		_, err := store.Config{}.ParseAbsolute(drvPath)
+		if err != nil || !strings.HasSuffix(drvPath, ".drv") {
+			others = append(others, file)
+			continue
+		}
+		if hasOutput {
+			drvPath += "!" + output
+		}
+		drvs = append(drvs, drvPath)
+	}
+	a.files = others
+	return drvs
+}
+
+// linkTarget makes a path absolute and follows its symlinks. A path in the store
+// stays as it is: with --store it is somewhere else on the disk.
+func linkTarget(file string) string {
+	if clean := path.Clean(file); strings.HasPrefix(clean, store.DefaultStoreDir+"/") {
+		return clean
+	}
+	abs, err := eval.AbsPath(file)
+	if err != nil {
+		return file
+	}
+	if target, err := filepath.EvalSymlinks(abs); err == nil {
+		return target
+	}
+	return abs
 }
 
 // splitShortFlags splits the first of args if it is several flags in one: -EA

@@ -5,6 +5,7 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -50,7 +51,7 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fv.Kind == VKAttrs {
+	for calls := 0; fv.Kind == VKAttrs; calls++ {
 		b, ok := fv.Attrs.Binds[ev.Intern.Intern("__functor")]
 		if !ok {
 			return fv, nil
@@ -59,11 +60,12 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		called, err := ev.call(functor, parser.Pos{}, fv)
-		if err != nil {
+		if calls == maxPackageDepth {
+			return nil, errors.New("stack overflow (possible infinite recursion)")
+		}
+		if fv, err = ev.call(functor, parser.Pos{}, fv); err != nil {
 			return nil, err
 		}
-		return ev.AutoCall(args, called)
 	}
 	if fv.Kind != VKLambda || fv.Lambda.Expr.Formals == nil {
 		return fv, nil
