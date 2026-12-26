@@ -53,6 +53,7 @@ in derivation {
 
 	buildStore := filepath.Join(root, "build-store")
 	args := []string{"build", "--store", buildStore}
+	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
 		args = append(args, "--allow-relocated-store")
 	}

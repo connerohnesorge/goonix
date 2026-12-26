@@ -29,6 +29,7 @@ func TestGoonixBuildEchoHiInTempStore(t *testing.T) {
 	}
 	bin := goonixBinary(t)
 	args := []string{"build", "--store", storeRoot}
+	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
 		args = append(args, "--allow-relocated-store")
 	}
@@ -76,6 +77,7 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	}
 	bin := goonixBinary(t)
 	args := []string{"build", "--store", storeRoot}
+	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
 		args = append(args, "--allow-relocated-store")
 	}
@@ -124,6 +126,7 @@ func TestGoonixBuildAttrAndArgstr(t *testing.T) {
 	}
 	bin := goonixBinary(t)
 	args := []string{"build", "--store", filepath.Join(root, "store-root")}
+	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
 		args = append(args, "--allow-relocated-store")
 	}
@@ -135,4 +138,11 @@ func TestGoonixBuildAttrAndArgstr(t *testing.T) {
 	if !strings.Contains(string(out), "-cli-arg-yes") {
 		t.Fatalf("unexpected output: %s", out)
 	}
+}
+
+// removeStoreAfter deletes the store below root when the test ends. t.TempDir
+// cannot, because the directories in it are read-only.
+func removeStoreAfter(t *testing.T, root string) {
+	t.Helper()
+	t.Cleanup(func() { _ = local.RemoveStoreTree(filepath.Join(root, "store")) })
 }
