@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -58,18 +57,18 @@ func (f *packageFinder) find(v *Value, depth int) error {
 	}
 	switch v.Kind {
 	case VKAttrs:
-		_, all := v.Attrs.Binds[f.ev.Intern.Intern("_combineChannels")]
-		for _, name := range f.ev.sortedNames(v.Attrs) {
+		all := v.Attrs().Has(f.ev.Intern.Intern("_combineChannels"))
+		for _, name := range f.ev.sortedNames(v.Attrs()) {
 			if !attrPathRe.MatchString(name) {
 				continue
 			}
-			if err := f.member(v.Attrs.Binds[f.ev.Intern.Intern(name)].unforced(), all, depth); err != nil {
+			if err := f.member(v.Attrs().Get(f.ev.Intern.Intern(name)).Value, all, depth); err != nil {
 				return err
 			}
 		}
 		return nil
 	case VKList:
-		for _, el := range v.List {
+		for _, el := range v.List() {
 			other, err := f.add(el)
 			if err != nil {
 				return err
@@ -97,18 +96,18 @@ func (f *packageFinder) member(v *Value, all bool, depth int) error {
 	if err != nil || v.Kind != VKAttrs {
 		return err
 	}
-	b, ok := v.Attrs.Binds[f.ev.Intern.Intern("recurseForDerivations")]
-	if !ok {
+	b := v.Attrs().Get(f.ev.Intern.Intern("recurseForDerivations"))
+	if b == nil {
 		return nil
 	}
-	recurse, err := f.ev.forceValue(b.unforced())
+	recurse, err := f.ev.forceValue(b.Value)
 	if err != nil {
 		return err
 	}
 	if recurse.Kind != VKBool {
 		return fmt.Errorf("expected a Boolean but found %s: %s", nixShowType(recurse), f.ev.errorPrint(recurse))
 	}
-	if !recurse.Bool {
+	if !recurse.Bool() {
 		return nil
 	}
 	return f.find(v, depth+1)
@@ -127,10 +126,10 @@ func (f *packageFinder) add(v *Value) (other bool, err error) {
 	if ok, err := f.ev.isDerivationType(v); err != nil || !ok {
 		return true, err
 	}
-	if f.seen[v.Attrs] {
+	if f.seen[v.Attrs()] {
 		return false, nil
 	}
-	f.seen[v.Attrs] = true
+	f.seen[v.Attrs()] = true
 	p := Package{v}
 	if _, err := p.attr(f.ev, "name", "derivation name missing"); err != nil {
 		return false, err
@@ -145,13 +144,13 @@ func (p Package) DrvPath(ev *Evaluator) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: parser.Pos{}})
+	s, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: 0})
 	if err != nil {
 		return "", err
 	}
-	drvPath := path.Clean(s.String)
+	drvPath := path.Clean(s.Text())
 	if _, err := (store.Config{StoreDir: ev.Effects.StoreDir()}).ParseAbsolute(drvPath); err != nil {
-		return "", fmt.Errorf("path '%s' is not in the Nix store", s.String)
+		return "", fmt.Errorf("path '%s' is not in the Nix store", s.Text())
 	}
 	if !strings.HasSuffix(drvPath, ".drv") {
 		return "", fmt.Errorf("path '%s' is not a valid derivation path", drvPath)
@@ -171,11 +170,11 @@ func (p Package) OutputName(ev *Evaluator, drvPath string) (string, error) {
 
 // value evaluates an attribute. missing is the error when there is none.
 func (p Package) value(ev *Evaluator, name, missing string) (*Value, error) {
-	b, ok := p.set.Attrs.Binds[ev.Intern.Intern(name)]
-	if !ok {
+	b := p.set.Attrs().Get(ev.Intern.Intern(name))
+	if b == nil {
 		return nil, errors.New(missing)
 	}
-	return ev.forceValue(b.unforced())
+	return ev.forceValue(b.Value)
 }
 
 // attr is an attribute that has to be a string without context.
@@ -187,8 +186,8 @@ func (p Package) attr(ev *Evaluator, name, missing string) (string, error) {
 	if v.Kind != VKString {
 		return "", fmt.Errorf("expected a string but found %s: %s", nixShowType(v), ev.errorPrint(v))
 	}
-	if len(v.Ctx) > 0 {
-		return "", fmt.Errorf("the string '%s' is not allowed to refer to a store path", v.String)
+	if len(v.Ctx()) > 0 {
+		return "", fmt.Errorf("the string '%s' is not allowed to refer to a store path", v.Text())
 	}
-	return v.String, nil
+	return v.Text(), nil
 }

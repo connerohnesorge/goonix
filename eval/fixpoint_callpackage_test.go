@@ -38,7 +38,7 @@ in pkgs.xorgProbe
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("fetchurl")
-	if fv.Kind != eval.VKAttrs || fv.Attrs.Binds[sym] == nil {
+	if fv.Kind != eval.VKAttrs || fv.Attrs().Get(sym) == nil {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

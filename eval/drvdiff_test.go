@@ -24,7 +24,6 @@ func evalProbeDrvPath(t *testing.T, probe string) (string, *eval.Evaluator) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
-	ev.SetCurFile(probe)
 	expr, err := parser.ParseFile(probe)
 	if err != nil {
 		t.Fatal(err)
@@ -52,9 +51,9 @@ func forceStringOrPathEvalTest(t *testing.T, ev *eval.Evaluator, v *eval.Value) 
 	}
 	switch fv.Kind {
 	case eval.VKPath:
-		return fv.Path, nil
+		return fv.Path(), nil
 	case eval.VKString:
-		return fv.String, nil
+		return fv.Text(), nil
 	default:
 		t.Fatalf("want path or string, got %v", fv.Kind)
 		return "", nil
@@ -137,7 +136,6 @@ func TestDrvDiffHelloGoldenClosure(t *testing.T) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(helloNix)
 	expr, err := parser.ParseFile(helloNix)
 	if err != nil {
 		t.Fatal(err)

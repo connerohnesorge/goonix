@@ -62,16 +62,11 @@ in {
 	}
 	readType := func(name string) string {
 		sym := ev.Intern.Intern(name)
-		b := fv.Attrs.Binds[sym]
+		b := fv.Attrs().Get(sym)
 		if b == nil {
 			t.Fatalf("missing %q", name)
 		}
-		var v *eval.Value
-		if b.Thunk != nil {
-			v, err = ev.ForceValue(eval.Deferred(b.Thunk))
-		} else {
-			v = b.Value
-		}
+		v, err := ev.ForceValue(b.Value)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -82,20 +77,15 @@ in {
 		if fvs.Kind != eval.VKString {
 			t.Fatalf("%s: got kind %v", name, fvs.Kind)
 		}
-		return fvs.String
+		return fvs.Text()
 	}
 	readInt := func(name string) int {
 		sym := ev.Intern.Intern(name)
-		b := fv.Attrs.Binds[sym]
+		b := fv.Attrs().Get(sym)
 		if b == nil {
 			t.Fatalf("missing %q", name)
 		}
-		var v *eval.Value
-		if b.Thunk != nil {
-			v, err = ev.ForceValue(eval.Deferred(b.Thunk))
-		} else {
-			v = b.Value
-		}
+		v, err := ev.ForceValue(b.Value)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -106,7 +96,7 @@ in {
 		if fvs.Kind != eval.VKInt {
 			t.Fatalf("%s: got kind %v", name, fvs.Kind)
 		}
-		return int(fvs.Int)
+		return int(fvs.Int())
 	}
 	for _, k := range []string{"bootStagesType", "initType", "initBootStagesType"} {
 		want, _ := nixV[k].(string)

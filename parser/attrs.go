@@ -83,7 +83,7 @@ func appendBind(set *AttrSet, b Binding) {
 func dupAttr(path []AttrName, pos, prev Pos) error {
 	var b bytes.Buffer
 	printAttrPath(&b, path)
-	return errorAt(pos, "attribute '%s' already defined at %s:%d:%d", b.String(), prev.File, prev.Line, prev.Col)
+	return errorAt(pos, "attribute '%s' already defined at %s", b.String(), prev)
 }
 
 // addAttr is Nix's ParserState::addAttr. It desugars a.b.c = e into nested

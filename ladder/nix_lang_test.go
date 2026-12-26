@@ -294,7 +294,7 @@ func (c langCase) eval(xml bool) (string, error) {
 		return "", err
 	}
 	if xml {
-		return v.String, nil
+		return v.Text(), nil
 	}
 	if err := ev.ForceDeep(v); err != nil {
 		return "", err

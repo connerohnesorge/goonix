@@ -26,7 +26,7 @@ in (f "ok").nestedTypes.elemType
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val.Kind != eval.VKString || val.String != "ok" {
+	if val.Kind != eval.VKString || val.Text() != "ok" {
 		t.Fatalf("got %v", val.DisplayString(ev, ev.Intern))
 	}
 }
@@ -44,7 +44,6 @@ func TestImportLibTypes(t *testing.T) {
 		t.Skip("no nixpkgs")
 	}
 	ev := eval.NewEvaluator()
-	ev.SetCurFile(libNix)
 	expr, err := parser.ParseString(`import "` + libNix + `"`)
 	if err != nil {
 		t.Fatal(err)

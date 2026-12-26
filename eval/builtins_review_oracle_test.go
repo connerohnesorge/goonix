@@ -289,7 +289,7 @@ func evalWithFeaturesErr(t *testing.T, expr string, features ...string) (string,
 	if fv.Kind != eval.VKString {
 		return "", errString(fv.Kind)
 	}
-	return fv.String, nil
+	return fv.Text(), nil
 }
 
 type errString eval.ValueKind
@@ -332,11 +332,11 @@ func formatTreeField(t *testing.T, v *eval.Value) string {
 	t.Helper()
 	switch v.Kind {
 	case eval.VKString:
-		return v.String
+		return v.Text()
 	case eval.VKInt:
-		return fmt.Sprintf("%d", v.Int)
+		return fmt.Sprintf("%d", v.Int())
 	case eval.VKBool:
-		if v.Bool {
+		if v.Bool() {
 			return "true"
 		}
 		return "false"

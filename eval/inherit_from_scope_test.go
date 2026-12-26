@@ -34,16 +34,11 @@ in (with pkgs; {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))
 	}
 	tag := ev.Intern.Intern("tag")
-	b, ok := fv.Attrs.Binds[tag]
-	if !ok {
+	b := fv.Attrs().Get(tag)
+	if b == nil {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))
 	}
-	var tv *eval.Value
-	if b.Thunk != nil {
-		tv, err = ev.ForceValue(eval.Deferred(b.Thunk))
-	} else {
-		tv = b.Value
-	}
+	tv, err := ev.ForceValue(b.Value)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +46,7 @@ in (with pkgs; {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tv.Kind != eval.VKString || tv.String != "fn" {
+	if tv.Kind != eval.VKString || tv.Text() != "fn" {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))
 	}
 }

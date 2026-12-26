@@ -43,7 +43,7 @@ func parseTOMLDocument(ev *Evaluator, src string) (*Value, error) {
 	}
 	var p unstable.Parser
 	p.Reset([]byte(src))
-	doc := &tomlDoc{ev: ev, root: Attrs(false), cur: nil, closed: map[*Value]bool{}, inline: map[*Value]bool{}, arrays: map[*Value]bool{}}
+	doc := &tomlDoc{ev: ev, root: Attrs(&AttrSet{}), cur: nil, closed: map[*Value]bool{}, inline: map[*Value]bool{}, arrays: map[*Value][]*Value{}}
 	doc.cur = doc.root
 	timestamps := ev.xp != nil && ev.xp["parse-toml-timestamps"]
 	for p.NextExpression() {
@@ -85,9 +85,9 @@ type tomlDoc struct {
 	ev     *Evaluator
 	root   *Value
 	cur    *Value
-	closed map[*Value]bool // tables closed by a header or a dotted key
-	inline map[*Value]bool // inline tables, which stay immutable
-	arrays map[*Value]bool // lists created by [[array of tables]]
+	closed map[*Value]bool     // tables closed by a header or a dotted key
+	inline map[*Value]bool     // inline tables, which stay immutable
+	arrays map[*Value][]*Value // the elements of lists that [[array of tables]] made
 }
 
 func tomlKey(n *unstable.Node) []string {
@@ -100,12 +100,12 @@ func tomlKey(n *unstable.Node) []string {
 }
 
 func (d *tomlDoc) put(set *Value, key string, val *Value) {
-	set.Attrs.Binds[d.ev.Intern.Intern(key)] = &AttrBinding{Value: val}
+	set.Attrs().put(Attr{Sym: d.ev.Intern.Intern(key), Value: val})
 }
 
 func (d *tomlDoc) get(set *Value, key string) (*Value, bool) {
-	b, ok := set.Attrs.Binds[d.ev.Intern.Intern(key)]
-	if !ok || b == nil || b.Value == nil {
+	b := set.Attrs().Get(d.ev.Intern.Intern(key))
+	if b == nil {
 		return nil, false
 	}
 	return b.Value, true
@@ -123,13 +123,13 @@ func (d *tomlDoc) define(keys []string, array bool) (*Value, error) {
 		existing, ok := d.get(cur, k)
 		if !last {
 			if !ok {
-				t := Attrs(false)
+				t := Attrs(&AttrSet{})
 				d.put(cur, k, t)
 				cur = t
 				continue
 			}
-			if existing.Kind == VKList && len(existing.List) > 0 && existing.List[len(existing.List)-1].Kind == VKAttrs {
-				cur = existing.List[len(existing.List)-1]
+			if existing.Kind == VKList && len(existing.List()) > 0 && existing.List()[len(existing.List())-1].Kind == VKAttrs {
+				cur = existing.List()[len(existing.List())-1]
 				continue
 			}
 			if existing.Kind == VKAttrs {
@@ -143,17 +143,17 @@ func (d *tomlDoc) define(keys []string, array bool) (*Value, error) {
 		}
 		if array {
 			var list *Value
-			if ok && existing.Kind == VKList && d.arrays[existing] {
+			if ok && existing.Kind == VKList && d.arrays[existing] != nil {
 				list = existing
 			} else if ok {
 				return nil, fmt.Errorf("[error] toml::insert_value: array of table (%q) collides with existing value", k)
 			} else {
 				list = List()
-				d.arrays[list] = true
 				d.put(cur, k, list)
 			}
-			t := Attrs(false)
-			list.List = append(list.List, t)
+			t := Attrs(&AttrSet{})
+			d.arrays[list] = append(d.arrays[list], t)
+			*list = *List(d.arrays[list]...)
 			return t, nil
 		}
 		if ok && existing.Kind == VKAttrs {
@@ -172,7 +172,7 @@ func (d *tomlDoc) define(keys []string, array bool) (*Value, error) {
 		if ok {
 			return nil, fmt.Errorf("[error] toml::insert_value: value (%q) already exists.", strings.Join(keys, "."))
 		}
-		t := Attrs(false)
+		t := Attrs(&AttrSet{})
 		d.closed[t] = true
 		d.put(cur, k, t)
 		return t, nil
@@ -194,7 +194,7 @@ func (d *tomlDoc) insert(cur *Value, keys []string, val *Value) error {
 		}
 		existing, ok := d.get(cur, k)
 		if !ok {
-			t := Attrs(false)
+			t := Attrs(&AttrSet{})
 			// Dotted keys close the tables they create. [a] after a.b = 1
 			// is "table already exists"; [a.b] then [a] stays valid because
 			// that parent is created by a header and is not closed.
@@ -220,7 +220,7 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 	}
 	switch n.Kind {
 	case unstable.String:
-		return Str(string(n.Data), parser.Pos{}), nil
+		return Str(string(n.Data), 0), nil
 	case unstable.Bool:
 		return Bool(string(n.Data) == "true"), nil
 	case unstable.Integer:
@@ -242,7 +242,7 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 			return nil, err
 		}
 		// inf and nan are Nix floats. toJSON prints them as null.
-		return &Value{Kind: VKFloat, Float: f}, nil
+		return Float(f), nil
 	case unstable.Array:
 		var elems []*Value
 		for c := n.Child(); c != nil; c = c.Next() {
@@ -254,7 +254,7 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 		}
 		return List(elems...), nil
 	case unstable.InlineTable:
-		t := Attrs(false)
+		t := Attrs(&AttrSet{})
 		for c := n.Child(); c != nil; c = c.Next() {
 			if c.Kind != unstable.KeyValue {
 				continue
@@ -274,9 +274,9 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 		if !timestamps {
 			return nil, fmt.Errorf("Dates and times are not supported")
 		}
-		stamp := Attrs(false)
-		d.put(stamp, "_type", Str("timestamp", parser.Pos{}))
-		d.put(stamp, "value", Str(nixTOMLTimestamp(string(n.Data)), parser.Pos{}))
+		stamp := Attrs(&AttrSet{})
+		d.put(stamp, "_type", Str("timestamp", 0))
+		d.put(stamp, "value", Str(nixTOMLTimestamp(string(n.Data)), 0))
 		return stamp, nil
 	default:
 		return nil, fmt.Errorf("TOML value %s", n.Kind)

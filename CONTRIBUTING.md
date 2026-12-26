@@ -7,7 +7,8 @@
   the expected value in.
 - `testdata/parity/known-mismatches.txt` only shrinks, and the numbers in
   `scripts/coverage-floor.txt` only rise.
-- A change that makes evaluation more than 10% slower says why.
+- A change that makes evaluation more than 10% slower says why. Measure it on an
+  idle machine with `GOONIX_SPEED=1 go test ./ladder -run SystemSpeed -v`.
 - Run one part of the package comparison with
   `GOONIX_PACKAGES=1/60 go test ./ladder -run PackageDrvPaths -v`.
 - `GOONIX_FUZZ_NIX=1 go test ./parser -run FuzzParse` compares the parser with

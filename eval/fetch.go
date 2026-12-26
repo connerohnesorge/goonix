@@ -33,7 +33,7 @@ func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, parser.Pos{}), nil
+	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, 0), nil
 }
 
 func builtinFetchGit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -167,8 +167,8 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if err != nil {
 		return nil, err
 	}
-	out := Attrs(false)
-	set := func(name string, v *Value) { out.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
+	out := Attrs(&AttrSet{})
+	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
 	set("outPath", tree.outPath(pos))
 	if branch, ok := tree.attrs["ref"].(string); ok {
 		set("branch", Str(branch, pos))
@@ -376,7 +376,7 @@ func (ev *Evaluator) fetchString(pos parser.Pos, v *Value) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.String, nil
+	return s.Text(), nil
 }
 
 // fetchAttrs are the attributes of the set that a fetcher got.
@@ -396,9 +396,9 @@ func (ev *Evaluator) fetchAttrs(pos parser.Pos, set *Value) (fetch.Attrs, error)
 				return nil, err
 			}
 		case VKBool:
-			in[name] = v.Bool
+			in[name] = v.Bool()
 		case VKInt:
-			in[name] = v.Int
+			in[name] = v.Int()
 		default:
 			return nil, evalErr(pos, "fetchTree argument '%s' is %s while a string, Boolean or integer is expected", name, nixShowType(v))
 		}
@@ -575,8 +575,8 @@ func (ev *Evaluator) fetchTreeInput(pos parser.Pos, in fetch.Attrs, withEmptyRev
 
 // treeAttrs are the attributes of a tree that expressions see.
 func (ev *Evaluator) treeAttrs(pos parser.Pos, tree *fetchedTree, withEmptyRev bool) (*Value, error) {
-	out := Attrs(false)
-	set := func(name string, v *Value) { out.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
+	out := Attrs(&AttrSet{})
+	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
 	set("outPath", tree.outPath(pos))
 	set("narHash", Str(tree.narHash, pos))
 	if tree.attrs["type"] == "git" {
@@ -649,21 +649,21 @@ func treeMaxMtime(root string) (int64, error) {
 
 // getAttrString gives the text of a string without its context, which these functions ignore.
 func getAttrString(ev *Evaluator, set *Value, name string) (string, error) {
-	v, err := ev.getAttr(set, name, parser.Pos{})
+	v, err := ev.getAttr(set, ev.Intern.Intern(name), 0)
 	if err != nil {
 		return "", err
 	}
-	if v, err = ev.forceStringValue(v, parser.Pos{}); err != nil {
+	if v, err = ev.forceStringValue(v, 0); err != nil {
 		return "", err
 	}
-	return v.String, nil
+	return v.Text(), nil
 }
 
 func getAttrBool(ev *Evaluator, set *Value, name string) (value, ok bool, err error) {
-	b := set.Attrs.Binds[ev.Intern.Intern(name)]
+	b := set.Attrs().Get(ev.Intern.Intern(name))
 	if b == nil {
 		return false, false, nil
 	}
-	value, err = ev.forceBool(b.unforced(), parser.Pos{})
+	value, err = ev.forceBool(b.Value, 0)
 	return value, true, err
 }

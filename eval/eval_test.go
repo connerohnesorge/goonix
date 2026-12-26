@@ -45,15 +45,15 @@ builtins.derivationStrict {
 		t.Fatalf("expected attrset, got %q", s)
 	}
 	typeSym := ev.Intern.Intern("type")
-	if bind := val.Attrs.Binds[typeSym]; bind != nil {
+	if bind := val.Attrs().Get(typeSym); bind != nil {
 		t.Fatal("derivationStrict must not expose type (use builtins.derivation wrapper)")
 	}
 	drvSym := ev.Intern.Intern("drvPath")
-	db := val.Attrs.Binds[drvSym]
+	db := val.Attrs().Get(drvSym)
 	if db == nil || db.Value == nil {
 		t.Fatal("missing drvPath")
 	}
-	if db.Value.Kind != eval.VKString || !strings.HasPrefix(db.Value.String, "/nix/store/") {
+	if db.Value.Kind != eval.VKString || !strings.HasPrefix(db.Value.Text(), "/nix/store/") {
 		t.Fatalf("drvPath = %v", db.Value)
 	}
 }

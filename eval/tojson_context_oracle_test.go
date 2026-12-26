@@ -81,7 +81,7 @@ func goEvalStringWith(t *testing.T, effects eval.Effects, expr string) (string, 
 	if fv.Kind != eval.VKString {
 		t.Fatalf("expected string, got %v", fv.Kind)
 	}
-	return fv.String, nil
+	return fv.Text(), nil
 }
 
 func nixEvalStderr(t *testing.T, lay oracle.Layout, expr string) string {

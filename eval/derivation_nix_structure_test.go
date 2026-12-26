@@ -62,7 +62,7 @@ func TestGenListLazySkipsUnusedThrow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("got %v", fv)
 	}
 }

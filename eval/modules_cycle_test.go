@@ -24,7 +24,6 @@ func TestEvalModulesEmpty(t *testing.T) {
 
 	libNix := filepath.Join(nixpkgs, "lib", "default.nix")
 	ev := eval.NewEvaluator()
-	ev.SetCurFile(libNix)
 	ev.NixPath.PrependEntries("nixpkgs=" + nixpkgs)
 
 	src := `

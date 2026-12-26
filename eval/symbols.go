@@ -61,7 +61,16 @@ func (ev *Evaluator) internNixSymbols() {
 // internNames makes symbols of the names in a file or expression, before
 // anything in it is evaluated.
 func (ev *Evaluator) internNames(expr parser.Expr) {
-	parser.Names(expr, func(name string) { ev.Intern.Intern(name) })
+	parser.Names(expr, func(name string) uint32 { return uint32(ev.Intern.Intern(name)) })
+}
+
+// symbol is the symbol of a name in an expression: sym, or a new one if the
+// expression has none yet.
+func (ev *Evaluator) symbol(sym uint32, name string) data.Symbol {
+	if sym != 0 {
+		return data.Symbol(sym)
+	}
+	return ev.Intern.Intern(name)
 }
 
 // scopeFiller binds the names of a scope as Nix does, which fills it in the order
@@ -81,7 +90,7 @@ type scopeFiller struct {
 // alias is a name that stands for the value of an older one.
 type alias struct {
 	sym, of data.Symbol
-	pos     *parser.Pos
+	pos     parser.Pos
 }
 
 // sibling reports whether e is a variable that the scope itself defines.
@@ -91,29 +100,28 @@ func (s *scopeFiller) sibling(e parser.Expr) (*parser.Var, bool) {
 }
 
 // bind calls put with the binding of sym to e, now or in finish.
-func (s *scopeFiller) bind(sym data.Symbol, e parser.Expr, pos *parser.Pos, put func(data.Symbol, AttrBinding)) {
+func (s *scopeFiller) bind(sym data.Symbol, e parser.Expr, pos parser.Pos, put func(Attr)) {
 	if s.overrides {
-		put(sym, binding(thunkOf(e, s.env), pos))
+		put(Attr{sym, pos, thunkOf(e, s.env)})
 		return
 	}
 	v, ok := s.sibling(e)
 	if !ok {
-		put(sym, binding(s.ev.maybeThunk(e, s.env), pos))
+		put(Attr{sym, pos, s.ev.maybeThunk(e, s.env)})
 		return
 	}
-	if of := s.ev.Intern.Intern(v.Name); of < sym {
+	if of := s.ev.symbol(v.Sym, v.Name); of < sym {
 		s.aliases = append(s.aliases, alias{sym, of, pos})
 		return
 	}
-	put(sym, binding(thunkOf(e, s.env), pos))
+	put(Attr{sym, pos, thunkOf(e, s.env)})
 }
 
 // finish binds the aliases, once all other names are there. An alias of an alias
 // comes after it.
-func (s *scopeFiller) finish(put func(data.Symbol, AttrBinding)) {
+func (s *scopeFiller) finish(put func(Attr)) {
 	slices.SortFunc(s.aliases, func(a, b alias) int { return cmp.Compare(a.sym, b.sym) })
 	for _, a := range s.aliases {
-		b, _ := s.env.local(a.of)
-		put(a.sym, binding(b.unforced(), a.pos))
+		put(Attr{a.sym, a.pos, s.env.local(a.of)})
 	}
 }

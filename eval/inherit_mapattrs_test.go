@@ -36,7 +36,7 @@ in (setTypes null {
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("darwin")
-	if fv.Attrs.Binds[sym] == nil {
+	if fv.Attrs().Get(sym) == nil {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))
 	}
 }

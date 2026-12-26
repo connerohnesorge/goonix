@@ -32,23 +32,23 @@ func (ev *Evaluator) call(f *Value, pos parser.Pos, args ...*Value) (*Value, err
 		used := 1
 		switch f.Kind {
 		case VKLambda:
-			f, err = ev.applyLambda(f.Lambda, args[0], pos)
+			f, err = ev.applyLambda(f.Lambda(), args[0], pos)
 		case VKBuiltin, VKPartialBuiltin:
-			b, all := f.Builtin, args
+			b, all := f.Builtin(), args
 			if f.Kind == VKPartialBuiltin {
-				b, all = f.Partial.B, slices.Concat(f.Partial.Args, args)
+				b, all = f.Partial().B, slices.Concat(f.Partial().Args, args)
 			}
 			if len(all) < b.Arity {
-				return &Value{Kind: VKPartialBuiltin, Partial: &PartialBuiltin{B: b, Args: slices.Clone(all)}}, nil
+				return partialValue(&PartialBuiltin{B: b, Args: slices.Clone(all)}), nil
 			}
 			used = b.Arity - (len(all) - len(args))
 			f, err = b.Fn(ev, pos, all[:b.Arity])
 		case VKAttrs:
-			functor := f.Attrs.Binds[ev.Intern.Intern("__functor")]
+			functor := f.Attrs().Get(ev.Intern.Intern("__functor"))
 			if functor == nil {
 				return nil, ev.notFunction(pos, f)
 			}
-			f, err = ev.call(functor.unforced(), pos, f, args[0])
+			f, err = ev.call(functor.Value, pos, f, args[0])
 		default:
 			return nil, ev.notFunction(pos, f)
 		}
@@ -69,9 +69,7 @@ func (ev *Evaluator) notFunction(pos parser.Pos, v *Value) error {
 
 // lazyCall is f applied to args, evaluated when it is used.
 func lazyCall(f *Value, pos parser.Pos, args ...*Value) *Value {
-	return Deferred(&Thunk{pos: pos, lazy: func(ev *Evaluator) (*Value, error) {
-		return ev.call(f, pos, args...)
-	}})
+	return deferred(&Thunk{code: &callCode{f, args, pos}})
 }
 
 func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
@@ -93,7 +91,7 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 	}
 	env := l.Env.extend()
 	if fn.Formals == nil {
-		env.bind(ev.Intern.Intern(fn.Arg), arg)
+		env.bind(ev.symbol(fn.ArgSym, fn.Arg), arg)
 		return ev.evalExpr(fn.Body, env)
 	}
 	set, err := ev.forceAttrs(arg, fn.P)
@@ -101,20 +99,22 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 		return nil, err
 	}
 	if fn.Arg != "" {
-		env.bind(ev.Intern.Intern(fn.Arg), set)
+		env.bind(ev.symbol(fn.ArgSym, fn.Arg), set)
 	}
+	env.reserve(len(fn.Formals.Params) + len(env.vars))
 	used := 0
 	scope := scopeFiller{ev: ev, env: env, defines: fn.Formals.Has}
+	bind := func(a Attr) { env.bind(a.Sym, a.Value) }
 	var missing *data.Symbol // the oldest one
 	for i := range fn.Formals.Params {
 		p := &fn.Formals.Params[i]
-		sym := ev.Intern.Intern(p.Name)
-		switch b := set.Attrs.Binds[sym]; {
+		sym := ev.symbol(p.Sym, p.Name)
+		switch b := set.Attrs().Get(sym); {
 		case b != nil:
-			env.set(sym, *b)
+			env.bind(sym, b.Value)
 			used++
 		case p.Default != nil:
-			scope.bind(sym, p.Default, nil, env.set)
+			scope.bind(sym, p.Default, 0, bind)
 		case missing == nil || sym < *missing:
 			missing = &sym
 		}
@@ -122,10 +122,10 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 	if missing != nil {
 		return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), ev.Intern.Lookup(*missing))
 	}
-	scope.finish(env.set)
-	if !fn.Formals.Ellipsis && used != len(set.Attrs.Binds) {
-		for _, sym := range sortedSyms(set.Attrs) {
-			name := ev.Intern.Lookup(sym)
+	scope.finish(bind)
+	if !fn.Formals.Ellipsis && used != set.Attrs().Len() {
+		for _, a := range set.Attrs().All() {
+			name := ev.Intern.Lookup(a.Sym)
 			if !fn.Formals.Has(name) {
 				return nil, evalErr(fn.P, "function '%s' called with unexpected argument '%s'", lambdaName(fn), name)
 			}
@@ -140,15 +140,4 @@ func lambdaName(fn *parser.Lambda) string {
 		return "anonymous lambda"
 	}
 	return fn.Name
-}
-
-// sortedSyms gives the attributes of a set in Nix's order, oldest name first, for
-// when the order decides which error comes first.
-func sortedSyms(set *AttrSet) []data.Symbol {
-	syms := make([]data.Symbol, 0, len(set.Binds))
-	for sym := range set.Binds {
-		syms = append(syms, sym)
-	}
-	slices.Sort(syms)
-	return syms
 }

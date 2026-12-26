@@ -4,3 +4,4 @@
 eval.test
 builder/result
 /testdata/nix-lang/
+/goonix

@@ -37,16 +37,11 @@ in {
 	}
 	for _, k := range []string{"tyR", "tyApply"} {
 		sym := ev.Intern.Intern(k)
-		b := fv.Attrs.Binds[sym]
+		b := fv.Attrs().Get(sym)
 		if b == nil {
 			t.Fatalf("%s missing", k)
 		}
-		var sv *eval.Value
-		if b.Thunk != nil {
-			sv, err = ev.ForceValue(eval.Deferred(b.Thunk))
-		} else {
-			sv = b.Value
-		}
+		sv, err := ev.ForceValue(b.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,11 +52,11 @@ in {
 		if sv.Kind != eval.VKString {
 			t.Fatalf("%s=%v", k, sv.DisplayString(ev, ev.Intern))
 		}
-		if k == "tyR" && sv.String != "set" && sv.String != "lambda" {
-			t.Fatalf("tyR=%q want set or lambda", sv.String)
+		if k == "tyR" && sv.Text() != "set" && sv.Text() != "lambda" {
+			t.Fatalf("tyR=%q want set or lambda", sv.Text())
 		}
-		if k == "tyApply" && sv.String != "set" {
-			t.Fatalf("tyApply=%q want set", sv.String)
+		if k == "tyApply" && sv.Text() != "set" {
+			t.Fatalf("tyApply=%q want set", sv.Text())
 		}
 	}
 }
@@ -107,16 +102,11 @@ in {
 		t.Fatal(err)
 	}
 	forceStr := func(name string) string {
-		b := fv.Attrs.Binds[ev.Intern.Intern(name)]
+		b := fv.Attrs().Get(ev.Intern.Intern(name))
 		if b == nil {
 			t.Fatalf("missing %s", name)
 		}
-		var v *eval.Value
-		if b.Thunk != nil {
-			v, err = ev.ForceValue(eval.Deferred(b.Thunk))
-		} else {
-			v = b.Value
-		}
+		v, err := ev.ForceValue(b.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,18 +117,13 @@ in {
 		if v.Kind != eval.VKString {
 			t.Fatalf("%s=%v", name, v.DisplayString(ev, ev.Intern))
 		}
-		return v.String
+		return v.Text()
 	}
 	if ty := forceStr("tyStep1"); ty != "lambda" {
 		t.Fatalf("tyStep1=%q want lambda", ty)
 	}
-	isFnB := fv.Attrs.Binds[ev.Intern.Intern("isFn")]
-	var isFnV *eval.Value
-	if isFnB.Thunk != nil {
-		isFnV, err = ev.ForceValue(eval.Deferred(isFnB.Thunk))
-	} else {
-		isFnV = isFnB.Value
-	}
+	isFnB := fv.Attrs().Get(ev.Intern.Intern("isFn"))
+	isFnV, err := ev.ForceValue(isFnB.Value)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +131,7 @@ in {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if isFnV.Kind != eval.VKBool || !isFnV.Bool {
+	if isFnV.Kind != eval.VKBool || !isFnV.Bool() {
 		t.Fatalf("isFunction r false, ty=%q", forceStr("ty"))
 	}
 }

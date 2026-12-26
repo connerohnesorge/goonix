@@ -23,7 +23,7 @@ in x.a
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val == nil || val.Kind != VKDeferred || val.Deferred == nil {
+	if val == nil || val.Kind != VKDeferred || val.thunk() == nil {
 		t.Fatalf("expected deferred attr binding, got %v", val)
 	}
 }
@@ -45,7 +45,7 @@ let a = x; x = { b = 1; }; in a.b
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != VKInt || fv.Int != 1 {
+	if fv.Kind != VKInt || fv.Int() != 1 {
 		t.Fatalf("expected 1, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

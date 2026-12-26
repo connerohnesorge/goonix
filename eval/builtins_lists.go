@@ -277,7 +277,7 @@ func builtinSort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 			return false
 		}
 		var less bool
-		if f.Kind == VKBuiltin && f.Builtin.Name == "lessThan" {
+		if f.Kind == VKBuiltin && f.Builtin().Name == "lessThan" {
 			less, failed = ev.compareValues(a, b, pos)
 		} else {
 			less, failed = ev.callBool(f, pos, a, b)
@@ -297,7 +297,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if err != nil {
 		return nil, err
 	}
-	start, err := ev.getAttr(set, "startSet", pos)
+	start, err := ev.getAttr(set, ev.Intern.Intern("startSet"), pos)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if len(work) == 0 {
 		return List(), nil
 	}
-	operator, err := ev.getAttr(set, "operator", pos)
+	operator, err := ev.getAttr(set, ev.Intern.Intern("operator"), pos)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		if err != nil {
 			return nil, err
 		}
-		key, err := ev.getAttr(el, "key", pos)
+		key, err := ev.getAttr(el, ev.Intern.Intern("key"), pos)
 		if err != nil {
 			return nil, err
 		}
