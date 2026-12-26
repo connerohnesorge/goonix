@@ -43,13 +43,6 @@ func copyStringContext(ctx []StringContextElem) []StringContextElem {
 	return out
 }
 
-func mergeStringContexts(a, b []StringContextElem) []StringContextElem {
-	var u contextUnion
-	u.add(a)
-	u.add(b)
-	return u.elems
-}
-
 // contextUnion collects contexts, each element once. Without that, a context
 // can double in size with every string that is built from another one twice.
 type contextUnion struct {
@@ -257,54 +250,4 @@ func hasNixStringContext(ctx []StringContextElem) bool {
 		}
 	}
 	return false
-}
-
-// concatCoercedStrings is one step of a string or path +. Like Nix's
-// ExprConcatStrings (coerceMore = false), only strings, paths and sets with
-// __toString or outPath coerce; integers, null and lists are errors.
-func (ev *Evaluator) concatCoercedStrings(a, b *Value, pos parser.Pos) (*Value, error) {
-	fa, err := ev.forceValue(a)
-	if err != nil {
-		return nil, err
-	}
-	fb, err := ev.forceValue(b)
-	if err != nil {
-		return nil, err
-	}
-	if fa.Kind == VKPath && fb.Kind == VKPath {
-		return Path(fa.Path + fb.Path), nil
-	}
-	if fa.Kind == VKPath {
-		cc := CoerceContext{Mode: CoerceStrict, Pos: pos, CopyPaths: false}
-		bs, err := ev.coerceToString(fb, cc)
-		if err != nil {
-			return nil, err
-		}
-		if hasNixStringContext(bs.Ctx) {
-			return nil, evalErr(pos, "a string that refers to a store path cannot be appended to a path")
-		}
-		return Path(fa.Path + bs.String), nil
-	}
-	if fb.Kind == VKPath {
-		cc := CoerceContext{Mode: CoerceStrict, Pos: pos, CopyPaths: true}
-		as, err := ev.coerceToString(fa, cc)
-		if err != nil {
-			return nil, err
-		}
-		bs, err := ev.coerceToString(fb, cc)
-		if err != nil {
-			return nil, err
-		}
-		return StrWithContext(as.String+bs.String, mergeStringContexts(as.Ctx, bs.Ctx), pos), nil
-	}
-	cc := CoerceContext{Mode: CoerceStrict, Pos: pos, CopyPaths: false}
-	as, err := ev.coerceToString(fa, cc)
-	if err != nil {
-		return nil, err
-	}
-	bs, err := ev.coerceToString(fb, cc)
-	if err != nil {
-		return nil, err
-	}
-	return StrWithContext(as.String+bs.String, mergeStringContexts(as.Ctx, bs.Ctx), pos), nil
 }

@@ -22,7 +22,7 @@ type Pos struct {
 }
 
 // stringFile is the File of positions in source text that is not from a file.
-const stringFile = "(string)"
+const stringFile = "«string»"
 
 // InFile reports whether the position is in a file, and not in source text
 // such as an -E argument.
@@ -34,17 +34,10 @@ type Expr interface {
 	Pos() Pos
 }
 
-// StringPart is either literal text or an interpolated expression.
-type StringPart struct {
-	Pos    Pos
-	Text   string // set when Interp is nil
-	Interp Expr   // set for ${...} parts
-}
-
 // Integer literal.
 type Integer struct {
-	P    Pos
-	Text string
+	P     Pos
+	Value int64
 }
 
 func (*Integer) exprNode()  {}
@@ -52,8 +45,8 @@ func (e *Integer) Pos() Pos { return e.P }
 
 // Float literal.
 type Float struct {
-	P    Pos
-	Text string
+	P     Pos
+	Value float64
 }
 
 func (*Float) exprNode()  {}
@@ -68,25 +61,18 @@ type Var struct {
 func (*Var) exprNode()  {}
 func (e *Var) Pos() Pos { return e.P }
 
-// String is a double-quoted string, possibly with interpolations.
+// String is a string without interpolations: quoted, indented or a URL. One
+// with interpolations is a ConcatStrings.
 type String struct {
-	P     Pos
-	Parts []StringPart
+	P    Pos
+	Text string
 }
 
 func (*String) exprNode()  {}
 func (e *String) Pos() Pos { return e.P }
 
-// IndentedString is a ”...” string.
-type IndentedString struct {
-	P     Pos
-	Parts []StringPart
-}
-
-func (*IndentedString) exprNode()  {}
-func (e *IndentedString) Pos() Pos { return e.P }
-
-// Path literal.
+// Path is a path literal, made absolute. In ./a/${b} it is the first part of a
+// ConcatStrings and ends with a slash.
 type Path struct {
 	P    Pos
 	Text string
@@ -94,15 +80,6 @@ type Path struct {
 
 func (*Path) exprNode()  {}
 func (e *Path) Pos() Pos { return e.P }
-
-// URI literal.
-type URI struct {
-	P    Pos
-	Text string
-}
-
-func (*URI) exprNode()  {}
-func (e *URI) Pos() Pos { return e.P }
 
 // List of expressions.
 type List struct {
@@ -125,16 +102,7 @@ type Binding struct {
 	Pos   Pos
 	Path  []AttrName
 	Value Expr
-	Kind  BindKind
 }
-
-type BindKind int
-
-const (
-	BindPlain BindKind = iota
-	BindInherited
-	BindInheritedFrom
-)
 
 // AttrSet is { ... } or rec { ... }.
 type AttrSet struct {
@@ -210,15 +178,14 @@ type HasAttr struct {
 func (*HasAttr) exprNode()  {}
 func (e *HasAttr) Pos() Pos { return e.P }
 
-// UnaryOp is unary ! or -.
-type UnaryOp struct {
+// Not is !e.
+type Not struct {
 	P    Pos
-	Op   string
 	Expr Expr
 }
 
-func (*UnaryOp) exprNode()  {}
-func (e *UnaryOp) Pos() Pos { return e.P }
+func (*Not) exprNode()  {}
+func (e *Not) Pos() Pos { return e.P }
 
 // BinaryOp is a binary operator expression.
 type BinaryOp struct {
@@ -231,14 +198,20 @@ type BinaryOp struct {
 func (*BinaryOp) exprNode()  {}
 func (e *BinaryOp) Pos() Pos { return e.P }
 
-// ConcatStrings is forced string concatenation with +.
+// ConcatStrings is a + b, or a string or path with ${...} in it.
 type ConcatStrings struct {
 	P     Pos
 	Parts []Expr
+	At    []Pos // where each part starts, which for ${...} is at the $
 	// ForceString is set for string interpolation and indented strings,
 	// which always produce a string. a + b leaves it unset, and the first
 	// operand's type then decides between addition and concatenation.
 	ForceString bool
+}
+
+func (e *ConcatStrings) add(at Pos, part Expr) {
+	e.Parts = append(e.Parts, part)
+	e.At = append(e.At, at)
 }
 
 func (*ConcatStrings) exprNode()  {}
@@ -310,15 +283,6 @@ type Lambda struct {
 
 func (*Lambda) exprNode()  {}
 func (e *Lambda) Pos() Pos { return e.P }
-
-// Parens wraps an expression (only used internally if needed).
-type Parens struct {
-	P    Pos
-	Expr Expr
-}
-
-func (*Parens) exprNode()  {}
-func (e *Parens) Pos() Pos { return e.P }
 
 // CurPos is the __curPos pseudo-variable.
 type CurPos struct {

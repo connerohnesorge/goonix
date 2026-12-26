@@ -17,846 +17,623 @@ package parser
 import (
 	"fmt"
 	"sort"
-	"unicode/utf8"
+	"strings"
 )
 
-const maxLexerStack = 64
+// tokenType names the terminals of Nix's grammar. A single-character token is
+// its own byte.
+type tokenType uint16
 
-type lexResult struct {
-	file     string
-	src      []byte
-	tokens   []Token
-	comments []Token
-	lines    []int // byte offsets of line starts
+const (
+	tokEOF tokenType = iota + 256
+	tokInvalid
+	tokID
+	tokInt
+	tokFloat
+	tokStr    // text in a quoted string, or after the start of a path
+	tokIndStr // text in an indented string
+	tokPath
+	tokHPath // ~/path
+	tokSPath // <path>
+	tokPathEnd
+	tokURI
+	tokIf
+	tokThen
+	tokElse
+	tokAssert
+	tokWith
+	tokLet
+	tokIn
+	tokRec
+	tokInherit
+	tokOrKW
+	tokEq
+	tokNeq
+	tokLeq
+	tokGeq
+	tokAnd
+	tokOr
+	tokImpl
+	tokUpdate
+	tokConcat
+	tokEllipsis
+	tokDollarCurly
+	tokIndOpen
+	tokIndClose
+	tokBad // where a lexical error stopped the lexer
+)
+
+var tokenNames = map[tokenType]string{
+	tokEOF: "end of file", tokInvalid: "invalid token",
+	tokID: "ID", tokInt: "INT_LIT", tokFloat: "FLOAT_LIT", tokStr: "STR",
+	tokIndStr: "IND_STR", tokPath: "PATH", tokHPath: "HPATH", tokSPath: "SPATH",
+	tokPathEnd: "PATH_END", tokURI: "URI", tokIf: "IF", tokThen: "THEN",
+	tokElse: "ELSE", tokAssert: "ASSERT", tokWith: "WITH", tokLet: "LET",
+	tokIn: "IN_KW", tokRec: "REC", tokInherit: "INHERIT", tokOrKW: "OR_KW",
+	tokEq: "EQ", tokNeq: "NEQ", tokLeq: "LEQ", tokGeq: "GEQ", tokAnd: "AND",
+	tokOr: "OR", tokImpl: "IMPL", tokUpdate: "UPDATE", tokConcat: "CONCAT",
+	tokEllipsis: "ELLIPSIS", tokDollarCurly: "DOLLAR_CURLY",
+	tokIndOpen: "IND_STRING_OPEN", tokIndClose: "IND_STRING_CLOSE",
 }
 
-func newLexResult(path string, src []byte) *lexResult {
-	if path == "" {
-		path = stringFile
+func (t tokenType) String() string {
+	if name, ok := tokenNames[t]; ok {
+		return name
 	}
-	lines := []int{0}
-	for i, b := range src {
-		if b == '\n' {
-			lines = append(lines, i+1)
+	return "'" + string(rune(t)) + "'"
+}
+
+var keywords = map[string]tokenType{
+	"if": tokIf, "then": tokThen, "else": tokElse, "assert": tokAssert,
+	"with": tokWith, "let": tokLet, "in": tokIn, "rec": tokRec,
+	"inherit": tokInherit, "or": tokOrKW,
+}
+
+type token struct {
+	typ        tokenType
+	indent     bool // tokIndStr: the text can hold indentation
+	start, end int  // byte offsets in the source
+	text       string
+}
+
+// source is one Nix expression's text and where its lines start.
+type source struct {
+	file  string
+	src   string
+	lines []int
+}
+
+func newSource(file, src string) *source {
+	s := &source{file: file, src: src, lines: make([]int, 1, 1+strings.Count(src, "\n"))}
+	// As in Nix, \n, \r\n and a lone \r each end a line.
+	for i := 0; i < len(src); i++ {
+		switch src[i] {
+		case '\r':
+			if i+1 < len(src) && src[i+1] == '\n' {
+				i++
+			}
+			s.lines = append(s.lines, i+1)
+		case '\n':
+			s.lines = append(s.lines, i+1)
 		}
 	}
-	return &lexResult{file: path, src: src, lines: lines}
+	return s
 }
 
-func (r *lexResult) pos(offset int) Pos {
-	// r.lines holds ascending line-start offsets; find the last one at or
-	// before offset.
-	i := sort.Search(len(r.lines), func(i int) bool { return r.lines[i] > offset }) - 1
-	if i < 0 {
-		return Pos{File: r.file, Line: 1, Col: 1}
-	}
-	return Pos{File: r.file, Line: int32(i + 1), Col: int32(offset - r.lines[i] + 1)}
+func (s *source) pos(offset int) Pos {
+	i := sort.SearchInts(s.lines, offset+1) - 1
+	return Pos{File: s.file, Line: int32(i + 1), Col: int32(offset - s.lines[i] + 1)}
 }
 
-func (r *lexResult) slice(start, end int) string {
-	return string(r.src[start:end])
-}
-
-func (r *lexResult) errorAt(offset int, format string, args ...interface{}) error {
-	p := r.pos(offset)
+func (s *source) errorAt(offset int, format string, args ...any) error {
+	p := s.pos(offset)
 	return fmt.Errorf("%s:%d:%d: %s", p.File, p.Line, p.Col, fmt.Sprintf(format, args...))
 }
 
-func lex(src []byte, path string) (*lexResult, error) {
-	r := newLexResult(path, src)
-	var backrefs [][2]int // token index of opener, expected close type
+// lexState is a start condition of Nix's lexer.l.
+type lexState uint8
 
-	emit := func(typ TokenType, start, end int) {
-		r.tokens = append(r.tokens, Token{
-			Type:  typ,
-			Pos:   r.pos(start),
-			Start: start,
-			End:   end,
-		})
-	}
+const (
+	stInitial lexState = iota // the bottom of the stack
+	stDefault
+	stString
+	stIndString
+	stInPath
+	stInPathSlash
+)
 
-	emitComment := func(start, end int) {
-		r.comments = append(r.comments, Token{
-			Type:  tokenComment,
-			Pos:   r.pos(start),
-			Start: start,
-			End:   end,
-		})
-	}
+// lexer follows Nix's lexer.l: in each start condition the longest match
+// wins, and among equally long ones the first rule.
+type lexer struct {
+	*source
+	i      int
+	states []lexState
+	tokens []token
+}
 
-	push := func(openTyp TokenType, closeTyp TokenType, start, end int) {
-		emit(openTyp, start, end)
-		backrefs = append(backrefs, [2]int{len(r.tokens) - 1, int(closeTyp)})
-	}
-
-	pop := func(closeTyp TokenType, start, end int) error {
-		r.tokens = append(r.tokens, Token{
-			Type:  closeTyp,
-			Pos:   r.pos(start),
-			Start: start,
-			End:   end,
-		})
-		if len(backrefs) == 0 {
-			return r.errorAt(start, "unexpected %q", r.slice(start, end))
+// lex splits s into tokens. The last one is tokEOF, or tokBad where a lexical
+// error stopped it, which is the error returned.
+func lex(s *source) ([]token, error) {
+	l := &lexer{source: s, states: []lexState{stInitial}, tokens: make([]token, 0, len(s.src)/4+1)}
+	for {
+		var err error
+		switch l.states[len(l.states)-1] {
+		case stString:
+			l.lexString()
+		case stIndString:
+			l.lexIndString()
+		case stInPath, stInPathSlash:
+			err = l.lexInPath()
+		default:
+			err = l.lexExpr()
 		}
-		br := backrefs[len(backrefs)-1]
-		backrefs = backrefs[:len(backrefs)-1]
-		opener := &r.tokens[br[0]]
-		if TokenType(br[1]) != closeTyp {
-			return r.errorAt(start, "does not close %s", opener.Type)
+		if err != nil {
+			l.emit(tokBad, 0)
+			return l.tokens, err
 		}
-		r.tokens[len(r.tokens)-1].Prev = br[0]
+		if n := len(l.tokens); n > 0 && l.tokens[n-1].typ == tokEOF {
+			return l.tokens, nil
+		}
+	}
+}
+
+func (l *lexer) push(s lexState) { l.states = append(l.states, s) }
+
+func (l *lexer) pop() { l.states = l.states[:len(l.states)-1] }
+
+// emit adds a token of n bytes and moves past it.
+func (l *lexer) emit(typ tokenType, n int) *token {
+	l.tokens = append(l.tokens, token{typ: typ, start: l.i, end: l.i + n, text: l.src[l.i : l.i+n]})
+	l.i += n
+	return &l.tokens[len(l.tokens)-1]
+}
+
+// at is the byte n places ahead, or 0 at the end.
+func (l *lexer) at(n int) byte {
+	if l.i+n < len(l.src) {
+		return l.src[l.i+n]
+	}
+	return 0
+}
+
+func (l *lexer) lexExpr() error {
+	if l.skipBlank(); l.i >= len(l.src) {
+		l.emit(tokEOF, 0)
 		return nil
 	}
+	c := l.src[l.i]
+	rest := l.src[l.i:]
+	// Paths and URIs start with characters that other tokens start with too,
+	// and win when they are longer.
+	if isPathChar(c) || c == '/' || c == '~' {
+		if n := matchPathStart(rest); n > 0 {
+			typ := tokPath
+			if c == '~' {
+				typ = tokHPath
+			}
+			l.emit(typ, n)
+			l.push(stInPathSlash)
+			return nil
+		}
+		word := matchWord(rest)
+		if n := matchPath(rest); n > word {
+			l.startPath(tokPath, n)
+			return nil
+		}
+		if n := matchHPath(rest); n > 0 {
+			l.startPath(tokHPath, n)
+			return nil
+		}
+		if isAlpha(c) {
+			if n := matchURI(rest); n > word {
+				l.emit(tokURI, n)
+				return nil
+			}
+		}
+		if isAlpha(c) || c == '_' {
+			t := l.emit(tokID, word)
+			if kw, ok := keywords[t.text]; ok {
+				t.typ = kw
+			}
+			return nil
+		}
+		if n := matchFloat(rest); n > word {
+			l.emit(tokFloat, n)
+			return nil
+		}
+		if word > 0 {
+			l.emit(tokInt, word)
+			return nil
+		}
+	}
+	if c == '<' {
+		if n := matchSPath(rest); n > 0 {
+			l.emit(tokSPath, n)
+			return nil
+		}
+	}
+	if strings.HasPrefix(rest, "...") {
+		l.emit(tokEllipsis, 3)
+		return nil
+	}
+	if len(rest) > 1 {
+		if typ, ok := twoCharTokens[[2]byte{rest[0], rest[1]}]; ok {
+			switch typ {
+			case tokDollarCurly:
+				l.push(stDefault)
+				l.emit(typ, 2)
+			case tokIndOpen:
+				l.push(stIndString)
+				l.emit(typ, 2+matchBlankLine(rest[2:]))
+			case tokInvalid:
+				return l.errorAt(l.i, "experimental Nix feature 'pipe-operators' is disabled; add '--extra-experimental-features pipe-operators' to enable it")
+			default:
+				l.emit(typ, 2)
+			}
+			return nil
+		}
+	}
+	switch c {
+	case 0:
+		// Bison takes the token number 0 for the end of the input.
+		l.emit(tokEOF, 0)
+		return nil
+	case '{':
+		l.push(stDefault)
+	case '}':
+		if l.states[len(l.states)-1] != stInitial {
+			l.pop()
+		}
+	case '"':
+		l.push(stString)
+	}
+	if strings.IndexByte("{}\"()[]:;,.@=?!<>+-*/", c) >= 0 {
+		l.emit(tokenType(c), 1)
+	} else {
+		l.emit(tokInvalid, 1)
+	}
+	return nil
+}
 
-	reclassifyArg := func(start, end int) error {
-		emit(tokenAt, start, end) // will fix type below for :
-		last := &r.tokens[len(r.tokens)-1]
-		if len(r.tokens) < 2 {
-			return r.errorAt(start, "%q does not follow anything", r.slice(start, end))
-		}
-		ch := src[start]
-		if ch == '@' {
-			last.Type = tokenAt
-		} else {
-			last.Type = tokenColon
-		}
-		prev := &r.tokens[len(r.tokens)-2]
-		switch prev.Type {
-		case tokenID:
-			prev.Type = tokenArgID
-		case tokenRBrace:
-			if prev.Prev < 0 {
-				return r.errorAt(start, "%q does not follow a function argument", r.slice(start, end))
+var twoCharTokens = map[[2]byte]tokenType{
+	{'=', '='}: tokEq, {'!', '='}: tokNeq, {'<', '='}: tokLeq, {'>', '='}: tokGeq,
+	{'&', '&'}: tokAnd, {'|', '|'}: tokOr, {'-', '>'}: tokImpl, {'/', '/'}: tokUpdate,
+	{'+', '+'}: tokConcat, {'$', '{'}: tokDollarCurly, {'\'', '\''}: tokIndOpen,
+	{'<', '|'}: tokInvalid, {'|', '>'}: tokInvalid,
+}
+
+// skipBlank skips white space and comments.
+func (l *lexer) skipBlank() {
+	for l.i < len(l.src) {
+		switch c := l.src[l.i]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			l.i++
+		case c == '#':
+			n := strings.IndexAny(l.src[l.i:], "\r\n")
+			if n < 0 {
+				n = len(l.src) - l.i
 			}
-			opener := &r.tokens[prev.Prev]
-			if opener.Type != tokenLBrace && opener.Type != tokenArgBracket {
-				return r.errorAt(start, "%q does not follow a function argument", r.slice(start, end))
+			l.i += n
+		case c == '/' && l.at(1) == '*':
+			n := strings.Index(l.src[l.i+2:], "*/")
+			if n < 0 {
+				return
 			}
-			if opener.Type == tokenLBrace {
-				opener.Type = tokenArgBracket
+			l.i += n + 4
+		default:
+			return
+		}
+	}
+}
+
+func (l *lexer) startPath(typ tokenType, n int) {
+	l.emit(typ, n)
+	l.push(pathState(l.src[l.i-1]))
+}
+
+func pathState(last byte) lexState {
+	if last == '/' {
+		return stInPathSlash
+	}
+	return stInPath
+}
+
+// lexInPath lexes what follows a path without a space: more path characters
+// or an interpolation. Anything else ends the path.
+func (l *lexer) lexInPath() error {
+	slash := l.states[len(l.states)-1] == stInPathSlash
+	rest := l.src[l.i:]
+	if strings.HasPrefix(rest, "${") {
+		l.pop()
+		l.push(stInPath)
+		l.push(stDefault)
+		l.emit(tokDollarCurly, 2)
+		return nil
+	}
+	n := matchPathChars(rest)
+	if n < len(rest) && rest[n] == '/' {
+		n++
+	}
+	if n = max(n, matchPath(rest)); n > 0 {
+		l.pop()
+		l.emit(tokStr, n)
+		l.push(pathState(l.src[l.i-1]))
+		return nil
+	}
+	if slash {
+		return l.errorAt(l.i, "path has a trailing slash")
+	}
+	l.pop()
+	l.emit(tokPathEnd, 0)
+	return nil
+}
+
+func (l *lexer) lexString() {
+	rest := l.src[l.i:]
+	n := 0
+scan:
+	for n < len(rest) {
+		switch rest[n] {
+		case '"':
+			break scan
+		case '\\':
+			if n+1 >= len(rest) {
+				break scan
+			}
+			n += 2
+		case '$':
+			if n+1 >= len(rest) || rest[n+1] == '{' {
+				break scan
+			}
+			switch rest[n+1] {
+			case '"':
+				n++
+				break scan
+			case '\\':
+				if n+2 >= len(rest) {
+					break scan
+				}
+				n += 3
+			default:
+				n += 2 // so $${ is text
 			}
 		default:
-			return r.errorAt(start, "%q does not follow a function argument", r.slice(start, end))
+			n++
 		}
-		return nil
 	}
-
-	i := 0
-	n := len(src)
-
-	var lexExpr func() error
-	var lexDQuoteString func() error
-	var lexIndentedString func() error
-
-	lexDQuoteString = func() error {
-		for i < n {
-			start := i
-			if src[i] == '"' {
-				if err := pop(tokenDQuote, start, start+1); err != nil {
-					return err
-				}
-				i++
-				return nil
-			}
-			if i+1 < n && src[i] == '$' && src[i+1] == '{' {
-				push(tokenInterpOpen, tokenInterpClose, i, i+2)
-				i += 2
-				if err := lexExpr(); err != nil {
-					return err
-				}
-				continue
-			}
-			// Nix's STRING rule: ([^$"\\]|\$[^{"\\]|\\ANY|\$\\ANY)*. A $ that
-			// is not followed by { consumes the next character, so $${ is text.
-		scan:
-			for i < n {
-				if src[i] == '"' {
-					break
-				}
-				if src[i] == '\\' && i+1 < n {
-					i += 2
-					continue
-				}
-				if src[i] == '$' && i+1 < n {
-					switch src[i+1] {
-					case '{':
-						break scan
-					case '\\':
-						if i+2 < n {
-							i += 3
-							continue
-						}
-					case '"':
-						i++
-						continue
-					default:
-						i += 2
-						continue
-					}
-				}
-				i++
-			}
-			if i > start {
-				emit(tokenText, start, i)
-			} else if i < n && src[i] == '$' && i+1 < n && src[i+1] != '{' {
-				emit(tokenText, i, i+1)
-				i++
-			}
-		}
-		return r.errorAt(n, "unterminated string")
+	switch {
+	case n > 0:
+		t := l.emit(tokStr, n)
+		t.text = unescape(t.text)
+	case strings.HasPrefix(rest, "${"):
+		l.push(stDefault)
+		l.emit(tokDollarCurly, 2)
+	case strings.HasPrefix(rest, `"`):
+		l.pop()
+		l.emit('"', 1)
+	default:
+		l.i = len(l.src)
+		l.emit(tokEOF, 0)
 	}
-
-	lexIndentedString = func() error {
-		// Nix: ''(\ *\n)? — optional spaces then newline only (not spaces alone).
-		j := i
-		for j < n && src[j] == ' ' {
-			j++
-		}
-		if j < n && src[j] == '\n' {
-			i = j + 1
-		}
-		isIndentedClose := func(at int) bool {
-			if at+1 >= n || src[at] != '\'' || src[at+1] != '\'' {
-				return false
-			}
-			if at+2 >= n {
-				return true
-			}
-			switch src[at+2] {
-			case '\'', '$', '\\':
-				return false
-			default:
-				return true
-			}
-		}
-		for i < n {
-			if isIndentedClose(i) {
-				if err := pop(tokenIStringClose, i, i+2); err != nil {
-					return err
-				}
-				i += 2
-				return nil
-			}
-			if i+1 < n && src[i] == '\'' && src[i+1] == '\'' {
-				_, next := decodeIndStringEscape(src, i)
-				if next > i {
-					emit(tokenISPlain, i, next)
-				}
-				i = next
-				continue
-			}
-			if i+1 < n && src[i] == '$' && src[i+1] == '{' {
-				push(tokenInterpOpen, tokenInterpClose, i, i+2)
-				i += 2
-				if err := lexExpr(); err != nil {
-					return err
-				}
-				continue
-			}
-			start := i
-			for i < n {
-				if isIndentedClose(i) {
-					break
-				}
-				if i+1 < n && src[i] == '\'' && src[i+1] == '\'' {
-					break
-				}
-				if i+1 < n && src[i] == '$' && src[i+1] == '{' {
-					break
-				}
-				// Nix's IND_STR rule \$[^{']: a $ consumes the next character
-				// unless that is { or ', so $${ is text.
-				if src[i] == '$' {
-					if i+1 < n && src[i+1] != '\'' {
-						i += 2
-						continue
-					}
-					break
-				}
-				// IND_STR's '[^'$]: a ' before $ is its own token, as in Nix.
-				if src[i] == '\'' && i+1 < n && src[i+1] == '$' {
-					break
-				}
-				i++
-			}
-			if i > start {
-				emit(tokenISText, start, i)
-			} else if i < n {
-				// lone $ or ' (Nix IND_STR without indentation flag)
-				emit(tokenISPlain, i, i+1)
-				i++
-			}
-		}
-		return r.errorAt(n, "unterminated indented string")
-	}
-
-	lexExpr = func() error {
-		for i < n {
-			start := i
-
-			if c := src[i]; c == ' ' || c == '\t' || c == '\r' {
-				i++
-				continue
-			}
-			if src[i] == '\n' {
-				i++
-				continue
-			}
-
-			// comments
-			if src[i] == '#' {
-				for i < n && src[i] != '\n' {
-					i++
-				}
-				emitComment(start, i)
-				continue
-			}
-			if i+1 < n && src[i] == '/' && src[i+1] == '*' {
-				i += 2
-				for i+1 < n && (src[i] != '*' || src[i+1] != '/') {
-					i++
-				}
-				if i+1 >= n {
-					return r.errorAt(start, "unterminated /* comment")
-				}
-				i += 2
-				emitComment(start, i)
-				continue
-			}
-
-			// two-char operators
-			if i+1 < n {
-				switch string(src[i : i+2]) {
-				case "->":
-					emit(tokenImpl, start, start+2)
-					i += 2
-					continue
-				case "||":
-					emit(tokenOr, start, start+2)
-					i += 2
-					continue
-				case "&&":
-					emit(tokenAnd, start, start+2)
-					i += 2
-					continue
-				case "==":
-					emit(tokenEqEq, start, start+2)
-					i += 2
-					continue
-				case "!=":
-					emit(tokenNotEq, start, start+2)
-					i += 2
-					continue
-				case "<=":
-					emit(tokenLeq, start, start+2)
-					i += 2
-					continue
-				case ">=":
-					emit(tokenGeq, start, start+2)
-					i += 2
-					continue
-				case "//":
-					emit(tokenUpdate, start, start+2)
-					i += 2
-					continue
-				case "++":
-					emit(tokenConcat, start, start+2)
-					i += 2
-					continue
-				case "${":
-					if len(backrefs) >= maxLexerStack {
-						return r.errorAt(start, "exceeds recursion limit")
-					}
-					push(tokenInterpOpen, tokenInterpClose, start, start+2)
-					i += 2
-					if err := lexExpr(); err != nil {
-						return err
-					}
-					continue
-				case "''":
-					push(tokenIStringOpen, tokenIStringClose, start, start+2)
-					i += 2
-					if err := lexIndentedString(); err != nil {
-						return err
-					}
-					continue
-				}
-			}
-
-			// ellipsis
-			if i+2 < n && src[i] == '.' && src[i+1] == '.' && src[i+2] == '.' {
-				emit(tokenEllipsis, start, start+3)
-				i += 3
-				continue
-			}
-
-			// paths (before '.' and '/' punctuation)
-			if pathEnd, ok := scanSPath(src, i); ok {
-				emit(tokenPath, start, pathEnd)
-				i = pathEnd
-				continue
-			}
-			if pathEnd, ok := scanHPath(src, i); ok {
-				emit(tokenPath, start, pathEnd)
-				i = pathEnd
-				continue
-			}
-			if pathEnd, ok := scanPath(src, i); ok {
-				emit(tokenPath, start, pathEnd)
-				i = pathEnd
-				continue
-			}
-
-			// single-char punct
-			switch src[i] {
-			case '@', ':':
-				if err := reclassifyArg(start, start+1); err != nil {
-					return err
-				}
-				i++
-				continue
-			case ',':
-				emit(tokenComma, start, start+1)
-				i++
-				continue
-			case ';':
-				emit(tokenSemi, start, start+1)
-				i++
-				continue
-			case '.':
-				if pathEnd, ok := scanPath(src, i); ok {
-					emit(tokenPath, start, pathEnd)
-					i = pathEnd
-					continue
-				}
-				emit(tokenDot, start, start+1)
-				i++
-				continue
-			case '(':
-				if len(backrefs) >= maxLexerStack {
-					return r.errorAt(start, "exceeds recursion limit")
-				}
-				push(tokenLParen, tokenRParen, start, start+1)
-				i++
-				if err := lexExpr(); err != nil {
-					return err
-				}
-				continue
-			case '[':
-				if len(backrefs) >= maxLexerStack {
-					return r.errorAt(start, "exceeds recursion limit")
-				}
-				push(tokenLBracket, tokenRBracket, start, start+1)
-				i++
-				if err := lexExpr(); err != nil {
-					return err
-				}
-				continue
-			case '{':
-				if len(backrefs) >= maxLexerStack {
-					return r.errorAt(start, "exceeds recursion limit")
-				}
-				push(tokenLBrace, tokenRBrace, start, start+1)
-				i++
-				if err := lexExpr(); err != nil {
-					return err
-				}
-				continue
-			case ')':
-				if err := pop(tokenRParen, start, start+1); err != nil {
-					return err
-				}
-				i++
-				return nil
-			case ']':
-				if err := pop(tokenRBracket, start, start+1); err != nil {
-					return err
-				}
-				i++
-				return nil
-			case '}':
-				if len(backrefs) == 0 {
-					return r.errorAt(start, "unexpected '}'")
-				}
-				want := TokenType(backrefs[len(backrefs)-1][1])
-				if want != tokenRBrace && want != tokenInterpClose {
-					return r.errorAt(start, "unexpected '}'")
-				}
-				if err := pop(want, start, start+1); err != nil {
-					return err
-				}
-				i++
-				return nil
-			case '"':
-				push(tokenDQuote, tokenDQuote, start, start+1)
-				i++
-				if err := lexDQuoteString(); err != nil {
-					return err
-				}
-				continue
-			case '+':
-				emit(tokenPlus, start, start+1)
-				i++
-				continue
-			case '-':
-				emit(tokenMinus, start, start+1)
-				i++
-				continue
-			case '*':
-				emit(tokenStar, start, start+1)
-				i++
-				continue
-			case '/':
-				if pathEnd, ok := scanAbsPath(src, i); ok {
-					emit(tokenPath, start, pathEnd)
-					i = pathEnd
-					continue
-				}
-				emit(tokenSlash, start, start+1)
-				i++
-				continue
-			case '!':
-				emit(tokenBang, start, start+1)
-				i++
-				continue
-			case '<':
-				if pathEnd, ok := scanSPath(src, i); ok {
-					emit(tokenPath, start, pathEnd)
-					i = pathEnd
-					continue
-				}
-				emit(tokenLt, start, start+1)
-				i++
-				continue
-			case '>':
-				emit(tokenGt, start, start+1)
-				i++
-				continue
-			case '?':
-				emit(tokenQuestion, start, start+1)
-				i++
-				continue
-			case '=':
-				emit(tokenEq, start, start+1)
-				i++
-				continue
-			}
-
-			// URI
-			if uriEnd, ok := scanURI(src, i); ok {
-				emit(tokenURI, start, uriEnd)
-				i = uriEnd
-				continue
-			}
-
-			// float
-			if fEnd, ok := scanFloat(src, i); ok {
-				emit(tokenFloat, start, fEnd)
-				i = fEnd
-				continue
-			}
-
-			// int
-			if intEnd, ok := scanInt(src, i); ok {
-				emit(tokenInt, start, intEnd)
-				i = intEnd
-				continue
-			}
-
-			// id / keyword
-			if idEnd, ok := scanID(src, i); ok {
-				text := string(src[start:idEnd])
-				switch text {
-				case "assert":
-					emit(tokenAssert, start, idEnd)
-				case "else":
-					emit(tokenElse, start, idEnd)
-				case "if":
-					emit(tokenIf, start, idEnd)
-				case "in":
-					emit(tokenIn, start, idEnd)
-				case "inherit":
-					emit(tokenInherit, start, idEnd)
-				case "let":
-					emit(tokenLet, start, idEnd)
-				case "or":
-					emit(tokenOrKW, start, idEnd)
-				case "rec":
-					emit(tokenRec, start, idEnd)
-				case "then":
-					emit(tokenThen, start, idEnd)
-				case "with":
-					emit(tokenWith, start, idEnd)
-				default:
-					emit(tokenID, start, idEnd)
-				}
-				i = idEnd
-				continue
-			}
-
-			rn, _ := utf8.DecodeRune(src[i:])
-			return r.errorAt(start, "unexpected character %q", string(rn))
-		}
-		return nil
-	}
-
-	if err := lexExpr(); err != nil {
-		return nil, err
-	}
-	if i < n {
-		return nil, r.errorAt(i, "unexpected trailing input")
-	}
-	if len(backrefs) != 0 {
-		br := backrefs[len(backrefs)-1]
-		opener := r.tokens[br[0]]
-		return nil, r.errorAt(opener.End, "%s is not terminated", opener.Type)
-	}
-	emit(tokenEOF, n, n)
-	return r, nil
 }
 
-func scanID(src []byte, i int) (int, bool) {
-	if i >= len(src) {
-		return 0, false
-	}
-	c := src[i]
-	if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
-		return 0, false
-	}
-	i++
-	for i < len(src) {
-		c = src[i]
-		if c == '_' || c == '\'' || c == '-' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-			i++
+func (l *lexer) lexIndString() {
+	rest := l.src[l.i:]
+	n := 0
+	for n < len(rest) {
+		c := rest[n]
+		if c != '$' && c != '\'' {
+			n++
 			continue
 		}
-		break
-	}
-	return i, true
-}
-
-func scanInt(src []byte, i int) (int, bool) {
-	if i >= len(src) || src[i] < '0' || src[i] > '9' {
-		return 0, false
-	}
-	start := i
-	for i < len(src) && src[i] >= '0' && src[i] <= '9' {
-		i++
-	}
-	// not int if followed by '.' that starts float (handled by float scanner first - we call int after float fails)
-	if i > start {
-		return i, true
-	}
-	return 0, false
-}
-
-func scanFloat(src []byte, i int) (int, bool) {
-	start := i
-	j := i
-	if j < len(src) && src[j] >= '1' && src[j] <= '9' {
-		for j < len(src) && src[j] >= '0' && src[j] <= '9' {
-			j++
-		}
-		if j >= len(src) || src[j] != '.' {
-			return 0, false
-		}
-		j++
-		for j < len(src) && src[j] >= '0' && src[j] <= '9' {
-			j++
-		}
-	} else if j < len(src) && src[j] == '0' && j+1 < len(src) && src[j+1] == '.' {
-		j += 2
-		for j < len(src) && src[j] >= '0' && src[j] <= '9' {
-			j++
-		}
-	} else if j < len(src) && src[j] == '.' {
-		j++
-		if j >= len(src) || src[j] < '0' || src[j] > '9' {
-			return 0, false
-		}
-		for j < len(src) && src[j] >= '0' && src[j] <= '9' {
-			j++
-		}
-	} else {
-		return 0, false
-	}
-	if j < len(src) && (src[j] == 'e' || src[j] == 'E') {
-		j++
-		if j < len(src) && (src[j] == '+' || src[j] == '-') {
-			j++
-		}
-		expStart := j
-		for j < len(src) && src[j] >= '0' && src[j] <= '9' {
-			j++
-		}
-		if j == expStart {
-			return 0, false
-		}
-	}
-	if j > start {
-		return j, true
-	}
-	return 0, false
-}
-
-func scanURI(src []byte, i int) (int, bool) {
-	if i >= len(src) {
-		return 0, false
-	}
-	c := src[i]
-	if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
-		return 0, false
-	}
-	j := i + 1
-	for j < len(src) {
-		c = src[j]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-' {
-			j++
-			continue
-		}
-		break
-	}
-	if j >= len(src) || src[j] != ':' {
-		return 0, false
-	}
-	j++
-	uriBodyStart := j
-	for j < len(src) {
-		c = src[j]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-			c == '%' || c == '/' || c == '?' || c == ':' || c == '@' || c == '&' || c == '=' ||
-			c == '+' || c == '$' || c == ',' || c == '_' || c == '.' || c == '!' || c == '~' ||
-			c == '*' || c == '\'' || c == '-' {
-			j++
-			continue
-		}
-		break
-	}
-	if j == uriBodyStart {
-		return 0, false
-	}
-	if j > i+1 {
-		return j, true
-	}
-	return 0, false
-}
-
-func pathChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-		c == '.' || c == '_' || c == '+' || c == '-'
-}
-
-// scanAbsPath lexes absolute path literals starting with / (including /.).
-func scanAbsPath(src []byte, i int) (int, bool) {
-	if i >= len(src) || src[i] != '/' {
-		return 0, false
-	}
-	// Lone "/" is not a path (Nix: `== /` and `[ / ]` are parse errors; "/." is a path).
-	if i+1 >= len(src) {
-		return 0, false
-	}
-	c := src[i+1]
-	if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-		return 0, false
-	}
-	if c != '/' && !pathChar(c) {
-		return 0, false
-	}
-	j := i + 1
-	for j < len(src) && pathChar(src[j]) {
-		j++
-	}
-	for j < len(src) && src[j] == '/' {
-		j++
-		for j < len(src) && pathChar(src[j]) {
-			j++
-		}
-	}
-	if j < len(src) && j > i+1 && src[j-1] != '/' && src[j] == '/' {
-		j++
-	}
-	return j, true
-}
-
-func scanPath(src []byte, i int) (int, bool) {
-	j := i
-	for j < len(src) && pathChar(src[j]) {
-		j++
-	}
-	if j == i {
-		return 0, false
-	}
-	// need at least one /
-	k := j
-	sawSlash := false
-	for k < len(src) {
-		if src[k] != '/' {
+		if n+1 >= len(rest) || rest[n+1] == '\'' || c == '$' && rest[n+1] == '{' || c == '\'' && rest[n+1] == '$' {
 			break
 		}
-		sawSlash = true
-		k++
-		for k < len(src) && pathChar(src[k]) {
-			k++
-		}
+		n += 2 // so $${ is text
 	}
-	if !sawSlash {
-		return 0, false
+	switch {
+	case n > 0:
+		l.emit(tokIndStr, n).indent = true
+	case rest == "":
+		l.emit(tokEOF, 0)
+	case strings.HasPrefix(rest, "''$"):
+		l.emit(tokIndStr, 3).text = "$"
+	case strings.HasPrefix(rest, "'''"):
+		l.emit(tokIndStr, 3).text = "''"
+	case strings.HasPrefix(rest, `''\`) && len(rest) > 3:
+		t := l.emit(tokIndStr, 4)
+		t.text = unescape(t.text[2:])
+	case strings.HasPrefix(rest, "''"):
+		l.pop()
+		l.emit(tokIndClose, 2)
+	case strings.HasPrefix(rest, "${"):
+		l.push(stDefault)
+		l.emit(tokDollarCurly, 2)
+	default:
+		l.emit(tokIndStr, 1)
 	}
-	if k < len(src) && src[k-1] != '/' && src[k] == '/' {
-		k++
-	}
-	return k, true
 }
 
-func scanHPath(src []byte, i int) (int, bool) {
-	if i >= len(src) || src[i] != '~' {
-		return 0, false
+// unescape is Nix's unescapeStr. It ends at a NUL, and turns a carriage
+// return, with or without a newline after it, into a newline.
+func unescape(s string) string {
+	if !strings.ContainsAny(s, "\\\r\x00") {
+		return s
 	}
-	j := i + 1
-	if j >= len(src) || src[j] != '/' {
-		return 0, false
-	}
-	j++
-	for j < len(src) {
-		if src[j] != '/' {
-			for j < len(src) && pathChar(src[j]) {
-				j++
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s) && s[i] != 0; i++ {
+		c := s[i]
+		switch c {
+		case '\\':
+			i++
+			switch c = s[i]; c {
+			case 'n':
+				c = '\n'
+			case 'r':
+				c = '\r'
+			case 't':
+				c = '\t'
 			}
-			if j >= len(src) || src[j] != '/' {
-				if j < len(src) && src[j] != '/' {
-					return j, true
-				}
-				break
+		case '\r':
+			c = '\n'
+			if i+1 < len(s) && s[i+1] == '\n' {
+				i++
 			}
 		}
-		j++
-		for j < len(src) && pathChar(src[j]) {
-			j++
-		}
+		b = append(b, c)
 	}
-	if j > i+1 {
-		return j, true
-	}
-	return 0, false
+	return string(b)
 }
 
-func scanSPath(src []byte, i int) (int, bool) {
-	if i >= len(src) || src[i] != '<' {
-		return 0, false
+// matchBlankLine matches ( *\n)?, which ” takes with it.
+func matchBlankLine(s string) int {
+	n := len(s) - len(strings.TrimLeft(s, " "))
+	if n < len(s) && s[n] == '\n' {
+		return n + 1
 	}
-	j := i + 1
-	for j < len(src) && pathChar(src[j]) {
-		j++
+	return 0
+}
+
+func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func isPathChar(c byte) bool {
+	return isAlpha(c) || isDigit(c) || c == '.' || c == '_' || c == '-' || c == '+'
+}
+
+func matchDigits(s string) int {
+	n := 0
+	for n < len(s) && isDigit(s[n]) {
+		n++
 	}
-	for j < len(src) && src[j] == '/' {
-		j++
-		for j < len(src) && pathChar(src[j]) {
-			j++
+	return n
+}
+
+// matchWord matches an identifier or an integer.
+func matchWord(s string) int {
+	if !isAlpha(s[0]) && s[0] != '_' {
+		return matchDigits(s)
+	}
+	n := 1
+	for n < len(s) && (isAlpha(s[n]) || isDigit(s[n]) || s[n] == '_' || s[n] == '\'' || s[n] == '-') {
+		n++
+	}
+	return n
+}
+
+// matchFloat matches (([1-9][0-9]*\.[0-9]*)|(0?\.[0-9]+))([Ee][+-]?[0-9]+)?
+func matchFloat(s string) int {
+	n := matchDigits(s)
+	if n >= len(s) || s[n] != '.' || n > 1 && s[0] == '0' {
+		return 0
+	}
+	frac := matchDigits(s[n+1:])
+	if frac == 0 && (n == 0 || s[0] == '0') {
+		return 0
+	}
+	n += 1 + frac
+	if n < len(s) && (s[n] == 'e' || s[n] == 'E') {
+		e := n + 1
+		if e < len(s) && (s[e] == '+' || s[e] == '-') {
+			e++
+		}
+		if digits := matchDigits(s[e:]); digits > 0 {
+			n = e + digits
 		}
 	}
-	if j < len(src) && src[j] == '>' {
-		return j + 1, true
+	return n
+}
+
+func matchPathChars(s string) int {
+	n := 0
+	for n < len(s) && isPathChar(s[n]) {
+		n++
 	}
-	return 0, false
+	return n
+}
+
+// matchSegments matches (/{PATH_CHAR}+)*
+func matchSegments(s string) int {
+	n := 0
+	for n < len(s) && s[n] == '/' {
+		seg := matchPathChars(s[n+1:])
+		if seg == 0 {
+			break
+		}
+		n += 1 + seg
+	}
+	return n
+}
+
+// matchPath matches {PATH_CHAR}*(/{PATH_CHAR}+)+/?
+func matchPath(s string) int {
+	first := matchPathChars(s)
+	segs := matchSegments(s[first:])
+	if segs == 0 {
+		return 0
+	}
+	n := first + segs
+	if n < len(s) && s[n] == '/' {
+		n++
+	}
+	return n
+}
+
+// matchHPath matches ~(/{PATH_CHAR}+)+/?
+func matchHPath(s string) int {
+	if s[0] != '~' {
+		return 0
+	}
+	if n := matchPath(s[1:]); n > 0 && s[1] == '/' {
+		return 1 + n
+	}
+	return 0
+}
+
+// matchPathStart matches the {PATH_CHAR}*/ or ~/ that an interpolation
+// follows.
+func matchPathStart(s string) int {
+	n := 1
+	if s[0] != '~' {
+		n = matchPathChars(s)
+	}
+	if strings.HasPrefix(s[n:], "/${") {
+		return n + 1
+	}
+	return 0
+}
+
+// matchSPath matches <{PATH_CHAR}+(/{PATH_CHAR}+)*>
+func matchSPath(s string) int {
+	first := matchPathChars(s[1:])
+	if first == 0 {
+		return 0
+	}
+	n := 1 + first
+	n += matchSegments(s[n:])
+	if n < len(s) && s[n] == '>' {
+		return n + 1
+	}
+	return 0
+}
+
+// matchURI matches [a-zA-Z][a-zA-Z0-9+\-.]*:[a-zA-Z0-9%/?:@&=+$,\-_.!~*']+
+func matchURI(s string) int {
+	n := 1
+	for n < len(s) && (isAlpha(s[n]) || isDigit(s[n]) || s[n] == '+' || s[n] == '-' || s[n] == '.') {
+		n++
+	}
+	if n >= len(s) || s[n] != ':' {
+		return 0
+	}
+	n++
+	body := n
+	for n < len(s) && (isAlpha(s[n]) || isDigit(s[n]) || strings.IndexByte("%/?:@&=+$,-_.!~*'", s[n]) >= 0) {
+		n++
+	}
+	if n == body {
+		return 0
+	}
+	return n
 }

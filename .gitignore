@@ -3,3 +3,4 @@
 .DS_Store
 eval.test
 builder/result
+/testdata/nix-lang/

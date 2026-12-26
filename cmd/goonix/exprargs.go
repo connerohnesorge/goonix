@@ -183,6 +183,9 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 		if err != nil {
 			return err
 		}
+		if err := ev.CheckVars(e); err != nil {
+			return err
+		}
 		values[arg.name] = ev.LazyExpr(e)
 	}
 	auto := ev.AttrsOf(values)

@@ -351,6 +351,15 @@ func (ev *Evaluator) importModuleInScope(path string, scope *Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
+	err = parser.CheckVars(expr, func(name string) bool {
+		if scope != nil && scope.Kind == VKAttrs && scope.Attrs.Binds[ev.Intern.Intern(name)] != nil {
+			return true
+		}
+		return ev.isGlobal(name)
+	})
+	if err != nil {
+		return nil, err
+	}
 	prev := ev.curFile
 	ev.curFile = path
 	defer func() { ev.curFile = prev }()
