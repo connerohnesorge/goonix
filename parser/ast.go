@@ -21,6 +21,13 @@ type Pos struct {
 	Col  int32
 }
 
+// stringFile is the File of positions in source text that is not from a file.
+const stringFile = "(string)"
+
+// InFile reports whether the position is in a file, and not in source text
+// such as an -E argument.
+func (p Pos) InFile() bool { return p.File != "" && p.File != stringFile }
+
 // Expr is the root interface for Nix expression AST nodes.
 type Expr interface {
 	exprNode()

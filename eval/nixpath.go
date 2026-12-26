@@ -71,6 +71,20 @@ func (np *NixPath) PrependEntries(raw string) {
 	np.entries = append(merged.entries, np.entries...)
 }
 
+// PrependPaths adds -I values before existing entries, the first one first.
+// Unlike in NIX_PATH, a colon does not separate entries.
+func (np *NixPath) PrependPaths(paths ...string) {
+	entries := make([]nixPathEntry, 0, len(paths)+len(np.entries))
+	for _, p := range paths {
+		prefix, dir, ok := strings.Cut(p, "=")
+		if !ok {
+			prefix, dir = "", p
+		}
+		entries = append(entries, nixPathEntry{prefix: prefix, path: dir})
+	}
+	np.entries = append(entries, np.entries...)
+}
+
 // WithSearchPath prepends -I path entries (absolute directories).
 func (np *NixPath) WithSearchPath(paths ...string) *NixPath {
 	out := &NixPath{entries: append([]nixPathEntry{}, np.entries...)}
@@ -115,7 +129,8 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 			continue
 		}
 		if _, err := os.Stat(c); err == nil {
-			return c, nil
+			// -I takes a directory relative to the working directory.
+			return filepath.Abs(c)
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
@@ -19,24 +18,20 @@ import (
 	"github.com/connerohnesorge/goonix/substituter"
 )
 
-func cmdBuild(args []string) {
-	fs := flag.NewFlagSet("build", flag.ExitOnError)
-	storeFlag := fs.String("store", "", "physical store root (contains store/ subdirectory)")
-	extraXP := fs.String("extra-experimental-features", "", "space-separated experimental features (flakes enables fetch-tree)")
-	allowRelocated := fs.Bool("allow-relocated-store", false, "allow physical store path rewriting when /nix/store bind mount is unavailable (testing only)")
-	substituterURL := fs.String("substituter", "", "binary cache URL (default https://cache.nixos.org)")
+func cmdBuild(args []string) error {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	storeFlag := fs.String("store", "", "")
+	// Rewrites store paths when /nix/store cannot be mounted. For tests only.
+	allowRelocated := fs.Bool("allow-relocated-store", false, "")
+	substituterURL := fs.String("substituter", "", "")
 	var trustedKeys stringList
-	fs.Var(&trustedKeys, "trusted-key", "public key NAME:BASE64 that signs the substituter's narinfo (repeatable)")
-	ra, flags, err := splitRootArgs(args)
+	fs.Var(&trustedKeys, "trusted-key", "")
+	a, err := parseExprArgs(fs, args)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return err
 	}
-	_ = fs.Parse(flags)
-	rest := fs.Args()
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "build expects one .nix file or directory")
-		os.Exit(2)
+	if len(a.files) != 1 || len(a.attrs) != 1 || a.stdin {
+		return usagef("build expects one file and one attribute")
 	}
 	physRoot := *storeFlag
 	if physRoot == "" {
@@ -44,8 +39,7 @@ func cmdBuild(args []string) {
 	}
 	st, err := local.OpenStore(physRoot)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	defer st.Close()
 
@@ -55,8 +49,7 @@ func cmdBuild(args []string) {
 	// paths that are in the store.
 	unlock, err := st.LockForBuild()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	defer unlock()
 
@@ -72,48 +65,39 @@ func cmdBuild(args []string) {
 		placed[p] = true
 		return nil
 	}
-	ev = eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place}).WithExperimental(strings.Fields(*extraXP)...)
-	ra.apply(ev)
-	expr, curFile, err := ra.expr(rest[0])
-	ev.SetCurFile(curFile)
+	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place}))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
-	val, err := ev.EvalWithBuiltins(expr)
+	var fv *eval.Value
+	err = a.each(ev, func(auto, v *eval.Value) error {
+		var err error
+		fv, err = ev.AutoCall(auto, v)
+		return err
+	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
 	if err != nil {
 		drvPath, err = eval.ForceDerivationAttrs(ev, fv)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
 	}
 	gd, ok := ev.RegisteredDerivation(drvPath)
 	if !ok {
-		fmt.Fprintln(os.Stderr, "derivation was not registered during eval")
-		os.Exit(1)
+		return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
 	}
 	if err := writeRegisteredDrvClosure(st, ev, drvPath, map[string]bool{}); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 
 	subCfg := substituter.Config{CacheURL: *substituterURL}
 	for _, k := range trustedKeys {
 		pk, err := signature.ParsePublicKey(k)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "invalid --trusted-key %q: %v\n", k, err)
-			os.Exit(2)
+			return usagef("invalid --trusted-key %q: %v", k, err)
 		}
 		subCfg.TrustedKeys = append(subCfg.TrustedKeys, pk)
 	}
@@ -137,13 +121,11 @@ func cmdBuild(args []string) {
 		},
 	}
 	if err := b.BuildRealisation(drvPath); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	outPaths, err := store.LogicalOutputPaths(gd)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	names := make([]string, 0, len(outPaths))
 	for name := range outPaths {
@@ -159,7 +141,7 @@ func cmdBuild(args []string) {
 		}
 		fmt.Printf("%s=%s\n", name, p)
 	}
-	_ = store.DefaultStoreDir
+	return nil
 }
 
 func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, seen map[string]bool) error {
@@ -212,16 +194,6 @@ func placeSource(st *local.Store, p string, refs func() []string, produce func()
 		return err
 	}
 	return st.RegisterValidPath(p, narHash, narSize, refs())
-}
-
-// stringList is a repeatable string flag.
-type stringList []string
-
-func (l *stringList) String() string { return strings.Join(*l, " ") }
-
-func (l *stringList) Set(v string) error {
-	*l = append(*l, v)
-	return nil
 }
 
 // defaultBuildStoreRoot is the physical store root build uses without

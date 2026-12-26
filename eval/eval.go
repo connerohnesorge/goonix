@@ -73,6 +73,7 @@ type Evaluator struct {
 	StoreCfg storeConfig
 
 	curFile     string
+	exprFile    string // the file that source text without a file name counts as
 	importCache map[string]*Value
 
 	// textRefs holds the references of files written by builtins.toFile.
@@ -189,6 +190,7 @@ func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
 // SetCurFile sets the path of the expression being evaluated (for relative imports).
 func (ev *Evaluator) SetCurFile(path string) {
 	ev.curFile = path
+	ev.exprFile = path
 }
 
 // EvalWithBuiltins evaluates expr with `builtins` in scope.
@@ -220,7 +222,7 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	if expr == nil {
 		return Null(), nil
 	}
-	if p := expr.Pos(); p.File != "" {
+	if p := expr.Pos(); p.InFile() {
 		ev.curFile = p.File
 	}
 	switch e := expr.(type) {
@@ -366,8 +368,19 @@ func (ev *Evaluator) evalPath(p *parser.Path, env *Env) (*Value, error) {
 	switch {
 	case strings.HasPrefix(text, "/"):
 		text = filepath.Clean(text)
-	case !strings.HasPrefix(text, "~/") && ev.curFile != "":
-		text = filepath.Join(filepath.Dir(ev.curFile), text)
+	case !strings.HasPrefix(text, "~/"):
+		// curFile is the file evaluation is in, which is not where a path of
+		// an --arg comes from.
+		file := p.P.File
+		if !p.P.InFile() {
+			file = ev.exprFile
+		}
+		if file == "" {
+			file = ev.curFile
+		}
+		if file != "" {
+			text = filepath.Join(filepath.Dir(file), text)
+		}
 	}
 	return Path(text), nil
 }

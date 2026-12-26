@@ -912,9 +912,9 @@ func (p *Parser) parseInterpID() (AttrName, error) {
 		if len(parts) == 1 && parts[0].Interp == nil {
 			return AttrName{Name: parts[0].Text, Pos: qpos}, nil
 		}
-		return AttrName{Expr: stringExpr(parts[0].Pos, parts)}, nil
+		return AttrName{Expr: stringExpr(parts[0].Pos, parts), Pos: qpos}, nil
 	case tokenInterpOpen:
-		p.advance()
+		pos := p.advance().Pos
 		expr, err := p.parseExpression()
 		if err != nil {
 			return AttrName{}, err
@@ -922,7 +922,7 @@ func (p *Parser) parseInterpID() (AttrName, error) {
 		if _, err := p.expect(tokenInterpClose); err != nil {
 			return AttrName{}, err
 		}
-		return AttrName{Expr: expr}, nil
+		return AttrName{Expr: expr, Pos: pos}, nil
 	default:
 		return AttrName{}, p.errorf("expected attribute name")
 	}

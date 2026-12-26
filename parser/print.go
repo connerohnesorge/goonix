@@ -398,7 +398,7 @@ func absPathLiteral(e *Path) string {
 		return filepath.Join(os.Getenv("HOME"), text[2:])
 	}
 	dir := filepath.Dir(e.P.File)
-	if e.P.File == "" || e.P.File == "(string)" {
+	if !e.P.InFile() {
 		dir, _ = os.Getwd()
 	}
 	return filepath.Join(dir, text)

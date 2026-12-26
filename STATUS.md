@@ -30,6 +30,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
+| Printing | `goonix eval` with `--json`, `--xml` and `--raw` matches Nix in output and exit code on about 100 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Binary cache | Downloads and verifies closures from cache.nixos.org | `substituter` |
@@ -39,8 +40,8 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: `let { … }`, carriage returns in source, leftmost-longest regular
   expressions, `tryEval` giving the error text as its value, deep recursion in
   `deepSeq` and printing, and numbers accepted where Nix wants a string.
-- `goonix eval --json` prints goonix's own representation. Wrap the expression in
-  `builtins.toJSON`.
+- `goonix eval` prints sets as `{ ... }` and strings without quotes. `--json`,
+  `--xml` and `--raw` print what Nix prints.
 - Builds run one at a time. A builder's output goes to stdout. The build group id
   is 1000 and not 100, and `PATH`, `HOME` and `NIX_STORE` from the derivation are
   overridden.
@@ -49,8 +50,8 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Mercurial fetches run `hg`, and are not compared with Nix. Git fetches run
   `git`.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
-- Test coverage of `builder` and `cmd/goonix` is higher than reported, because
-  the sandbox and the commands run as separate processes.
+- Test coverage of `builder` is higher than reported, because the sandbox runs as
+  a separate process.
 
 ## How it is checked
 

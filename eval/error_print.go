@@ -15,7 +15,7 @@ import (
 
 // errorPrint shows v the way Nix 2.24.9 prints a value inside an error
 // message (its errorPrintOptions): nothing is forced, so an unevaluated
-// value is «thunk», except literals, which Nix never wraps in a thunk.
+// value is «thunk», except literals and [ ], which Nix never wraps in a thunk.
 // At most 10 list items and attributes are shown, nested 10 deep.
 func (ev *Evaluator) errorPrint(v *Value) string {
 	var b strings.Builder
@@ -138,6 +138,11 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 				return nil
 			}
 			return Str(e.Parts[0].Text, e.P)
+		case *parser.List:
+			if len(e.Elems) > 0 {
+				return nil
+			}
+			return List()
 		case *parser.Var:
 			sym := ev.Intern.Intern(e.Name)
 			if bind, ok := t.env.lookup(sym); ok {

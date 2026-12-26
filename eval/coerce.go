@@ -5,6 +5,8 @@
 package eval
 
 import (
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -213,15 +215,15 @@ func (ev *Evaluator) coercePathToString(fv *Value, pos parser.Pos, copyPaths boo
 	if !copyPaths {
 		return StrWithContext(p, ctx, pos), nil
 	}
-	if _, err := ev.Effects.Stat(p); err != nil {
-		return StrWithContext(p, ctx, pos), nil
-	}
 	cfg := store.Config{StoreDir: storeDir}
 	name := filepath.Base(p)
 	if name == "" || name == "." || name == "/" {
 		name = "source"
 	}
 	storePath, err := cfg.StorePathForFilesystemPath(p, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, evalErr(pos, "path '%s' does not exist", p)
+	}
 	if err != nil {
 		return nil, evalErr(pos, "%s", err.Error())
 	}

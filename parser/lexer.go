@@ -32,7 +32,7 @@ type lexResult struct {
 
 func newLexResult(path string, src []byte) *lexResult {
 	if path == "" {
-		path = "(string)"
+		path = stringFile
 	}
 	lines := []int{0}
 	for i, b := range src {
