@@ -7,6 +7,7 @@
 package builder
 
 import (
+	"context"
 	"encoding/gob"
 	"encoding/json"
 	"errors"
@@ -84,7 +85,7 @@ type sandboxFailure struct {
 // keeps the host's network. The outputs are below root afterwards. It returns
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
-func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
+func (b *Builder) runSandboxed(ctx context.Context, s *buildSpawn, root string) error {
 	binds, err := b.sandboxBinds(s)
 	if err != nil {
 		return err
@@ -107,12 +108,15 @@ func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
 		Args:         append([]string{filepath.Base(s.builder)}, s.args...),
 		Env:          s.env,
 	}
-	return startSandbox(&spec, b.log())
+	log := b.log()
+	defer log.flush()
+	return startSandbox(ctx, &spec, log)
 }
 
 // startSandbox runs this program again in new namespaces, where it becomes the
-// builder, and copies what the builder writes to log.
-func startSandbox(spec *sandboxSpec, log io.Writer) error {
+// builder, and copies what the builder writes to log. When ctx is done it kills
+// the builder.
+func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -136,7 +140,7 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 	defer output.Close()
 	defer builderEnd.Close()
 
-	cmd := exec.Command(exe)
+	cmd := exec.CommandContext(ctx, exe)
 	cmd.Env = []string{sandboxStageEnv + "=" + sandboxStage}
 	cmd.Stdout = builderEnd
 	cmd.Stderr = builderEnd

@@ -5,6 +5,7 @@
 package builder
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -293,7 +294,7 @@ func (b *Builder) nativeStoreDir() (string, error) {
 
 // runNativeBuilder builds d by running its builder on the host, writing
 // straight into the physical output paths.
-func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	if err := checkNativeSystem(drvPath, d.Platform); err != nil {
 		return err
 	}
@@ -326,6 +327,14 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 	if err != nil {
 		return err
 	}
+	// Its name follows from the output, so builds of it for two stores use the
+	// same one.
+	locks := &local.Store{Root: filepath.Join(os.TempDir(), "goonix")}
+	unlock, err := locks.LockPaths(filepath.Base(sp.BuildDir))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := os.RemoveAll(sp.BuildDir); err != nil {
 		return err
 	}
@@ -342,7 +351,7 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 	if err != nil {
 		return err
 	}
-	spawnErr := spawnNative(sp)
+	spawnErr := spawnNative(ctx, sp)
 	if err := restore(); err != nil {
 		return err
 	}

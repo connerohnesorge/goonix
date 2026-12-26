@@ -116,11 +116,11 @@ func TestRealiseWithoutSubstitutes(t *testing.T) {
 		attrs, config string
 		asked         int
 	}{
-		{`args = [ "-c" "echo > $out" ];`, "", 2},
+		{`args = [ "-c" "echo > $out" ];`, "", 1},
 		{`args = [ "-c" "echo > $out" ]; allowSubstitutes = false;`, "", 0},
-		{`args = [ "-c" "echo > $out" ]; allowSubstitutes = false;`, "always-allow-substitutes = true", 2},
+		{`args = [ "-c" "echo > $out" ]; allowSubstitutes = false;`, "always-allow-substitutes = true", 1},
 		{`args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; __structuredAttrs = true; allowSubstitutes = false;`, "", 0},
-		{`args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; __structuredAttrs = true; allowSubstitutes = true;`, "", 2},
+		{`args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; __structuredAttrs = true; allowSubstitutes = true;`, "", 1},
 	} {
 		t.Setenv("NIX_CONFIG", tc.config)
 		sub := &fakeSubstituter{}
