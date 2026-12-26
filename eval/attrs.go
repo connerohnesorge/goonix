@@ -70,7 +70,7 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 			*inner.slot(slot) = v
 		}
 	})
-	out := &AttrSet{attrs}
+	out := &AttrSet{attrs: attrs}
 	if set.Recursive {
 		if err := ev.applyOverrides(out, inner); err != nil {
 			return nil, err
@@ -115,7 +115,7 @@ func (ev *Evaluator) applyOverrides(set *AttrSet, env *Env) error {
 		return err
 	}
 	for _, o := range overrides.Attrs().All() {
-		if slot, ok := set.find(o.Sym); ok {
+		if slot, ok := search(set.All(), o.Sym); ok {
 			*env.slot(slot) = o.Value
 		}
 	}

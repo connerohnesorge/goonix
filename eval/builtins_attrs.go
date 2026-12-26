@@ -119,7 +119,7 @@ func builtinRemoveAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 			out = append(out, a)
 		}
 	}
-	return Attrs(&AttrSet{out}), nil
+	return Attrs(&AttrSet{attrs: out}), nil
 }
 
 // builtinListToAttrs keeps the first of two equal names. Nix does not look for
@@ -178,7 +178,7 @@ func builtinIntersectAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 			out = append(out, *right.Attrs().Get(a.Sym))
 		}
 	}
-	return Attrs(&AttrSet{out}), nil
+	return Attrs(&AttrSet{attrs: out}), nil
 }
 
 func builtinCatAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -216,7 +216,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		name := Str(ev.symbolName(a.Sym), pos)
 		out[i] = Attr{Sym: a.Sym, Value: lazyCall(pos, args[0], name, a.Value)}
 	}
-	return Attrs(&AttrSet{out}), nil
+	return Attrs(&AttrSet{attrs: out}), nil
 }
 
 func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
