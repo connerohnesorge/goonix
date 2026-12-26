@@ -265,6 +265,10 @@ func (c *Client) closure(ctx context.Context, fail context.CancelCauseFunc, st *
 					return
 				}
 				ni, err := c.narInfo(ctx, newNarInfoCache(st.Root, c.base), p)
+				if err != nil && !errors.Is(err, errNotFound) {
+					// Before another lookup takes this one's place.
+					fail(err)
+				}
 				answers <- answer{p, ni, err}
 			}()
 		}
