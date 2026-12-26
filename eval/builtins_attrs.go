@@ -213,13 +213,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	attrs := set.Attrs().All()
-	values := lazyCalls(len(attrs), &callThunk{f: args[0], pos: pos, attrs: attrs})
-	out := make([]Attr, len(attrs))
-	for i, a := range attrs {
-		out[i] = Attr{Sym: a.Sym, Value: &values[i]}
-	}
-	return Attrs(&AttrSet{attrs: out}), nil
+	return lazyAttrs(&callThunk{f: args[0], pos: pos, attrs: set.Attrs().All()}), nil
 }
 
 func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -244,12 +238,7 @@ func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	for _, sym := range slices.Sorted(maps.Keys(values)) {
 		lists = append(lists, Attr{Sym: sym, Value: List(values[sym]...)})
 	}
-	calls := lazyCalls(len(lists), &callThunk{f: args[0], pos: pos, attrs: lists})
-	out := make([]Attr, len(lists))
-	for i, a := range lists {
-		out[i] = Attr{Sym: a.Sym, Value: &calls[i]}
-	}
-	return Attrs(&AttrSet{attrs: out}), nil
+	return lazyAttrs(&callThunk{f: args[0], pos: pos, attrs: lists}), nil
 }
 
 // builtinFunctionArgs gives the names that a function takes from a set, and

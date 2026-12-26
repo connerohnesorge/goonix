@@ -933,6 +933,17 @@ builtins.zipAttrsWith (n: vs: [ n vs ]) [ { b = 1; a = 2; } { b = 3; c = 4; } ]
 let l = builtins.genList (i: if i == 0 then 1 else 2 * builtins.elemAt l (i - 1)) 8; in l
 
 # A small set on top of a large one, more than once.
+rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { a = 9; }; p = a; ${"q"} = b; }
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { a = 9; }; p = a; ${"q"} = b; }).b
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { }; p = a; ${"q"} = b; } ? z)
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { z = 9; }; p = a; ${"q"} = b; }).z or 1
 let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); in b // { a3 = "x"; } // { z = 1; } // { a3 = "y"; a4 = "w"; }
 let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); c = b // { a3 = "x"; n = 1; }; in [ (c ? n) (b ? n) b.a3 c.a3 c.a4 (builtins.length (builtins.attrNames c)) (c == b) (c // { a3 = 3; } == b // { n = 1; }) (c ? m) ]
 let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); c = b // { n = 1; }; d = c // { a1 = 0; }; in [ (removeAttrs d [ "a2" "n" ]) (builtins.intersectAttrs { n = 0; a1 = 0; a2 = 0; q = 0; } d) c.a1 (({ n, a1, ... }: [ n a1 ]) d) ]
+
+# A call that needs its own result.
+let r = builtins.genList (i: builtins.elemAt r i) 2; in r
+let r = map (i: builtins.elemAt r 0) [ 1 ]; in r
+let r = builtins.mapAttrs (n: v: r.${n}) { a = 1; }; in r
+let r = builtins.zipAttrsWith (n: v: r.${n}) [ { a = 1; } ]; in r.a
+let r = builtins.listToAttrs [ { name = "a"; value = r.a; } ]; in r

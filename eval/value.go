@@ -54,7 +54,8 @@ type StringContextElem struct {
 // depends on Kind; the methods below read them.
 //
 // A value that is not evaluated yet has the kind VKDeferred. Evaluating it
-// overwrites it with the result, so everything that refers to it sees that.
+// overwrites it with the result, so everything that refers to it sees that. See
+// thunk.go for its num and ptr.
 // Other values never change.
 type Value struct {
 	Kind       ValueKind

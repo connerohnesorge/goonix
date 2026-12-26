@@ -49,22 +49,32 @@ type callThunk struct {
 	attrs []Attr
 }
 
-// lazyCalls gives the results of n calls.
-func lazyCalls(n int, t *callThunk) []Value {
-	calls := make([]Value, n)
-	for i := range calls {
-		calls[i] = Value{Kind: VKDeferred, num: uint64(i)<<thunkBits | thunkCall, ptr: unsafe.Pointer(t)}
+// lazyCalls gives the results of n calls to put. They are allocated in groups.
+// One that is still used keeps its whole group, so a group is small.
+func lazyCalls(n int, t *callThunk, put func(i int, v *Value)) {
+	var group []Value
+	for i := range n {
+		if len(group) == 0 {
+			group = make([]Value, min(n-i, 32))
+		}
+		group[0] = Value{Kind: VKDeferred, num: uint64(i)<<thunkBits | thunkCall, ptr: unsafe.Pointer(t)}
+		put(i, &group[0])
+		group = group[1:]
 	}
-	return calls
 }
 
-// listOf is a list with these values in it.
-func listOf(values []Value) *Value {
-	out := make([]*Value, len(values))
-	for i := range values {
-		out[i] = &values[i]
-	}
+// lazyList is a list of the results of n calls.
+func lazyList(n int, t *callThunk) *Value {
+	out := make([]*Value, n)
+	lazyCalls(n, t, func(i int, v *Value) { out[i] = v })
 	return List(out...)
+}
+
+// lazyAttrs is the attributes of t with the results of its calls as their values.
+func lazyAttrs(t *callThunk) *Value {
+	out := make([]Attr, len(t.attrs))
+	lazyCalls(len(out), t, func(i int, v *Value) { out[i] = Attr{Sym: t.attrs[i].Sym, Value: v} })
+	return Attrs(&AttrSet{attrs: out})
 }
 
 // selectThunk is an attribute of inherit (from) name.
@@ -97,7 +107,9 @@ func (ev *Evaluator) evalThunk(v *Value) error {
 	if err := ev.nest(); err != nil {
 		return err
 	}
-	v.evaluating = true
+	// Nix does not notice that a call of map or the like needs itself. It goes on
+	// until the calls are too deep.
+	v.evaluating = v.thunkKind() != thunkCall
 	r, err := ev.runThunk(v)
 	if err == nil {
 		r, err = ev.forceValue(r)

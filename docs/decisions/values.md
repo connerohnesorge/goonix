@@ -23,7 +23,8 @@ Later changes brought it to 5.1 s and about 1,000 MB:
   when a file is read. A scope is an array of values without names.
 - A value that is not evaluated yet has the number of its expression and its scope
   in its three words, with nothing else to allocate. The calls that `map` and
-  `mapAttrs` make share one description.
+  `mapAttrs` make share one description. One result that is not evaluated yet
+  keeps all of the list or set that the calls are for.
 - `l // r` with a small `r` refers to `l` and does not copy it.
 - Go collects garbage when the heap has tripled, not doubled. Setting `GOGC` changes
   that.

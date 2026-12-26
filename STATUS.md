@@ -52,6 +52,8 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: the attributes that `fromTOML` gives have another age than in Nix,
   which can show in which of two errors comes first. The texts of `fromTOML`
   errors differ, and it accepts `[b]` after `[[b.c]]`, as TOML does and Nix does not.
+  When two parts of a set, as in `a = { … }; a = { … };`, have several names in common,
+  the error can be about another one of them.
 - `builtins.break x 1` evaluates `x` first. Nix says that it cannot call a thunk.
 - `builtins.path` with `recursive = false` works for an empty file. Nix fails with
   "bad optional access".

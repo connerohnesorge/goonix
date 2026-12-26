@@ -233,7 +233,7 @@ type Formal struct {
 // Formals is the parameter set of a lambda.
 type Formals struct {
 	P        Pos
-	Params   []Formal
+	Params   []Formal // Resolve puts them in the order of their symbols
 	Ellipsis bool
 }
 

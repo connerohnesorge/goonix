@@ -66,7 +66,7 @@ func builtinMap(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return listOf(lazyCalls(len(list), &callThunk{f: f, pos: pos, list: list})), nil
+	return lazyList(len(list), &callThunk{f: f, pos: pos, list: list}), nil
 }
 
 // callBool calls a function that has to return a Boolean.
@@ -242,7 +242,7 @@ func builtinGenList(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if n > math.MaxInt32 {
 		return nil, evalErr(pos, "out of memory") // or Go would crash
 	}
-	return listOf(lazyCalls(int(n), &callThunk{f: f, pos: pos})), nil
+	return lazyList(int(n), &callThunk{f: f, pos: pos}), nil
 }
 
 func builtinSort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

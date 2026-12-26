@@ -72,7 +72,8 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 	})
 	out := &AttrSet{attrs: attrs}
 	if set.Recursive {
-		if err := ev.applyOverrides(out, inner); err != nil {
+		var err error
+		if out, err = ev.applyOverrides(out, inner); err != nil {
 			return nil, err
 		}
 	}
@@ -102,25 +103,24 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 	return Attrs(out), nil
 }
 
-// applyOverrides adds the attributes of __overrides to a rec, where they also
-// replace what the other attributes see. set has only the attributes with a slot
-// in env.
-func (ev *Evaluator) applyOverrides(set *AttrSet, env *Env) error {
+// applyOverrides gives set, a rec, with the attributes of its __overrides, which
+// also replace what the other attributes see. set has only the attributes with a
+// slot in env.
+func (ev *Evaluator) applyOverrides(set *AttrSet, env *Env) (*AttrSet, error) {
 	b := set.Get(ev.Intern("__overrides"))
 	if b == nil {
-		return nil
+		return set, nil
 	}
 	overrides, err := ev.forceAttrs(b.Value, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, o := range overrides.Attrs().All() {
 		if slot, ok := search(set.All(), o.Sym); ok {
 			*env.slot(slot) = o.Value
 		}
 	}
-	*set = *set.update(overrides.Attrs())
-	return nil
+	return set.update(overrides.Attrs()), nil
 }
 
 func (ev *Evaluator) evalLet(l *parser.Let, env *Env) (*Value, error) {

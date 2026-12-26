@@ -111,7 +111,8 @@ const (
 	baseRatio = 4
 )
 
-// update is l // r.
+// update is l // r. The result can refer to l and share the attributes of r, so
+// neither may change after this.
 func (l *AttrSet) update(r *AttrSet) *AttrSet {
 	base, top := l, r.All()
 	if l.base != nil {
