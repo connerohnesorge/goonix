@@ -3,3 +3,6 @@
 # derivations than NovaNix's, and bash rejects CR in scripts.
 pkgs/windows/** text eol=lf
 scripts/*.sh text eol=lf
+
+# Fixtures are compared byte for byte.
+substituter/testdata/narinfo/** text eol=lf

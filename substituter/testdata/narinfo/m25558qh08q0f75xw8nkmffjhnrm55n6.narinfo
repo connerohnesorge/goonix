@@ -1,0 +1,10 @@
+StorePath: /nix/store/m25558qh08q0f75xw8nkmffjhnrm55n6-python3-3.14.11
+URL: nar/18dckqii3xgsqjfm18j83z6blv4401p5zbk1dfm5w3ir4b4hr5h9.nar.zst
+Compression: zstd
+FileHash: sha256:09f1j8hkz1r3sfrh7hrxa11gdsfc41bb7sa110afvl3332bkpas2
+FileSize: 56732711
+NarHash: sha256:18dckqii3xgsqjfm18j83z6blv4401p5zbk1dfm5w3ir4b4hr5h9
+NarSize: 144567312
+References: 29db5v3dhwgc9vpwf5p14gd1fbfp55j7-util-linux-minimal-2.42.4-lib 47wryr7306wkn94rmhhnfa158h9bjh12-bzip2-1.0.8 7bw3lwzpnjxczmvqw2kns4rwa9gdgx37-xz-5.8.4 8pqag725p81b3s3px1mds8nbpgl0b72c-tzdata-2026f 8rpw9vcsmmpimyxz7q7akna0igqqzmpw-expat-2.11.0 czs0j02h537xs9rvp794vgf3r2a610bx-mpdecimal-4.0.1 g3gnyd5756zbvnjwiy52l9hzy8d6sngd-ncurses-6.6 gjb2z7ank9xbraf6q0yqbq17s2dily6s-gcc-16.2.0-lib h2xqdzxm5ka2k1zcv0dplp6r8rlckrfp-readline-8.3p3 h7gap3aww3525par4qvw337gdffs2hfc-zlib-1.4 ix4c85mg3dv6l7cxfd11zzhv27fr4bsw-libffi-3.8.3 kbf04ws44vigd8kxsliyb0k950kvpi4c-gdbm-1.26-lib m25558qh08q0f75xw8nkmffjhnrm55n6-python3-3.14.11 nrhwkwqz8r2agr2bl9z0l8zc9nnlnwdj-sqlite-3.54.1 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94 q76h188d5hfmxkqxkavljz0vl482sq7p-bash-5.3p20 rp2kilq88w0yv7n592rshjkinisn8992-zstd-1.6.0 w78c2fv149pan09qw9ndif21pwqz0k5i-mailcap-2.1.54 w7i793414bj2017icgkgj5nr19hglfcm-openssl-3.5.10
+Deriver: c13kmdkwjn99blyb93vbrqrsgvy11r5z-python3-3.14.11.drv
+Sig: cache.nixos.org-1:NGOIjFP57gwiIQABhtdZqRIFWi7DNORsWHU691b1Ac8LggxPVxyQKZhcPFjhgcRb6WdBBnflbtKa6yk8lBaIDg==

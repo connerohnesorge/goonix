@@ -1,0 +1,9 @@
+StorePath: /nix/store/02g320snzwahn2yb5khvjva8wpj0wpls-vm-test-run-nfsv4-with-kerberos
+URL: nar/0sjjj9z1dhilhpc8pq4154czrb79z9cm044jvn75kxcjv6v5l2m5.nar.zst
+Compression: zstd
+FileHash: sha256:0kz9vw3hfhgwp85q53d7jqc51g57anj39affbspvfv7hk4299m0m
+FileSize: 80
+NarHash: sha256:0sjjj9z1dhilhpc8pq4154czrb79z9cm044jvn75kxcjv6v5l2m5
+NarSize: 96
+Deriver: 4dsnyaflx0mc6lq1sxkq3asnpj5972fj-vm-test-run-nfsv4-with-kerberos.drv
+Sig: cache.nixos.org-1:vG4TYMv3mJ8PHYllQKGJyFZEnFr3k4QcrtkDmU/OLiC055e2tFZLtzHPPDAggMOVzlDzYoYwiXaA4rtTIxN1AA==

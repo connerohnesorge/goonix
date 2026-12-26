@@ -1,0 +1,10 @@
+StorePath: /nix/store/rjcmqfir2wfaanl9bgzx0rayj5zxj7g3-lua-5.5.1.tar.gz
+URL: nar/16gvsmrrb819blswpw0yyq7h1n30gy0g33sy5928h25xp8zh5vc7.nar.zst
+Compression: zstd
+FileHash: sha256:0qjlxvx0aqqavydcfk97w8sngmqpqs45jbxg04ijbh3lxpzk86n6
+FileSize: 398778
+NarHash: sha256:16gvsmrrb819blswpw0yyq7h1n30gy0g33sy5928h25xp8zh5vc7
+NarSize: 398760
+Deriver: 8g6fsyfs8czi2symgbdj4fzycszysgpn-lua-5.5.1.tar.gz.drv
+Sig: cache.nixos.org-1:rne1cN9ZHuXWFFvGAtI3LSDQrVQsuLl/aGAAAoPOl23T66DpYFfkXsaASq40cw1DqN4uzarsh8ByHpvpF+9TCQ==
+CA: fixed:sha256:1kix6zs19xha6bv9167ahwafmb3p5r1bblhs4fig4qbhsrl40jqw
