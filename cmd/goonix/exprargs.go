@@ -86,7 +86,8 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 		"--help":                        {0, func([]string) error { return flag.ErrHelp }},
 	}
 	maps.Copy(all, flags)
-	// After -- Nix still takes flags, but none that have a value.
+	// After -- Nix still takes flags, but none that have a value, and it does
+	// not split -EA.
 	afterDashes := false
 	for len(args) > 0 {
 		if !afterDashes && args[0] == "--" {
@@ -94,7 +95,9 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 			args = args[1:]
 			continue
 		}
-		args = splitShortFlags(args)
+		if !afterDashes {
+			args = splitShortFlags(args)
+		}
 		arg := args[0]
 		args = args[1:]
 		spec, ok := all[arg]
