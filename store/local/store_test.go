@@ -6,10 +6,11 @@ package local_test
 
 import (
 	"bytes"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+	"reflect"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store/local"
@@ -119,4 +120,42 @@ func TestGCRootStub(t *testing.T) {
 	}
 }
 
-var _ = strings.Builder{}
+// A store that an older goonix made has fewer columns.
+func TestOpenStoreAddsMissingColumns(t *testing.T) {
+	root := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(root, "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old, added = "/nix/store/00000000000000000000000000000000-old", "/nix/store/11111111111111111111111111111111-new"
+	for _, q := range []string{
+		`CREATE TABLE ValidPaths (path TEXT PRIMARY KEY, narHash TEXT, narSize INTEGER NOT NULL DEFAULT 0)`,
+		`INSERT INTO ValidPaths VALUES ('` + old + `', 'hash', 7)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		st, err := local.OpenStore(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meta, err := st.QueryPathMeta(old); err != nil || meta.NarHash != "hash" || meta.NarSize != 7 {
+			t.Errorf("old path: %+v, %v", meta, err)
+		}
+		want := local.PathMeta{NarHash: "h", NarSize: 1, Refs: []string{old}, Deriver: "/nix/store/x.drv", Sigs: []string{"a:b", "c:d"}, CA: "fixed:x"}
+		if err := st.RegisterPath(local.PathInfo{Path: added, PathMeta: want}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := st.QueryPathMeta(added); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("new path: %+v, %v; want %+v", got, err, want)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

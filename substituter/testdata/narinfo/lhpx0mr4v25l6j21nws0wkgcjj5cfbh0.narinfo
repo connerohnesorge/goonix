@@ -1,0 +1,11 @@
+StorePath: /nix/store/lhpx0mr4v25l6j21nws0wkgcjj5cfbh0-sqlite-autoconf-3460100.tar.gz
+URL: nar/1fmd72hnqwn15fd8kfdijiamwdl2cyhrjwj359irwd77vymdc7xr.nar.xz
+Compression: xz
+FileHash: sha256:1fmd72hnqwn15fd8kfdijiamwdl2cyhrjwj359irwd77vymdc7xr
+FileSize: 3260988
+NarHash: sha256:0gb5nv5aj3zn1c4mwhjd1bd1fyf4ym9r95rqqlgzcmhlfbmpgsq9
+NarSize: 3265688
+References: 
+Deriver: njnnhd4v58h90wfa0b981n22vbj1xw98-sqlite-autoconf-3460100.tar.gz.drv
+Sig: cache.nixos.org-1:9dglhaOBSXFi0bm/q39QmbSdrP92eRgwtUeG/uvs0QYuqzEyIErqo3OgdVMr0iCyZwIX/PolsaobH0wRbehfAg==
+CA: fixed:sha256:0wahjvrdsf0yqsh0gpcvhr9rr3ncizjzq9rpmvfasvlf4rnzxlv7

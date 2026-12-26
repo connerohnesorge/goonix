@@ -1,0 +1,10 @@
+StorePath: /nix/store/rd298x4hdj336qj442s6klph3j8kq68h-lua-5.5.1
+URL: nar/0bmarjvvfgfw6gxvhzbmilm7md0h1rway5gfji7yv30gjnjw8pa9.nar.zst
+Compression: zstd
+FileHash: sha256:1npyj0i6xrdss2sz7y7gg8zbhmr0ds67d63yn8wkk9dlvcvcxxgr
+FileSize: 270840
+NarHash: sha256:0bmarjvvfgfw6gxvhzbmilm7md0h1rway5gfji7yv30gjnjw8pa9
+NarSize: 1567752
+References: g3gnyd5756zbvnjwiy52l9hzy8d6sngd-ncurses-6.6 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94 rd298x4hdj336qj442s6klph3j8kq68h-lua-5.5.1
+Deriver: 6w07f6k3irly7vb93w9lj7xcmm9kk3ln-lua-5.5.1.drv
+Sig: cache.nixos.org-1:94ZMFus+MRS3U01zyVN94E9lBdNUDWV9UzER2vYmBZk+Gx7yofD3WlflIgSSTjyaqL6mov0LzA/5kOF6y0PZCQ==

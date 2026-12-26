@@ -1,0 +1,10 @@
+StorePath: /nix/store/0sigm30gxm8bxs90wk4mgq5h3wjhv4a8-zlib-1.4.tar.gz
+URL: nar/0zjmn6pmf2d552h7znx7khhhd0jkm2wwxhqh68cvgpkbcakbln60.nar.zst
+Compression: zstd
+FileHash: sha256:05mi3kh68wqqkchnmpvf6c05rgq0fvrha7n5bx8h7nhv489csx8m
+FileSize: 1507298
+NarHash: sha256:0zjmn6pmf2d552h7znx7khhhd0jkm2wwxhqh68cvgpkbcakbln60
+NarSize: 1507256
+Deriver: d97d8qmzsc0ah1n41pjcfmcbaif088bw-zlib-1.4.tar.gz.drv
+Sig: cache.nixos.org-1:PmEkYw5llTboqdcFe8/hFxq/kn6pSkKTDdGbTKWAlkw65PswJ4pNLHQ+IFAdftnNlqnOA8YRhoTH77uaTLQRBQ==
+CA: fixed:sha256:116mda8rl6a9nmv1pxalw33vr8mqalmx1gdd0jf78yk7hfbibp82
