@@ -17,19 +17,6 @@ import (
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
-// buildProbe compiles testdata/probe. It has to run in a sandbox without any
-// library.
-func buildProbe(t *testing.T) string {
-	t.Helper()
-	probe := filepath.Join(t.TempDir(), "probe")
-	cmd := exec.Command("go", "build", "-trimpath", "-o", probe, "testdata/probe/main.go")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return probe
-}
-
 // The builder sees the same process, environment and files in goonix as in
 // Nix.
 func TestSandboxLooksLikeNix(t *testing.T) {
@@ -145,6 +132,7 @@ func TestSandboxPathsMatchNix(t *testing.T) {
 		"optional":          "sandbox-paths = /x=DIR/none? /y=DIR/a?",
 		"store path":        "build-sandbox-paths = /bin/ash=" + shell,
 		"none":              "sandbox-paths =",
+		"terminals":         "extra-sandbox-paths = /dev/pts /dev/ptmx",
 		"a terminal":        "extra-sandbox-paths = /dev/ptmx",
 		"included":          "!include missing.conf\ninclude DIR/more.conf",
 	} {
