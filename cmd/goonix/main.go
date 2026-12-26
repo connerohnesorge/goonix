@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/connerohnesorge/goonix/builder"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
 )
@@ -101,8 +102,9 @@ func run(args []string) error {
 	return cmd(args[1:])
 }
 
-// report prints err to stderr and returns the exit code, which is 1 for every
-// error, as in nix-instantiate. Help is not an error, and goes to stdout.
+// report prints err to stderr and returns the exit code. It is 1, as in
+// nix-instantiate, except for the failed builds that have their own in
+// nix-build. Help is not an error, and goes to stdout.
 func report(err error) int {
 	switch {
 	case err == nil:
@@ -115,7 +117,7 @@ func report(err error) int {
 	if errors.As(err, new(usageError)) {
 		fmt.Fprintln(os.Stderr, "Try 'goonix --help' for more information.")
 	}
-	return 1
+	return builder.ExitStatus(err)
 }
 
 const usage = `goonix — minimal Nix evaluator
@@ -124,7 +126,7 @@ Usage:
   goonix parse FILE
   goonix eval [--strict] [--json | --xml [--no-location] | --raw] [--read-write-mode] [EXPR OPTIONS] [FILE...]
   goonix instantiate [--store DIR] [EXPR OPTIONS] [FILE...]
-  goonix build [--store DIR] [--substituter URL] [--trusted-key KEY]... [EXPR OPTIONS] [FILE]
+  goonix build [--store DIR] [--substituter URL] [--trusted-key KEY]... [EXPR OPTIONS] [FILE...]
   goonix derivation-show [--go-eval FILE | --nix-drv PATH | --nix-instantiate FILE]
   goonix drv-diff --go-eval FILE (--nix-drv PATH | --nix-instantiate FILE)
   goonix gc --store DIR

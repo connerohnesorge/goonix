@@ -39,7 +39,11 @@ type EvalError struct {
 	// Context says what was being evaluated, the outermost first. It comes
 	// from builtins.addErrorContext.
 	Context []string
+
+	cause error
 }
+
+func (e *EvalError) Unwrap() error { return e.cause }
 
 func (e *EvalError) Error() string {
 	text := e.Msg
@@ -55,8 +59,9 @@ func (e *EvalError) Error() string {
 func evalErr(pos parser.Pos, msg string, args ...any) error {
 	e := &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
 	for _, a := range args {
-		if cause, ok := a.(error); ok && isThrown(cause) {
-			e.Thrown = true
+		if cause, ok := a.(error); ok {
+			e.cause = cause
+			e.Thrown = e.Thrown || isThrown(cause)
 		}
 	}
 	return e

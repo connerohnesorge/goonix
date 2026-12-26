@@ -5,7 +5,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/connerohnesorge/goonix/eval"
@@ -27,39 +26,39 @@ func cmdInstantiate(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.each(ev, func(auto, v *eval.Value) error {
-		called, err := ev.AutoCall(auto, v)
+	var paths []string
+	failed := a.each(ev, func(auto, v *eval.Value) error {
+		pkgs, err := ev.Packages(auto, v)
 		if err != nil {
 			return err
 		}
-		return instantiate(ev, called)
+		for _, p := range pkgs {
+			drvPath, output, err := packagePath(ev, p)
+			if err != nil {
+				return err
+			}
+			if output != "out" {
+				drvPath += "!" + output
+			}
+			paths = append(paths, drvPath)
+		}
+		return nil
 	})
+	// Those before one that fails are still written and printed.
+	if err := ev.WriteDerivationClosure(store.Config{}, nil); err != nil {
+		return err
+	}
+	for _, p := range paths {
+		fmt.Println(p)
+	}
+	return failed
 }
 
-// instantiate writes the .drv closure of the derivation v and prints its path.
-func instantiate(ev *eval.Evaluator, v *eval.Value) error {
-	if v.Kind != eval.VKAttrs {
-		return errors.New("expression does not evaluate to a derivation (or a set or list of those)")
+// packagePath is the derivation of p, and the output that p stands for.
+func packagePath(ev *eval.Evaluator, p eval.Package) (drvPath, output string, err error) {
+	if drvPath, err = p.DrvPath(ev); err != nil {
+		return "", "", err
 	}
-	// nix-instantiate prints drvPath!output when the default output is not out.
-	suffix := ""
-	if out, ok, err := ev.AttrString(v, "outputName"); err != nil {
-		return err
-	} else if ok && out != "out" {
-		suffix = "!" + out
-	}
-	var drv *eval.DerivationValue
-	if drvPath, err := eval.ForceStrictDrvPath(ev, v); err == nil {
-		var ok bool
-		if drv, ok = ev.LookupStrictDerivation(drvPath); !ok {
-			return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
-		}
-	} else if drv, err = ev.AttrsToDerivation(v); err != nil {
-		return err
-	}
-	if err := ev.WriteDerivationClosure(store.Config{}, drv); err != nil {
-		return err
-	}
-	fmt.Println(drv.DrvPath + suffix)
-	return nil
+	output, err = p.OutputName(ev, drvPath)
+	return drvPath, output, err
 }
