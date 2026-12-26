@@ -60,7 +60,7 @@ func (ev *Evaluator) call(f *Value, pos parser.Pos, args ...*Value) (*Value, err
 		}
 		args = args[used:]
 	}
-	return f, nil
+	return ownList(f), nil
 }
 
 func (ev *Evaluator) notFunction(pos parser.Pos, v *Value) error {

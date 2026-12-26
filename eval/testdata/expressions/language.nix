@@ -646,3 +646,20 @@ let zz = u1; name = u2; in u3
 { zz ? u1, name ? u2 }: u3
 { x = u1; y = { x = u2; }; }
 u1 > u2
+
+# So is a list that a function returns, and the names of merged sets are looked at once.
+let d = [ d ]; in { __toString = x: d; } + ""
+let d = [ d ]; in "${{ __toString = x: d; }}"
+let d = [ d ]; in builtins.filter (x: d) [ 1 ]
+let d = [ d ]; in builtins.filter (x: x) d
+let d = [ d ]; in builtins.any (x: d) [ 1 ]
+let d = [ d ]; in builtins.sort (a: b: d) [ 1 2 ]
+let d = [ d ]; in builtins.partition (x: d) [ 1 ]
+let d = [ d ]; in builtins.groupBy (x: d) [ 1 ]
+let d = [ d ]; in builtins.groupBy (x: x) d
+let d = [ (throw "a") ]; f = x: d; in d == f 1
+let d = [ (throw "a") ]; f = x: d; in builtins.elem (f 1) [ d ]
+let d = [ (throw "a") ]; f = x: d; e = f 1; in e == e
+{ inherit ({ }) a; a = 1; }
+{ a = { inherit ({ }) x; }; a = { inherit ({ }) x; }; }
+{ a = { x = 1; }; a = { inherit ({ }) x; }; }

@@ -121,7 +121,8 @@ type AttrSet struct {
 	Members []AttrSetMember
 	// static indexes static names while parsing a large set, so building
 	// one with n attributes is not O(n^2). See findStatic.
-	static map[string]staticRef
+	static    map[string]staticRef
+	inherited int // how many names Inherit has
 }
 
 type staticRef struct {

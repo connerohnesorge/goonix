@@ -23,8 +23,8 @@ const staticIndexAt = 16
 // findStatic returns the plain binding or inherit for name in set. Small
 // sets are scanned; a set past staticIndexAt names gets an index.
 func findStatic(set *AttrSet, name string) (bind *Binding, inherited *Pos) {
-	if set.static == nil && len(set.Binds)+len(set.Inherit) > staticIndexAt {
-		set.static = make(map[string]staticRef, 2*len(set.Binds))
+	if set.static == nil && len(set.Binds)+set.inherited > staticIndexAt {
+		set.static = make(map[string]staticRef, 2*(len(set.Binds)+set.inherited))
 		for i, b := range set.Binds {
 			if len(b.Path) == 1 && b.Path[0].Expr == nil {
 				if _, dup := set.static[b.Path[0].Name]; !dup {
@@ -142,21 +142,9 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 func mergeAttrs(into, from *AttrSet) error {
 	for _, m := range from.Members {
 		if m.Inherit != nil {
-			for _, n := range m.Inherit.Names {
-				if b, inh := findStatic(into, n.Name); b != nil || inh != nil {
-					var prev Pos
-					if b != nil {
-						prev = b.Pos
-					} else {
-						prev = *inh
-					}
-					return dupAttr([]AttrName{n}, prev, n.Pos)
-				}
+			if err := addInherit(into, *m.Inherit, true); err != nil {
+				return err
 			}
-			inh := *m.Inherit
-			into.Inherit = append(into.Inherit, inh)
-			indexInherit(into, inh)
-			into.Members = append(into.Members, AttrSetMember{Inherit: &inh})
 			continue
 		}
 		b := *m.Binding
@@ -176,10 +164,14 @@ func mergeAttrs(into, from *AttrSet) error {
 	return nil
 }
 
-// addInherit records inh in set, failing on a name that is already defined.
-func addInherit(set *AttrSet, inh Inherit) error {
-	own := make(map[string]Pos, len(inh.Names))
-	for _, n := range inh.Names {
+// addInherit records inh in set, failing on a name that is already defined. If
+// inh is from another set that is merged into this one, Nix swaps the positions
+// in the message.
+func addInherit(set *AttrSet, inh Inherit, merged bool) error {
+	set.Members = append(set.Members, AttrSetMember{Inherit: &inh})
+	set.Inherit = append(set.Inherit, Inherit{Pos: inh.Pos, From: inh.From})
+	added := &set.Inherit[len(set.Inherit)-1]
+	for i, n := range inh.Names {
 		if b, prev := findStatic(set, n.Name); b != nil || prev != nil {
 			var pp Pos
 			if b != nil {
@@ -187,27 +179,16 @@ func addInherit(set *AttrSet, inh Inherit) error {
 			} else {
 				pp = *prev
 			}
+			if merged {
+				return dupAttr([]AttrName{n}, pp, n.Pos)
+			}
 			return dupAttr([]AttrName{n}, n.Pos, pp)
 		}
-		if first, dup := own[n.Name]; dup {
-			return dupAttr([]AttrName{n}, n.Pos, first)
-		}
-		own[n.Name] = n.Pos
-	}
-	set.Inherit = append(set.Inherit, inh)
-	indexInherit(set, inh)
-	set.Members = append(set.Members, AttrSetMember{Inherit: &inh})
-	return nil
-}
-
-// indexInherit records inherited names once set has an index.
-func indexInherit(set *AttrSet, inh Inherit) {
-	if set.static == nil {
-		return
-	}
-	for _, n := range inh.Names {
-		if _, dup := set.static[n.Name]; !dup {
+		added.Names = inh.Names[:i+1]
+		set.inherited++
+		if set.static != nil {
 			set.static[n.Name] = staticRef{bind: -1, pos: n.Pos}
 		}
 	}
+	return nil
 }

@@ -839,7 +839,7 @@ func (p *parser) parseBinds(end tokenType) (*AttrSet, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := addInherit(set, *inh); err != nil {
+			if err := addInherit(set, *inh, false); err != nil {
 				return nil, err
 			}
 			continue

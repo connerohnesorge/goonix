@@ -358,7 +358,8 @@ func (ev *Evaluator) evalOperand(e parser.Expr, env *Env) (*Value, error) {
 	return ownList(v), nil
 }
 
-// ownList returns a copy of a list, and any other value itself.
+// ownList returns a copy of a list, and any other value itself. Unlike
+// ownCell it is cheap enough for every operand and every result of a call.
 func ownList(v *Value) *Value {
 	if v.Kind != VKList {
 		return v
