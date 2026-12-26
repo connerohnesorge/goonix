@@ -6,6 +6,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,6 +118,7 @@ func (ev *Evaluator) errorPrintTo(b *strings.Builder, v *Value, depth int) {
 // thunk's result, a literal's value, or a variable already bound to a value.
 // It returns nil for anything else, which prints as «thunk».
 func (ev *Evaluator) peekValue(v *Value) *Value {
+	var vars []*Thunk // x = y; y = x; has no value
 	for v != nil && v.Kind == VKDeferred {
 		t := v.Deferred
 		if t.memo != nil {
@@ -136,13 +138,12 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 		case *parser.String:
 			return Str(e.Text, e.P)
 		case *parser.Var:
-			sym := ev.Intern.Intern(e.Name)
-			if bind, ok := t.env.lookup(sym); ok {
-				if bind.Thunk != nil {
-					v = Deferred(bind.Thunk)
-				} else {
-					v = bind.Value
-				}
+			if slices.Contains(vars, t) {
+				return nil
+			}
+			vars = append(vars, t)
+			if bind, ok := t.env.lookup(ev.Intern.Intern(e.Name)); ok {
+				v = bind.unforced()
 				continue
 			}
 			switch e.Name {
@@ -155,7 +156,14 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 			case "builtins":
 				return ev.BuiltinAttrSet()
 			}
-			if b, ok := ev.globalBuiltin(e.Name); ok && !b.Nullary {
+			if b, ok := ev.globalBuiltin(e.Name); ok {
+				if b.Nullary {
+					v, err := b.Fn(ev, e.P, nil)
+					if err != nil {
+						return nil
+					}
+					return v
+				}
 				return &Value{Kind: VKBuiltin, Builtin: b}
 			}
 			return nil

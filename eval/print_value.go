@@ -6,6 +6,7 @@ package eval
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,6 +130,7 @@ func (ev *Evaluator) sortedNames(set *AttrSet) []string {
 // cellOf identifies what Nix has as one value in memory: the thunk or value
 // that v stands for. A variable is the same cell as what it is bound to.
 func (ev *Evaluator) cellOf(v *Value) any {
+	var vars []*Thunk
 	for v != nil && v.Kind == VKDeferred {
 		t := v.Deferred
 		e, ok := t.expr.(*parser.Var)
@@ -136,9 +138,10 @@ func (ev *Evaluator) cellOf(v *Value) any {
 			return t
 		}
 		b, ok := t.env.lookup(ev.Intern.Intern(e.Name))
-		if !ok || b.Thunk == t {
+		if !ok || slices.Contains(vars, t) {
 			return t
 		}
+		vars = append(vars, t)
 		v = b.unforced()
 	}
 	return v

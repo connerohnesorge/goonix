@@ -191,14 +191,20 @@ type BinaryOp struct {
 func (*BinaryOp) exprNode()  {}
 func (e *BinaryOp) Pos() Pos { return e.P }
 
-// ConcatStrings is forced string concatenation with +.
+// ConcatStrings is a + b, or a string or path with ${...} in it.
 type ConcatStrings struct {
 	P     Pos
 	Parts []Expr
+	At    []Pos // where each part starts, which for ${...} is at the $
 	// ForceString is set for string interpolation and indented strings,
 	// which always produce a string. a + b leaves it unset, and the first
 	// operand's type then decides between addition and concatenation.
 	ForceString bool
+}
+
+func (e *ConcatStrings) add(at Pos, part Expr) {
+	e.Parts = append(e.Parts, part)
+	e.At = append(e.At, at)
 }
 
 func (*ConcatStrings) exprNode()  {}

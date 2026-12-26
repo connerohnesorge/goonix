@@ -823,6 +823,13 @@ func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
 		if err != nil {
 			return nil, err
 		}
+		// As in Nix, ++ with an empty list is the other list itself.
+		switch {
+		case len(ls) == 0:
+			return List(rs...), nil
+		case len(rs) == 0:
+			return List(ls...), nil
+		}
 		return List(slices.Concat(ls, rs)...), nil
 	case "//":
 		return ev.evalOpUpdate(b, env)
@@ -874,15 +881,15 @@ func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Valu
 		case kind == VKInt && v.Kind == VKFloat:
 			kind, f = VKFloat, float64(n)+v.Float
 		case kind == VKInt:
-			return nil, evalErr(part.Pos(), "cannot add %s to an integer", nixShowType(v))
+			return nil, evalErr(c.At[i], "cannot add %s to an integer", nixShowType(v))
 		case kind == VKFloat && v.Kind == VKInt:
 			f += float64(v.Int)
 		case kind == VKFloat && v.Kind == VKFloat:
 			f += v.Float
 		case kind == VKFloat:
-			return nil, evalErr(part.Pos(), "cannot add %s to a float", nixShowType(v))
+			return nil, evalErr(c.At[i], "cannot add %s to a float", nixShowType(v))
 		default:
-			sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: part.Pos(), CopyPaths: kind == VKString})
+			sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: c.At[i], CopyPaths: kind == VKString})
 			if err != nil {
 				return nil, err
 			}

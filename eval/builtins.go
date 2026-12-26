@@ -346,6 +346,9 @@ func builtinFilter(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 			out = append(out, el)
 		}
 	}
+	if len(out) == len(elems) {
+		return List(elems...), nil // the list itself, as in Nix
+	}
 	return List(out...), nil
 }
 
@@ -1979,7 +1982,15 @@ func builtinConcatLists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, sub...)
+		switch {
+		case len(sub) == 0:
+		case out == nil:
+			// Clipped, so that appending copies it. If nothing follows, the
+			// result is the list itself, as in Nix.
+			out = slices.Clip(sub)
+		default:
+			out = append(out, sub...)
+		}
 	}
 	return List(out...), nil
 }

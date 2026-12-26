@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
@@ -335,13 +336,30 @@ func fetchNixLangTests(t *testing.T, root string) string {
 			t.Fatal(err)
 		}
 		defer os.RemoveAll(tmp)
-		if err := downloadNixLangTests(filepath.Join(tmp, "lang")); err != nil {
-			t.Fatal(err)
+		for try := 1; ; try++ {
+			err := downloadNixLangTests(filepath.Join(tmp, "lang"))
+			if err == nil {
+				break
+			}
+			if try == 3 {
+				t.Fatal(err)
+			}
+			t.Logf("trying again: %v", err)
+			if err := os.RemoveAll(filepath.Join(tmp, "lang")); err != nil {
+				t.Fatal(err)
+			}
 		}
+		checkNixLangHash(t, filepath.Join(tmp, "lang"))
 		if err := os.Rename(tmp, dir); err != nil {
 			t.Fatal(err)
 		}
 	}
+	checkNixLangHash(t, lang)
+	return dir
+}
+
+func checkNixLangHash(t *testing.T, lang string) {
+	t.Helper()
 	got, err := store.RecursivePathHash(lang)
 	if err != nil {
 		t.Fatal(err)
@@ -349,11 +367,11 @@ func fetchNixLangTests(t *testing.T, root string) string {
 	if "sha256:"+got != nixLangHash {
 		t.Fatalf("%s has the hash sha256:%s, want %s", lang, got, nixLangHash)
 	}
-	return dir
 }
 
 func downloadNixLangTests(dest string) error {
-	resp, err := http.Get("https://github.com/NixOS/nix/archive/" + oracle.NixCommit + ".tar.gz")
+	client := http.Client{Timeout: 2 * time.Minute}
+	resp, err := client.Get("https://github.com/NixOS/nix/archive/" + oracle.NixCommit + ".tar.gz")
 	if err != nil {
 		return err
 	}

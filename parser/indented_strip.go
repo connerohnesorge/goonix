@@ -54,7 +54,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		}
 	}
 
-	var out []Expr
+	out := &ConcatStrings{P: pos, ForceString: true}
 	atStartOfLine = true
 	curDropped := 0
 
@@ -101,7 +101,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 			}
 		}
 		if s != "" {
-			out = append(out, &String{P: partPos, Text: s})
+			out.add(partPos, &String{P: partPos, Text: s})
 		}
 	}
 
@@ -109,21 +109,21 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		if p.interp != nil {
 			atStartOfLine = false
 			curDropped = 0
-			out = append(out, p.interp)
+			out.add(p.pos, p.interp)
 			continue
 		}
 		flushString(p.pos, p.text, i == len(parts)-1)
 	}
 
-	if len(out) == 0 {
+	if len(out.Parts) == 0 {
 		return &String{P: pos}
 	}
 	// Nix returns a lone literal string as is; anything else, including a
 	// lone ${x}, is coerced to a string.
-	if len(out) == 1 {
-		if _, ok := out[0].(*String); ok {
-			return out[0]
+	if len(out.Parts) == 1 {
+		if s, ok := out.Parts[0].(*String); ok {
+			return s
 		}
 	}
-	return &ConcatStrings{P: pos, Parts: out, ForceString: true}
+	return out
 }

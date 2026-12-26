@@ -406,11 +406,16 @@ func (p *parser) parseOp(prec int) (Expr, error) {
 			if op.assoc == rightAssoc {
 				next = op.prec
 			}
+			at := p.here()
 			right, err := nested(p, 2, func() (Expr, error) { return p.parseOp(next) })
 			if err != nil {
 				return nil, err
 			}
-			left = binaryExpr(typ, pos, left, right)
+			if typ == '+' {
+				left = &ConcatStrings{P: pos, Parts: []Expr{left, right}, At: []Pos{start, at}}
+			} else {
+				left = binaryExpr(typ, pos, left, right)
+			}
 		}
 		if op.assoc == nonAssoc {
 			if next, ok := binaryOperator(p.cur().typ); ok && next.prec == op.prec {
@@ -448,8 +453,6 @@ func primopCall(pos Pos, name string, args ...Expr) *Call {
 
 func binaryExpr(typ tokenType, pos Pos, left, right Expr) Expr {
 	switch typ {
-	case '+':
-		return &ConcatStrings{P: pos, Parts: []Expr{left, right}}
 	case '-':
 		return primopCall(pos, "__sub", left, right)
 	case '*':
@@ -649,14 +652,14 @@ func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
 		_, err := p.expect(tokDollarCurly)
 		return nil, err
 	}
-	parts, err := p.parseInterpolated(1, path)
-	if err != nil {
+	e := &ConcatStrings{P: pos, Parts: []Expr{path}, At: []Pos{pos}}
+	if err := p.parseInterpolated(1, e); err != nil {
 		return nil, err
 	}
 	if _, err := p.expect(tokPathEnd); err != nil {
 		return nil, err
 	}
-	return &ConcatStrings{P: pos, Parts: parts}, nil
+	return e, nil
 }
 
 // absPath makes a path literal absolute: ./a starts at the directory of the
@@ -679,34 +682,35 @@ func (p *parser) absPath(t token) string {
 // parseStringParts parses what is between two quotes.
 func (p *parser) parseStringParts(pos Pos) (Expr, error) {
 	if p.is(tokStr) && p.peek(1) != tokDollarCurly {
-		return &String{P: p.here(), Text: p.advance().text}, nil
+		return &String{P: pos, Text: p.advance().text}, nil
 	}
 	if !p.is(tokStr) && !p.is(tokDollarCurly) {
 		return &String{P: pos}, nil
 	}
-	parts, err := p.parseInterpolated(0)
-	if err != nil {
+	e := &ConcatStrings{P: pos, ForceString: true}
+	if err := p.parseInterpolated(0, e); err != nil {
 		return nil, err
 	}
-	return &ConcatStrings{P: pos, Parts: parts, ForceString: true}, nil
+	return e, nil
 }
 
-// parseInterpolated appends text and ${e} to parts until something else comes.
+// parseInterpolated adds text and ${e} to into until something else comes.
 // The rule it is part of has n symbols before these.
-func (p *parser) parseInterpolated(n int, parts ...Expr) ([]Expr, error) {
-	first := len(parts)
+func (p *parser) parseInterpolated(n int, into *ConcatStrings) error {
+	first := len(into.Parts)
 	for {
+		at := p.here()
 		switch {
 		case p.is(tokStr):
-			parts = append(parts, &String{P: p.here(), Text: p.advance().text})
+			into.add(at, &String{P: at, Text: p.advance().text})
 		case p.is(tokDollarCurly):
-			e, err := nested(p, n+min(len(parts)-first, 1), p.parseInterpolation)
+			e, err := nested(p, n+min(len(into.Parts)-first, 1), p.parseInterpolation)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			parts = append(parts, e)
+			into.add(at, e)
 		default:
-			return parts, nil
+			return nil
 		}
 	}
 }
