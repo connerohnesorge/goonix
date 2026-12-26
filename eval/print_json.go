@@ -68,6 +68,10 @@ func (p *jsonPrinter) write(s string) {
 }
 
 func (p *jsonPrinter) value(v *Value) error {
+	if err := p.ev.nest(); err != nil {
+		return err
+	}
+	defer p.ev.unnest()
 	fv := v
 	if p.strict {
 		var err error

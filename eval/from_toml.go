@@ -26,7 +26,21 @@ func builtinFromTOML(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	return v, nil
 }
 
+// maxTOMLDepth is how deep arrays may nest. The parser calls itself for each.
+const maxTOMLDepth = 200000
+
 func parseTOMLDocument(ev *Evaluator, src string) (*Value, error) {
+	depth := 0
+	for i := range len(src) { // with those in strings and comments, which does no harm
+		switch src[i] {
+		case '[', '{':
+			if depth++; depth > maxTOMLDepth {
+				return nil, errStackOverflow
+			}
+		case ']', '}':
+			depth = max(depth-1, 0)
+		}
+	}
 	var p unstable.Parser
 	p.Reset([]byte(src))
 	doc := &tomlDoc{ev: ev, root: Attrs(false), cur: nil, closed: map[*Value]bool{}, inline: map[*Value]bool{}, arrays: map[*Value]bool{}}

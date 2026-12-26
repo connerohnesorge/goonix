@@ -108,8 +108,11 @@ func expressionFiles(t *testing.T) string {
 }
 
 func goonixResult(src string, effects eval.Effects) string {
-	ev := eval.NewEvaluator().WithEffects(effects)
-	expr, err := parser.ParseString(src)
+	return evalResult(eval.NewEvaluator().WithEffects(effects), src)
+}
+
+func evalResult(ev *eval.Evaluator, src string) string {
+	expr, err := ev.ParseString(src)
 	var v *eval.Value
 	if err == nil {
 		v, err = ev.Eval(expr)
@@ -118,7 +121,10 @@ func goonixResult(src string, effects eval.Effects) string {
 		err = ev.ForceDeep(v)
 	}
 	if err == nil {
-		return ev.PrintValue(v)
+		var s string
+		if s, err = ev.PrintValue(v); err == nil {
+			return s
+		}
 	}
 	msg := err.Error()
 	if e := (*eval.EvalError)(nil); errors.As(err, &e) {
