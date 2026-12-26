@@ -27,9 +27,9 @@ import (
 type realiser struct {
 	b *Builder
 	// lookups limits how much is read from the store at once: each query needs
-	// a database connection. substitution lets in one path at a time. The
-	// substituter downloads the closure of that path in parallel, and does not
-	// share downloads between calls.
+	// a database connection. substitution limits how many paths are asked of
+	// the substituter at once, like Nix's max-substitution-jobs. The substituter
+	// has its own limits for the downloads of their closures.
 	lookups, substitution chan struct{}
 	// ready limits how many derivations hold or wait for the locks of their
 	// outputs. It has room for more than max-jobs, because another goonix can
@@ -63,7 +63,7 @@ func (b *Builder) newRealiser() (*realiser, error) {
 	return &realiser{
 		b:            b,
 		lookups:      make(chan struct{}, 16),
-		substitution: make(chan struct{}, 1),
+		substitution: make(chan struct{}, 16),
 		ready:        make(chan struct{}, cap(b.slots)+32),
 		goals:        map[string]*goal{},
 	}, nil
@@ -251,8 +251,8 @@ func (r *realiser) available(ctx context.Context, g *goal, drvPath string, d *go
 			}
 			if allowed {
 				err := within(ctx, r.substitution, func() error {
-					valid = b.trySubstitutePath(p)
-					return nil
+					valid = b.trySubstitutePath(ctx, p)
+					return context.Cause(ctx)
 				})
 				if err != nil {
 					return false, err

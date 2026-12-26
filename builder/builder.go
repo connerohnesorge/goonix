@@ -222,13 +222,17 @@ func (b *Builder) missingOutputs(outPaths map[string]string) (map[string]string,
 }
 
 // trySubstitutePath substitutes one store path and its references.
-func (b *Builder) trySubstitutePath(p string) bool {
+func (b *Builder) trySubstitutePath(ctx context.Context, p string) bool {
 	sub := b.Config.Substituter
 	if sub == nil {
 		return false
 	}
-	ok, err := sub.TrySubstitute(context.Background(), b.Store, p)
+	ok, err := sub.TrySubstitute(ctx, b.Store, p)
 	if err != nil {
+		if ctx.Err() != nil {
+			// Something else failed, and that is what the user has to see.
+			return false
+		}
 		// The build goes on without the cache, but the user has to learn why:
 		// a wrong key would otherwise look like an empty cache.
 		fmt.Fprintf(os.Stderr, "warning: cannot substitute '%s': %v\n", p, err)
