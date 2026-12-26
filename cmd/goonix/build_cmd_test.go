@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -98,14 +97,7 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	if !strings.Contains(string(body), "\\n") || !strings.Contains(string(body), "\\\"") {
 		t.Fatalf("drv on disk is not ATerm-escaped:\n%s", body)
 	}
-	got, err := store.DrvPathFromATermBytes(store.Config{}, "quoted", body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "/nix/store/" + filepath.Base(matches[0])
-	if got != want {
-		t.Fatalf("on-disk drv hashes to %s, stored as %s", got, want)
-	}
+	checkDrvFile(t, matches[0])
 }
 
 // build takes the same -A and --argstr as instantiate.

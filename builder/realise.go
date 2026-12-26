@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 	"github.com/connerohnesorge/goonix/substituter"
@@ -134,7 +132,7 @@ func (r *realiser) realise(ctx context.Context, stop context.CancelCauseFunc, dr
 
 func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc, drvPath string, wanted []string) (err error) {
 	b := r.b
-	var d *gonixdrv.Derivation
+	var d *store.Derivation
 	err = within(ctx, r.lookups, func() (err error) {
 		d, err = b.Load(drvPath)
 		return err
@@ -142,10 +140,7 @@ func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc
 	if err != nil {
 		return err
 	}
-	outPaths, err := store.LogicalOutputPaths(d)
-	if err != nil {
-		return err
-	}
+	outPaths := store.LogicalOutputPaths(d)
 	cfg := b.Store.Config()
 	for name, p := range outPaths {
 		outPaths[name] = cfg.RewriteDefaultStoreDir(p)
@@ -224,7 +219,7 @@ func (r *realiser) valid(ctx context.Context, p string) (ok bool, err error) {
 
 // available reports whether the outputs in names are valid, substituting them
 // when that is possible.
-func (r *realiser) available(ctx context.Context, g *goal, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, names []string) (bool, error) {
+func (r *realiser) available(ctx context.Context, g *goal, drvPath string, d *store.Derivation, outPaths map[string]string, names []string) (bool, error) {
 	b := r.b
 	for _, name := range names {
 		if g.valid[name] {
@@ -282,7 +277,7 @@ const slowCache = 2 * time.Second
 // fetchSandboxPaths downloads what every sandbox has, if d is the first
 // derivation that needs one. A build that has the locks of its outputs must not
 // do it: one of those outputs can be in the closure.
-func (r *realiser) fetchSandboxPaths(ctx context.Context, drvPath string, d *gonixdrv.Derivation) error {
+func (r *realiser) fetchSandboxPaths(ctx context.Context, drvPath string, d *store.Derivation) error {
 	if r.b.Config.Substituter == nil || nativeBuilds || strings.HasPrefix(d.Builder, "builtin:") || r.b.checkRequirements(drvPath, d) != nil {
 		return nil
 	}
@@ -306,7 +301,7 @@ func (r *realiser) fetchSandboxPaths(ctx context.Context, drvPath string, d *gon
 
 // build builds d. Outputs that are already valid are left alone; when every
 // output is valid there is nothing to do.
-func (r *realiser) build(ctx context.Context, g *goal, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (r *realiser) build(ctx context.Context, g *goal, drvPath string, d *store.Derivation, outPaths map[string]string) error {
 	b := r.b
 	missing, err := b.missingOutputs(outPaths)
 	if err != nil {

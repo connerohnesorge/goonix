@@ -31,7 +31,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 |-----|-------|
 | Nix's language tests | `ladder.TestNixLanguageSuite`. All 204 pass, and `testdata/parity/lang-exceptions.txt` is empty |
 | 300 expressions, and nixpkgs' tests of `lib` | `eval.TestExpressionsMatchNix` (about 6,500), `ladder.TestNixpkgsLibTests` |
-| Infinite recursion | `eval.TestInfiniteRecursionBlackhole`, `eval.TestEndlessRecursionMatchesNix` |
+| Infinite recursion | `eval.TestEndlessRecursionMatchesNix` |
 | `derivationStrict` with the required attributes | `eval.TestExpressionsMatchNix`, in `derivations.nix` |
 | Pure mode | Struck out, since it was not built: goonix has no `--pure-eval`. `nix-instantiate`, which it is compared with, is not pure either unless asked |
 | No Go pointers with handles | Struck out: the evaluator uses pointers, see [values.md](decisions/values.md) |
@@ -40,9 +40,9 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 
 | Box | Tests |
 |-----|-------|
-| Two prototypes and a small benchmark | Struck out, since only a part was done: `data/bench_test.go` builds and reads small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
+| Two prototypes and a small benchmark | Struck out, since only a part was done: a benchmark, now removed, built and read small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
 | Decision written down | [values.md](decisions/values.md) |
-| Symbols are the same in each run, and no data races | `data.TestInternerIsDeterministic`, and `go test -race`, by hand until CI has the job for it |
+| Symbols are the same in each run, and no data races | `eval.TestSymbolsAreDeterministic`, and `go test -race`, by hand until CI has the job for it |
 
 ## [#6](https://github.com/connerohnesorge/goonix/issues/6) Store computation
 
@@ -116,15 +116,15 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 
 | Box | Tests |
 |-----|-------|
-| Expected results of the five steps | `ladder.TestHelloDrvPathMatchesGolden`, `ladder.TestInputDrvLadderMatchesGolden`, `ladder.TestToFileLadderMatchesGolden`, `ladder.TestStdenvNoCCLadderMatchesGolden`, `ladder.TestCurlLadderMatchesGolden` |
+| Expected results of the five steps | `ladder.TestLadderMatchesNix` |
 | In CI without cgo | CI jobs `test` and `ladder` |
-| The state of each step, and the first `.drv` that differs | One test for each step, which shows that `.drv` when it fails. `goonix drv-diff` does the same: `cmd/goonix.TestDrvDiffFindsTheDifference` |
+| The state of each step, and the first `.drv` that differs | `ladder.TestLadderMatchesNix` has a part for each step, which shows that `.drv` when it fails. `goonix drv-diff` does the same: `cmd/goonix.TestDrvDiffFindsTheDifference` |
 | Compared with NovaNix's list | `ladder.TestParityCasesMatchGolden` has NovaNix's list, `testdata/parity/cases.txt`, with results from Nix. Its cases `dependent` and `tofile` are the steps `input_drv` and `tofile` |
 
 ## [#14](https://github.com/connerohnesorge/goonix/issues/14) `__structuredAttrs`
 
 | Box | Tests |
 |-----|-------|
-| 20 derivations | `eval.TestExpressionsMatchNix` (more than 20 in `derivations.nix`), `eval.TestStructuredAttrsStrictATermMatchesNix` |
+| 20 derivations | `eval.TestExpressionsMatchNix` (more than 20 in `derivations.nix`) |
 | A package of nixpkgs | `ladder.TestParityCasesMatchGolden` has `neovim` |
 | `.attrs.json` and `.attrs.sh` | `builder.TestStructuredAttrsBuildMatchesNix` |

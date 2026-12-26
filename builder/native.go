@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
@@ -187,7 +185,7 @@ func winJoin(dir, name string) string {
 
 // prepareNativeSpawn computes the builder, arguments, environment and build
 // files of a native build.
-func (b *Builder) prepareNativeSpawn(d *gonixdrv.Derivation, outPaths, physOuts map[string]string, storeDir, tempDir string, ambient []string) (*nativeSpawn, error) {
+func (b *Builder) prepareNativeSpawn(d *store.Derivation, outPaths, physOuts map[string]string, storeDir, tempDir string, ambient []string) (*nativeSpawn, error) {
 	r := nativeRewriter{storeDir: storeDir, physOuts: physOuts}
 	sp := &nativeSpawn{
 		Builder:  r.onStore(d.Builder),
@@ -294,7 +292,7 @@ func (b *Builder) nativeStoreDir() (string, error) {
 
 // runNativeBuilder builds d by running its builder on the host, writing
 // straight into the physical output paths.
-func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, started func()) error {
+func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string, started func()) error {
 	if err := checkNativeSystem(drvPath, d.Platform); err != nil {
 		return err
 	}

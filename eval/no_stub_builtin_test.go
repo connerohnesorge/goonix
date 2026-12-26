@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/connerohnesorge/goonix/internal/testutil"
 )
 
 func TestNoBuiltinStubBodies(t *testing.T) {
-	root := modRoot(t)
+	root := testutil.ModuleRoot(t)
 	// cmd and parser are scanned too. The only exemptions are the comment
 	// "stub-scan: exempt" on the parser fallthrough, and Nix's own sentence
 	// "cannot show unsupported input".
@@ -33,7 +35,7 @@ func scanStubSources(t *testing.T, dir string) {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(modRoot(t), path)
+		rel, _ := filepath.Rel(testutil.ModuleRoot(t), path)
 		for _, line := range strings.Split(string(raw), "\n") {
 			// Nix's own fetchTree error for an unknown input type.
 			if strings.Contains(line, "cannot show unsupported input") {

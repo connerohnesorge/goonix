@@ -26,7 +26,7 @@ func TestPipeOperatorsMatchNix(t *testing.T) {
 	}
 	for _, src := range strings.Split(strings.TrimSpace(string(text)), "\n")[1:] {
 		src = strings.ReplaceAll(src, "DIR", dir)
-		ev := eval.NewEvaluator().WithEffects(eval.ReadOnlyEffects{Effects: eval.PureEffects{}}).WithExperimental("pipe-operators")
+		ev := eval.NewEvaluator().WithExperimental("pipe-operators")
 		if got, want := evalResult(ev, src), nixResult(src, "--extra-experimental-features", "pipe-operators"); got != want {
 			t.Errorf("%s\ngoonix %s\nNix    %s", src, got, want)
 		}

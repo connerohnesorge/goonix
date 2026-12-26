@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/place"
@@ -292,7 +293,8 @@ func TestSourceInsideTheStore(t *testing.T) {
 	if err := place.Tree(dir, filepath.Join(root, "store", filepath.Base(stored))); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOONIX_CHROOT_PHYS", root)
+	defer func(old eval.Store) { testStore = old }(testStore)
+	testStore = eval.Store{Root: root}
 	names := map[string]string{"@S@": stored, "@H@": hash}
 	t.Run("Nix", func(t *testing.T) {
 		oracle.RequireNix224(t)

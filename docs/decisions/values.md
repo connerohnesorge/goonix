@@ -17,7 +17,7 @@ are numbers. The same system takes 7.3 to 9.1 s and about 1,500 MB. An arena
 was only built as a small prototype, since this meets the target of twice Nix's
 time and memory.
 
-The prototypes are in `data/bench_test.go`. Building a small set took about 1.9 µs
+The prototypes were removed once the evaluator was measured. Building a small set took about 1.9 µs
 and 35 allocations with pointers, and 1.1 µs and 8 allocations with an arena.
 Reading it took 0.14 µs with both.
 

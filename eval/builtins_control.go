@@ -54,7 +54,7 @@ func builtinTryEval(ev *Evaluator, _ parser.Pos, args []*Value) (*Value, error) 
 		}
 		v = Bool(false)
 	}
-	return ev.set(map[string]*Value{"success": Bool(err == nil), "value": v}), nil
+	return ev.AttrsOf(map[string]*Value{"success": Bool(err == nil), "value": v}), nil
 }
 
 func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

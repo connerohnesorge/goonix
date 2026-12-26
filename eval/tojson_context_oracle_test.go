@@ -60,17 +60,17 @@ func TestToFileReturnsStringContextLikeNix(t *testing.T) {
 
 func goEvalString(t *testing.T, expr string) (string, error) {
 	t.Helper()
-	return goEvalStringWith(t, eval.ChrootIOEffects{PhysRoot: t.TempDir()}, expr)
+	return goEvalStringWith(t, eval.Store{Root: t.TempDir()}, expr)
 }
 
-func goEvalStringWith(t *testing.T, effects eval.Effects, expr string) (string, error) {
+func goEvalStringWith(t *testing.T, st eval.Store, expr string) (string, error) {
 	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(effects)
+	ev := eval.NewEvaluator().WithStore(st)
 	parsed, err := parser.ParseString(expr)
 	if err != nil {
 		return "", err
 	}
-	val, err := ev.EvalWithBuiltins(parsed)
+	val, err := ev.Eval(parsed)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +88,7 @@ func nixEvalStderr(t *testing.T, lay oracle.Layout, expr string) string {
 	t.Helper()
 	args := append(lay.InstantiateArgs(), "--eval", "--json", "-E", expr)
 	cmd := exec.Command("nix-instantiate", args...)
-	cmd.Env = lay.HermeticEnv()
+	cmd.Env = oracle.HermeticEnv()
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected nix-instantiate to fail:\n%s", out)

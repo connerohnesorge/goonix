@@ -22,7 +22,7 @@ func TestFetchTreeSourceHutPinnedMatchesNix(t *testing.T) {
 		for _, name := range []string{"outPath", "narHash", "rev", "shortRev"} {
 			expr := `let t = builtins.fetchTree "` + ref + `"; in t.` + name
 			want := lay.EvalRaw(t, expr)
-			got := evalPkgsExprString(t, expr)
+			got := evalString(t, expr)
 			if got != want {
 				t.Fatalf("%s %s\ngo=%s\nnix=%s", ref, name, got, want)
 			}
@@ -35,7 +35,7 @@ func TestFetchTreeSourceHutPinnedMatchesNix(t *testing.T) {
 		}
 	}
 	missing := `builtins.fetchTree "sourcehut:~sircmpwn/scdoc/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`
-	_, goErr := evalPkgsExprStringAllowError(t, missing)
+	_, goErr := evalStringErr(t, missing)
 	if goErr == nil || !strings.Contains(goErr.Error(), "HTTP error 404") {
 		t.Fatalf("missing rev: %v", goErr)
 	}

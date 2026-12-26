@@ -165,8 +165,8 @@ func TestToXMLEscapesLikeNix(t *testing.T) {
 func compareWithNix(t *testing.T, lay oracle.Layout, expr string) {
 	t.Helper()
 	expr = "builtins.toJSON (" + expr + ")"
-	want, nixErr := lay.EvalExprAllowError(t, expr)
-	got, err := goEvalStringWith(t, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}, expr)
+	want, nixErr := lay.EvalExprAllowError(expr)
+	got, err := goEvalStringWith(t, eval.Store{ReadOnly: true}, expr)
 	switch {
 	case (nixErr != nil) != (err != nil):
 		t.Errorf("%s\n nix    %q, error %v\n goonix %q, error %v", expr, want, nixErr, got, err)

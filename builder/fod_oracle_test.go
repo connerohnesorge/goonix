@@ -13,11 +13,7 @@ import (
 
 	"github.com/nix-community/go-nix/pkg/nixhash"
 
-	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -53,13 +49,13 @@ func TestFixedOutputFetchurlMatchesNixOutPath(t *testing.T) {
 			  outputHashMode = %q;
 			}`, tc.name, srv.URL, tc.algo, sri, tc.mode)
 			lay := oracle.MustLayout(t)
-			wantOut := lay.EvalStrictOutPath(t, attrs)
+			wantOut := lay.EvalRaw(t, `(builtins.derivationStrict `+attrs+`).out`)
 			st, err := local.OpenStore(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			goOut, err := buildStrictFOD(t, st, attrs)
+			goOut, err := buildStrictEval(t, st, `builtins.derivationStrict `+attrs)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,72 +87,19 @@ func TestFixedOutputFileURLMatchesNixOutPath(t *testing.T) {
 	  outputHashMode = "flat";
 	}`, path, sri)
 	lay := oracle.MustLayout(t)
-	wantOut := lay.EvalStrictOutPath(t, attrs)
+	wantOut := lay.EvalRaw(t, `(builtins.derivationStrict `+attrs+`).out`)
 	st, err := local.OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	goOut, err := buildStrictFOD(t, st, attrs)
+	goOut, err := buildStrictEval(t, st, `builtins.derivationStrict `+attrs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if goOut != wantOut {
 		t.Fatalf("out path go=%q nix=%q", goOut, wantOut)
 	}
-}
-
-func buildStrictFOD(t *testing.T, st *local.Store, attrs string) (string, error) {
-	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	expr, err := parser.ParseString(`builtins.derivationStrict ` + attrs)
-	if err != nil {
-		return "", err
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		return "", err
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		return "", err
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		return "", err
-	}
-	attrsV, err := parser.ParseString(attrs)
-	if err != nil {
-		return "", err
-	}
-	av, err := ev.EvalWithBuiltins(attrsV)
-	if err != nil {
-		return "", err
-	}
-	av, err = ev.ForceValue(av)
-	if err != nil {
-		return "", err
-	}
-	drv, err := ev.AttrsToDerivation(av)
-	if err != nil {
-		return "", err
-	}
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	if err := eval.PrepareDerivationPaths(ev, cfg, drv); err != nil {
-		return "", err
-	}
-	aterm, err := eval.SerializeDerivation(cfg, drv)
-	if err != nil {
-		return "", err
-	}
-	if err := st.WriteDerivation(aterm, drvPath); err != nil {
-		return "", err
-	}
-	b := &builder.Builder{Store: st, Config: builder.Config{AllowRelocated: true}}
-	if err := b.BuildRealisation(drvPath); err != nil {
-		return "", err
-	}
-	return drv.OutPaths["out"], nil
 }
 
 func fodOutputHashSRI(algo, mode string, body []byte) (string, error) {

@@ -20,7 +20,7 @@ func TestFetchTreeGitHubPinnedRevMatchesNix(t *testing.T) {
 	lay := oracle.MustLayout(t)
 	for _, name := range []string{"outPath", "narHash"} {
 		want := lay.EvalRaw(t, field(name))
-		got := evalPkgsExprString(t, field(name))
+		got := evalString(t, field(name))
 		if got != want {
 			t.Fatalf("%s\ngo=%s\nnix=%s", name, got, want)
 		}

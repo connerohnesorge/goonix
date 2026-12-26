@@ -5,11 +5,9 @@
 package eval
 
 import (
-	"github.com/connerohnesorge/goonix/data"
-	"github.com/connerohnesorge/goonix/parser"
-	"maps"
-	"slices"
 	"strings"
+
+	"github.com/connerohnesorge/goonix/parser"
 )
 
 func builtinAttrNames(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -33,7 +31,7 @@ func builtinAttrValues(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	names := ev.sortedNames(set.Attrs())
 	out := make([]*Value, len(names))
 	for i, name := range names {
-		out[i] = set.Attrs().Get(ev.Intern.Intern(name)).Value
+		out[i] = set.Attrs().Get(ev.Intern(name)).Value
 	}
 	return List(out...), nil
 }
@@ -54,7 +52,7 @@ func builtinGetAttr(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	return ev.getAttr(set, ev.Intern.Intern(name), pos)
+	return ev.getAttr(set, ev.Intern(name), pos)
 }
 
 func builtinHasAttr(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -62,7 +60,7 @@ func builtinHasAttr(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	return Bool(set.Attrs().Get(ev.Intern.Intern(name)) != nil), nil
+	return Bool(set.Attrs().Get(ev.Intern(name)) != nil), nil
 }
 
 func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -70,7 +68,7 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if err != nil {
 		return nil, err
 	}
-	b := set.Attrs().Get(ev.Intern.Intern(name))
+	b := set.Attrs().Get(ev.Intern(name))
 	if b == nil {
 		return Null(), nil
 	}
@@ -91,21 +89,11 @@ func (ev *Evaluator) position(p parser.Pos) *Value {
 	if name, ok := strings.CutPrefix(file, "<nix/"); ok {
 		file = "/" + strings.TrimSuffix(name, ">")
 	}
-	return ev.set(map[string]*Value{
+	return ev.AttrsOf(map[string]*Value{
 		"file":   Str(file, p),
 		"line":   number(at.Line),
 		"column": number(at.Col),
 	})
-}
-
-// set makes an attribute set. Names that are new get their age in the order of
-// the alphabet.
-func (ev *Evaluator) set(attrs map[string]*Value) *Value {
-	out := make([]Attr, 0, len(attrs))
-	for _, name := range slices.Sorted(maps.Keys(attrs)) {
-		out = append(out, Attr{Sym: ev.Intern.Intern(name), Value: attrs[name]})
-	}
-	return Attrs(newAttrSet(out))
 }
 
 func builtinRemoveAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -117,13 +105,13 @@ func builtinRemoveAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 	if err != nil {
 		return nil, err
 	}
-	removed := make(map[data.Symbol]bool, len(names))
+	removed := make(map[Symbol]bool, len(names))
 	for _, el := range names {
 		name, err := ev.forceString(el, pos)
 		if err != nil {
 			return nil, err
 		}
-		removed[ev.Intern.Intern(name)] = true
+		removed[ev.Intern(name)] = true
 	}
 	out := make([]Attr, 0, set.Attrs().Len())
 	for _, a := range set.Attrs().All() {
@@ -141,9 +129,9 @@ func builtinListToAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 	if err != nil {
 		return nil, err
 	}
-	nameSym, valueSym := ev.Intern.Intern("name"), ev.Intern.Intern("value")
+	nameSym, valueSym := ev.Intern("name"), ev.Intern("value")
 	out := make([]Attr, 0, len(list))
-	seen := make(map[data.Symbol]bool, len(list))
+	seen := make(map[Symbol]bool, len(list))
 	for _, el := range list {
 		item, err := ev.forceAttrs(el, pos)
 		if err != nil {
@@ -157,7 +145,7 @@ func builtinListToAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if err != nil {
 			return nil, err
 		}
-		sym := ev.Intern.Intern(name)
+		sym := ev.Intern(name)
 		if seen[sym] {
 			continue
 		}
@@ -202,7 +190,7 @@ func builtinCatAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	sym := ev.Intern.Intern(name)
+	sym := ev.Intern(name)
 	var out []*Value
 	for _, el := range list {
 		set, err := ev.forceAttrs(el, pos)
@@ -225,7 +213,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	}
 	out := make([]Attr, set.Attrs().Len())
 	for i, a := range set.Attrs().All() {
-		name := Str(ev.Intern.Lookup(a.Sym), pos)
+		name := Str(ev.symbolName(a.Sym), pos)
 		out[i] = Attr{Sym: a.Sym, Value: lazyCall(args[0], pos, name, a.Value)}
 	}
 	return Attrs(&AttrSet{out}), nil
@@ -239,7 +227,7 @@ func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err != nil {
 		return nil, err
 	}
-	values := map[data.Symbol][]*Value{}
+	values := map[Symbol][]*Value{}
 	for _, el := range list {
 		set, err := ev.forceAttrs(el, pos)
 		if err != nil {
@@ -251,7 +239,7 @@ func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	}
 	out := make([]Attr, 0, len(values))
 	for sym, vs := range values {
-		name := Str(ev.Intern.Lookup(sym), pos)
+		name := Str(ev.symbolName(sym), pos)
 		out = append(out, Attr{Sym: sym, Value: lazyCall(args[0], pos, name, List(vs...))})
 	}
 	return Attrs(newAttrSet(out)), nil
@@ -294,7 +282,7 @@ func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 			break
 		}
 	}
-	return ev.set(map[string]*Value{"name": Str(name, pos), "version": Str(version, pos)}), nil
+	return ev.AttrsOf(map[string]*Value{"name": Str(name, pos), "version": Str(version, pos)}), nil
 }
 
 func builtinGroupBy(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -306,7 +294,7 @@ func builtinGroupBy(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	groups := map[data.Symbol][]*Value{}
+	groups := map[Symbol][]*Value{}
 	for _, el := range list {
 		key, err := ev.call(f, pos, el)
 		if err != nil {
@@ -316,7 +304,7 @@ func builtinGroupBy(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 		if err != nil {
 			return nil, err
 		}
-		sym := ev.Intern.Intern(name)
+		sym := ev.Intern(name)
 		groups[sym] = append(groups[sym], el)
 	}
 	out := make([]Attr, 0, len(groups))

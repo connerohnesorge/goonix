@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
@@ -41,7 +40,7 @@ func unpackErr(format string, args ...any) error {
 	return fmt.Errorf("builtin:unpack: "+format, args...)
 }
 
-func (b *Builder) buildBuiltinUnpack(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) buildBuiltinUnpack(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string) error {
 	srcsText, ok := d.Env["srcs"]
 	if !ok {
 		return unpackErr("derivation has no 'srcs'")

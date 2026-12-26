@@ -10,8 +10,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // Package is a derivation that an expression has for the user to instantiate
@@ -57,12 +55,12 @@ func (f *packageFinder) find(v *Value, depth int) error {
 	}
 	switch v.Kind {
 	case VKAttrs:
-		all := v.Attrs().Has(f.ev.Intern.Intern("_combineChannels"))
+		all := v.Attrs().Has(f.ev.Intern("_combineChannels"))
 		for _, name := range f.ev.sortedNames(v.Attrs()) {
 			if !attrPathRe.MatchString(name) {
 				continue
 			}
-			if err := f.member(v.Attrs().Get(f.ev.Intern.Intern(name)).Value, all, depth); err != nil {
+			if err := f.member(v.Attrs().Get(f.ev.Intern(name)).Value, all, depth); err != nil {
 				return err
 			}
 		}
@@ -96,7 +94,7 @@ func (f *packageFinder) member(v *Value, all bool, depth int) error {
 	if err != nil || v.Kind != VKAttrs {
 		return err
 	}
-	b := v.Attrs().Get(f.ev.Intern.Intern("recurseForDerivations"))
+	b := v.Attrs().Get(f.ev.Intern("recurseForDerivations"))
 	if b == nil {
 		return nil
 	}
@@ -149,7 +147,7 @@ func (p Package) DrvPath(ev *Evaluator) (string, error) {
 		return "", err
 	}
 	drvPath := path.Clean(s.Text())
-	if _, err := (store.Config{StoreDir: ev.Effects.StoreDir()}).ParseAbsolute(drvPath); err != nil {
+	if _, err := ev.store.config().ParseAbsolute(drvPath); err != nil {
 		return "", fmt.Errorf("path '%s' is not in the Nix store", s.Text())
 	}
 	if !strings.HasSuffix(drvPath, ".drv") {
@@ -170,7 +168,7 @@ func (p Package) OutputName(ev *Evaluator, drvPath string) (string, error) {
 
 // value evaluates an attribute. missing is the error when there is none.
 func (p Package) value(ev *Evaluator, name, missing string) (*Value, error) {
-	b := p.set.Attrs().Get(ev.Intern.Intern(name))
+	b := p.set.Attrs().Get(ev.Intern(name))
 	if b == nil {
 		return nil, errors.New(missing)
 	}

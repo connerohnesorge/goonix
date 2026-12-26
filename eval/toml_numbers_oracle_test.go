@@ -21,7 +21,7 @@ func TestTOMLNumbersMatchNix(t *testing.T) {
 		1. .5 1.e5 1_.5 1._5 1.5_ 1e_5 1e5_ 1e05 1E-5 1.5e1_0 00.5 -0.0 1_000.0_1 1e 1e5.5
 		inf +inf -inf nan -nan Inf infinity`) {
 		src := fmt.Sprintf("(builtins.fromTOML \"v = %s\").v", n)
-		got, want := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}), nixResult(src)
+		got, want := goonixResult(src, eval.Store{ReadOnly: true}), nixResult(src)
 		if strings.HasPrefix(got, "error") && strings.HasPrefix(want, "error") {
 			continue
 		}

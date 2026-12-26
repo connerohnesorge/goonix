@@ -32,7 +32,7 @@ func TestEndlessRecursionMatchesNix(t *testing.T) {
 		"let f = x: " + strings.Repeat("(", 150) + "f x" + strings.Repeat(").a", 150) + "; in f 1",
 	} {
 		want := nixResult(src)
-		if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
+		if got := goonixResult(src, eval.Store{ReadOnly: true}); got != want {
 			t.Errorf("%.300s\ngoonix %.300s\nNix    %.300s", src, got, want)
 		}
 	}
@@ -44,7 +44,7 @@ func TestEndlessXMLMatchesNix(t *testing.T) {
 	oracle.RequireNix224(t)
 	const src = `let a = [ a ]; in builtins.toXML a`
 	want := nixCommandResult(exec.Command("sh", "-c", `ulimit -s 8192 && exec nix-instantiate --eval --strict -E "$0"`, src))
-	if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
+	if got := goonixResult(src, eval.Store{ReadOnly: true}); got != want {
 		t.Errorf("goonix %.300s\nNix    %.300s", got, want)
 	}
 }
@@ -59,7 +59,7 @@ func TestDeepValues(t *testing.T) {
 		`builtins.deepSeq (builtins.foldl' (a: _: [ a ]) [ ] (builtins.genList (x: x) 80000)) 1`:                      "1",
 		`builtins.stringLength (builtins.toJSON (builtins.foldl' (a: _: [ a ]) [ ] (builtins.genList (x: x) 75000)))`: "150002",
 	} {
-		if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
+		if got := goonixResult(src, eval.Store{ReadOnly: true}); got != want {
 			t.Errorf("%s: %.300s, want %s", src, got, want)
 		}
 	}
@@ -67,7 +67,7 @@ func TestDeepValues(t *testing.T) {
 	// Nix gives the same, but not for an argument of this length.
 	src := "1" + strings.Repeat(" + 1", 1000000)
 	want := "error: stack overflow (possible infinite recursion)"
-	if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
+	if got := goonixResult(src, eval.Store{ReadOnly: true}); got != want {
 		t.Errorf("1 + 1 + ...: %.300s, want %s", got, want)
 	}
 }

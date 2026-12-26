@@ -25,7 +25,7 @@ func TestSubstituteHelloFromCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	t.Cleanup(func() { _ = local.ChmodStoreTreeWritable(root) })
+	t.Cleanup(func() { _ = local.RemoveStoreTree(root) })
 	c := substituter.NewClient(substituter.Config{})
 	path := hello
 	ok, err := c.TrySubstitute(context.Background(), st, path)

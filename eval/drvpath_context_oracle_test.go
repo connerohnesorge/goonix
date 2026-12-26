@@ -19,7 +19,7 @@ func TestDrvPathStringContextMatchesNix(t *testing.T) {
 	}
 	for _, expr := range cases {
 		want := lay.EvalRaw(t, expr)
-		got := evalPkgsExprString(t, expr)
+		got := evalString(t, expr)
 		if want != got {
 			t.Fatalf("%s\nnix=%s\ngo=%s", expr, want, got)
 		}
@@ -35,7 +35,7 @@ func TestDrvPathStringContextMatchesNix(t *testing.T) {
 	}
 	for _, expr := range hashCases {
 		want := nixInstantiateDrv(t, lay, expr)
-		got := evalPkgsExprString(t, "("+expr+").drvPath")
+		got := evalString(t, "("+expr+").drvPath")
 		if want != got {
 			t.Fatalf("drvPath\nexpr=%s\nnix=%s\ngo=%s", expr, want, got)
 		}
@@ -47,7 +47,7 @@ func TestDrvPathStringContextMatchesNix(t *testing.T) {
 	}
 
 	toFileExpr := `let d = derivation { name = "d"; system = "x86_64-linux"; builder = "/bin/sh"; }; in builtins.toFile "f" d.drvPath`
-	_, goErr := evalPkgsExprStringAllowError(t, toFileExpr)
+	_, goErr := evalStringErr(t, toFileExpr)
 	if goErr == nil {
 		t.Fatal("toFile of a drvPath must fail")
 	}
@@ -62,7 +62,7 @@ func nixInstantiateDrv(t *testing.T, lay oracle.Layout, expr string) string {
 	t.Helper()
 	args := append(lay.InstantiateArgs(), "-E", expr)
 	cmd := exec.Command("nix-instantiate", args...)
-	cmd.Env = lay.HermeticEnv()
+	cmd.Env = oracle.HermeticEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("nix-instantiate: %v\n%s", err, out)

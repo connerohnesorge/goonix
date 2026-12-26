@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/nix-community/go-nix/pkg/storepath"
 )
 
 func TestParseAbsoluteDefault(t *testing.T) {
@@ -40,7 +41,7 @@ func TestCustomStoreDir(t *testing.T) {
 	if got != want {
 		t.Fatalf("Rewrite = %q, want %q", got, want)
 	}
-	sp, err := store.ParseRelative(rel)
+	sp, err := storepath.FromString(rel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestMakeAbsolute(t *testing.T) {
 
 func spDigest(t *testing.T, rel string) []byte {
 	t.Helper()
-	sp, err := store.ParseRelative(rel)
+	sp, err := storepath.FromString(rel)
 	if err != nil {
 		t.Fatal(err)
 	}

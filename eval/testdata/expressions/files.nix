@@ -365,3 +365,10 @@ builtins.path { path = DIR/file; recursive = false; }
 builtins.path { path = DIR/file; name = "bad name"; sha256 = "0000000000000000000000000000000000000000000000000000"; }
 import DIR/loop2
 import DIR/loop
+import DIR/interp.nix
+builtins.typeOf (DIR/sub + "/b")
+builtins.typeOf ("pre-" + DIR/file)
+builtins.getContext ("pre-" + DIR/file)
+builtins.getContext (DIR + "/b")
+DIR + (derivation { name = "x"; system = "x"; builder = "b"; }).outPath
+let p = DIR/file; s = "${p}"; in { context = builtins.getContext s; inherit s; literal = toString p; literalContext = builtins.getContext (toString p); }

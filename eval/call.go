@@ -7,7 +7,6 @@ package eval
 import (
 	"slices"
 
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -44,7 +43,7 @@ func (ev *Evaluator) call(f *Value, pos parser.Pos, args ...*Value) (*Value, err
 			used = b.Arity - (len(all) - len(args))
 			f, err = b.Fn(ev, pos, all[:b.Arity])
 		case VKAttrs:
-			functor := f.Attrs().Get(ev.Intern.Intern("__functor"))
+			functor := f.Attrs().Get(ev.Intern("__functor"))
 			if functor == nil {
 				return nil, ev.notFunction(pos, f)
 			}
@@ -86,9 +85,6 @@ func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
 
 func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*Value, error) {
 	fn := l.Expr
-	if statsOn {
-		countLambda(fn.Body.Pos())
-	}
 	env := l.Env.extend()
 	if fn.Formals == nil {
 		env.bind(ev.symbol(fn.ArgSym, fn.Arg), arg)
@@ -105,7 +101,7 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 	used := 0
 	scope := scopeFiller{ev: ev, env: env, defines: fn.Formals.Has}
 	bind := func(a Attr) { env.bind(a.Sym, a.Value) }
-	var missing *data.Symbol // the oldest one
+	var missing *Symbol // the oldest one
 	for i := range fn.Formals.Params {
 		p := &fn.Formals.Params[i]
 		sym := ev.symbol(p.Sym, p.Name)
@@ -120,12 +116,12 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 		}
 	}
 	if missing != nil {
-		return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), ev.Intern.Lookup(*missing))
+		return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), ev.symbolName(*missing))
 	}
 	scope.finish(bind)
 	if !fn.Formals.Ellipsis && used != set.Attrs().Len() {
 		for _, a := range set.Attrs().All() {
-			name := ev.Intern.Lookup(a.Sym)
+			name := ev.symbolName(a.Sym)
 			if !fn.Formals.Has(name) {
 				return nil, evalErr(fn.P, "function '%s' called with unexpected argument '%s'", lambdaName(fn), parser.QuoteAttrName(name))
 			}

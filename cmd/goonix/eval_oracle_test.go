@@ -27,7 +27,7 @@ func runIn(t *testing.T, dir, stdin, bin string, args ...string) cliResult {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(oracle.Layout{}.HermeticEnv(), "NIX_PATH=", "PWD="+dir, asCommand+"=1", "GOCOVERDIR="+os.Getenv("GOCOVERDIR"))
+	cmd.Env = append(oracle.HermeticEnv(), "NIX_PATH=", "PWD="+dir, asCommand+"=1", "GOCOVERDIR="+os.Getenv("GOCOVERDIR"))
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

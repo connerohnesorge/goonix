@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -16,7 +14,7 @@ import (
 func TestPrepareNativeSpawnMatchesNovaNix(t *testing.T) {
 	const storeDir = `C:\nix\store`
 	out := "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-pkg"
-	d := &gonixdrv.Derivation{
+	d := &store.Derivation{
 		Builder:   "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bash/usr/bin/bash.exe",
 		Arguments: []string{"-e", "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-setup.sh"},
 		Env: map[string]string{
@@ -28,7 +26,7 @@ func TestPrepareNativeSpawnMatchesNovaNix(t *testing.T) {
 			"passAsFile": "big",
 			"big":        "see /nix/store/dddddddddddddddddddddddddddddddd-x",
 		},
-		Outputs: map[string]*gonixdrv.Output{"out": {Path: out}},
+		Outputs: map[string]*store.Output{"out": {Path: out}},
 	}
 	physOut := storeDir + `\0123456789abcdfghijklmnpqrsvwxyz-pkg`
 	b := &Builder{}

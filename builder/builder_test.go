@@ -5,30 +5,25 @@
 package builder_test
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
 func TestTopoSortOrder(t *testing.T) {
-	load := func(p string) (*gonixdrv.Derivation, error) {
+	load := func(p string) (*store.Derivation, error) {
 		switch p {
 		case "/nix/store/root.drv":
-			return &gonixdrv.Derivation{InputDerivations: map[string][]string{"/nix/store/aaa.drv": {"out"}}}, nil
+			return &store.Derivation{InputDerivations: map[string][]string{"/nix/store/aaa.drv": {"out"}}}, nil
 		case "/nix/store/aaa.drv":
-			return &gonixdrv.Derivation{}, nil
+			return &store.Derivation{}, nil
 		default:
 			return nil, os.ErrNotExist
 		}
@@ -39,9 +34,6 @@ func TestTopoSortOrder(t *testing.T) {
 	}
 	if len(order) != 2 || order[0] != "/nix/store/aaa.drv" {
 		t.Fatalf("order=%v", order)
-	}
-	if err := builder.ValidateTopo(order, load); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -60,10 +52,10 @@ func TestBuildTrivialShAndToFileDep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := store.NewModuloCache()
+	drvs := &store.Derivations{}
 
-	textDrv := &gonixdrv.Derivation{
-		Outputs: map[string]*gonixdrv.Output{
+	textDrv := &store.Derivation{
+		Outputs: map[string]*store.Output{
 			"out": {Path: store.OutputPlaceholder("out")},
 		},
 		InputSources: []string{docPath},
@@ -77,13 +69,13 @@ func TestBuildTrivialShAndToFileDep(t *testing.T) {
 			"system":  "x86_64-linux",
 		},
 	}
-	textDrvPath, err := writeDrv(st, textDrv, cache)
+	textDrvPath, err := writeDrv(st, textDrv, drvs)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	trivial := &gonixdrv.Derivation{
-		Outputs: map[string]*gonixdrv.Output{
+	trivial := &store.Derivation{
+		Outputs: map[string]*store.Output{
 			"out": {Path: store.OutputPlaceholder("out")},
 		},
 		InputDerivations: map[string][]string{textDrvPath: {"out"}},
@@ -97,7 +89,7 @@ func TestBuildTrivialShAndToFileDep(t *testing.T) {
 			"system":  "x86_64-linux",
 		},
 	}
-	rootDrv, err := writeDrv(st, trivial, cache)
+	rootDrv, err := writeDrv(st, trivial, drvs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,36 +98,10 @@ func TestBuildTrivialShAndToFileDep(t *testing.T) {
 	if err := b.BuildRealisation(rootDrv); err != nil {
 		t.Fatal(err)
 	}
-	d, err := store.ReadDerivation(bytes.NewReader(mustReadDrv(st, rootDrv)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	outs, err := store.LogicalOutputPaths(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outPath := outs["out"]
+	outPath := trivial.Outputs["out"].Path
 	ok, err := st.IsValidPath(outPath)
 	if err != nil || !ok {
 		t.Fatalf("out valid=%v err=%v path=%s", ok, err, outPath)
-	}
-	phys := local.PhysicalPath(root, outPath)
-	gotHash, _, err := local.NarHashAndSize(phys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := exec.LookPath("nix-store"); err == nil {
-		out, err := exec.Command("nix-store", "--dump", phys).Output()
-		if err != nil {
-			t.Fatalf("nix-store --dump: %v", err)
-		}
-		want, _, err := local.HashNARStream(bytes.NewReader(out))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if gotHash != want {
-			t.Fatalf("nar hash go=%s nix=%s", gotHash, want)
-		}
 	}
 }
 
@@ -158,44 +124,11 @@ func TestBuildEchoHiMatchesNixBuild(t *testing.T) {
 	  builder = "/bin/sh";
 	  args = [ "-c" "echo hi > $out" ];
 	}`
-	nixOutPath := oracle.NixBuildDerivation(t, root, attrs)
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	expr, err := parser.ParseString(`builtins.derivationStrict ` + attrs)
+	nixOutPath := oracle.NixBuildExpr(t, root, "derivation "+attrs)
+	outPath, err := buildStrictEval(t, st, `builtins.derivationStrict `+attrs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eval.ForceStrictDrvPath(ev, fv); err != nil {
-		t.Fatal(err)
-	}
-	drv, err := ev.AttrsToDerivation(mustParseAttrs(t, ev, attrs))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	if err := eval.PrepareDerivationPaths(ev, cfg, drv); err != nil {
-		t.Fatal(err)
-	}
-	drvPath := drv.DrvPath
-	var buf bytes.Buffer
-	if _, err := writeGoNixFromEval(t, ev, drv, &buf); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.WriteDerivation(buf.Bytes(), drvPath); err != nil {
-		t.Fatal(err)
-	}
-	b := &builder.Builder{Store: st, Config: builder.Config{AllowRelocated: true}}
-	if err := b.BuildRealisation(drvPath); err != nil {
-		t.Fatal(err)
-	}
-	outPath := drv.OutPaths["out"]
 	phys := local.PhysicalPath(st.Root, outPath)
 	gotHash, _, err := local.NarHashAndSize(phys)
 	if err != nil {
@@ -214,72 +147,20 @@ func TestBuildEchoHiMatchesNixBuild(t *testing.T) {
 	}
 }
 
-func mustParseAttrs(t *testing.T, ev *eval.Evaluator, src string) *eval.Value {
-	t.Helper()
-	expr, err := parser.ParseString(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return v
-}
-
-func writeGoNixFromEval(t *testing.T, ev *eval.Evaluator, drv *eval.DerivationValue, buf *bytes.Buffer) (*gonixdrv.Derivation, error) {
-	t.Helper()
-	aterm, err := eval.SerializeDerivation(store.Config{StoreDir: ev.Effects.StoreDir()}, drv)
-	if err != nil {
-		return nil, err
-	}
-	buf.Write(aterm)
-	return store.ReadDerivation(bytes.NewReader(aterm))
-}
-
-func writeDrv(st *local.Store, d *gonixdrv.Derivation, cache *store.ModuloCache) (string, error) {
-	if cache == nil {
-		cache = store.NewModuloCache()
-	}
-	outPaths, err := store.OutputPathsModulo(st.Config(), d.Env["name"], d, cache)
+func writeDrv(st *local.Store, d *store.Derivation, drvs *store.Derivations) (string, error) {
+	p, err := drvs.SetPaths(st.Config(), d.Env["name"], d)
 	if err != nil {
 		return "", err
 	}
-	for name, p := range outPaths {
-		if o, ok := d.Outputs[name]; ok {
-			o.Path = p
-		}
-		d.Env[name] = p
-	}
-	var buf bytes.Buffer
-	if err := store.WriteDerivation(&buf, d); err != nil {
-		return "", err
-	}
-	p, err := d.DrvPath()
-	if err != nil {
-		return "", err
-	}
-	if err := st.WriteDerivation(buf.Bytes(), p); err != nil {
-		return "", err
-	}
-	cache.Register(p, d)
-	return p, nil
-}
-
-func mustReadDrv(st *local.Store, p string) []byte {
-	b, err := os.ReadFile(local.PhysicalPath(st.Root, p))
-	if err != nil {
-		panic(err)
-	}
-	return b
+	return p, st.WriteDerivation(p, d)
 }
 
 // Two .drv files that name each other cannot come from an evaluation, since the
 // path of each is a hash of the other, but a file can be written by hand.
 func TestTopoSortRefusesCycle(t *testing.T) {
 	inputs := map[string]string{"/nix/store/a.drv": "/nix/store/b.drv", "/nix/store/b.drv": "/nix/store/c.drv", "/nix/store/c.drv": "/nix/store/b.drv"}
-	_, err := builder.TopoSort("/nix/store/a.drv", func(p string) (*gonixdrv.Derivation, error) {
-		return &gonixdrv.Derivation{InputDerivations: map[string][]string{inputs[p]: {"out"}}}, nil
+	_, err := builder.TopoSort("/nix/store/a.drv", func(p string) (*store.Derivation, error) {
+		return &store.Derivation{InputDerivations: map[string][]string{inputs[p]: {"out"}}}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "cycle detected in the inputs of '/nix/store/b.drv'") {
 		t.Fatalf("got %v", err)

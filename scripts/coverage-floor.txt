@@ -7,7 +7,6 @@ fetch 46.5
 internal/oracle 19.2
 parser 86.0
 store 69.0
-store/drvshow 20.4
 store/local 71.3
 store/place 76.5
 substituter 94.4

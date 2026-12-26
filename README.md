@@ -51,20 +51,19 @@ The versions are in `internal/nixversion` and `internal/oracle/pins.go`. See [CO
 
 ## Layout
 
-| Package | Phase | Role |
-|---------|-------|------|
-| `parser/` | 1 | Hand-written lexer/parser + `--parse` printer |
-| `data/` | 3 | Symbols, and the prototype values (see [values.md](docs/decisions/values.md)) |
-| `store/` | 4a | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
-| `store/place/` | 4a | Writing objects into a store directory |
-| `store/local/` | 4b | On-disk store + `modernc.org/sqlite` metadata |
-| `eval/` | 2 / 2b | Lazy evaluator, builtins and search path |
-| `fetch/` | — | Git, Mercurial, tarball and file fetchers |
-| `substituter/` | 6 | HTTP binary cache client |
-| `builder/` | 5 | Linux sandbox, native Windows builds, `builtin:fetchurl` |
-| `cmd/goonix` | — | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |
-| `pkgs/windows` | — | The packages for native Windows builds, from NovaNix |
-| `ladder/` | 7 / 13 | Integration tests vs committed goldens |
+| Package | Role |
+|---------|------|
+| `parser/` | Hand-written lexer/parser + `--parse` printer |
+| `store/` | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
+| `store/place/` | Writing objects into a store directory |
+| `store/local/` | On-disk store + `modernc.org/sqlite` metadata |
+| `eval/` | Lazy evaluator, builtins and search path |
+| `fetch/` | Git, Mercurial, tarball and file fetchers |
+| `substituter/` | HTTP binary cache client |
+| `builder/` | Linux sandbox, native Windows builds, `builtin:fetchurl` |
+| `cmd/goonix` | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |
+| `pkgs/windows` | The packages for native Windows builds, from NovaNix |
+| `ladder/` | Integration tests vs committed goldens |
 
 ## Oracle pair
 

@@ -297,7 +297,7 @@ func (c langCase) eval(xml bool) (string, error) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	v, err := ev.EvalWithBuiltins(expr)
+	v, err := ev.Eval(expr)
 	if err != nil {
 		return "", err
 	}

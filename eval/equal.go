@@ -103,7 +103,7 @@ func (ev *Evaluator) derivationOutPaths(a, b *Value) (outA, outB *Value, err err
 			return nil, nil, err
 		}
 	}
-	out := ev.Intern.Intern("outPath")
+	out := ev.Intern("outPath")
 	if x, y := a.Attrs().Get(out), b.Attrs().Get(out); x != nil && y != nil {
 		return x.Value, y.Value, nil
 	}
@@ -202,10 +202,10 @@ func (ev *Evaluator) assertEqual(a, b *Value, pos parser.Pos) error {
 			if x.Sym != y.Sym {
 				if !b.Attrs().Has(x.Sym) {
 					return thrownErr(pos, "attribute name '%s' is contained in '%s', but not in '%s'",
-						parser.QuoteAttrName(ev.Intern.Lookup(x.Sym)), ev.errorPrint(a), ev.errorPrint(b))
+						parser.QuoteAttrName(ev.symbolName(x.Sym)), ev.errorPrint(a), ev.errorPrint(b))
 				}
 				return thrownErr(pos, "attribute name '%s' is missing in '%s', but is contained in '%s'",
-					parser.QuoteAttrName(ev.Intern.Lookup(y.Sym)), ev.errorPrint(a), ev.errorPrint(b))
+					parser.QuoteAttrName(ev.symbolName(y.Sym)), ev.errorPrint(a), ev.errorPrint(b))
 			}
 			if err := ev.assertEqualElems(x.Value, y.Value, pos); err != nil {
 				return err

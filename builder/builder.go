@@ -8,13 +8,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -23,17 +20,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/nixbase32"
-	"github.com/nix-community/go-nix/pkg/nixhash"
-	"github.com/ulikunitz/xz"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
-	storeplace "github.com/connerohnesorge/goonix/store/place"
-	"github.com/connerohnesorge/goonix/substituter"
 )
 
 // errMountFallback signals that the sandbox could not be set up. runBuilder may
@@ -42,7 +33,7 @@ import (
 var errMountFallback = errors.New("mount namespace unavailable")
 
 // Loader loads derivations by store path.
-type Loader func(drvPath string) (*gonixdrv.Derivation, error)
+type Loader func(drvPath string) (*store.Derivation, error)
 
 // Substituter tries binary-cache substitution before building.
 type Substituter interface {
@@ -139,7 +130,7 @@ func (b *Builder) Build(targets ...Target) error {
 	}
 	defer unlock()
 	if b.Load == nil {
-		b.Load = func(p string) (*gonixdrv.Derivation, error) {
+		b.Load = func(p string) (*store.Derivation, error) {
 			f, err := os.Open(local.PhysicalPath(b.Store.Root, p))
 			if err != nil {
 				return nil, err
@@ -162,7 +153,7 @@ func (b *Builder) Build(targets ...Target) error {
 }
 
 // run runs the builder of d, and calls started as soon as it runs.
-func (b *Builder) run(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, started func()) error {
+func (b *Builder) run(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string, started func()) error {
 	switch {
 	case d.Builder == builtinUnpack:
 		started()
@@ -209,310 +200,7 @@ func (b *Builder) trySubstitutePath(ctx context.Context, p string) bool {
 	return ok
 }
 
-func isFixedOutput(d *gonixdrv.Derivation) bool {
-	if len(d.Outputs) != 1 {
-		return false
-	}
-	o, ok := d.Outputs["out"]
-	return ok && o != nil && o.HashAlgorithm != ""
-}
-
-func (b *Builder) buildFetchurl(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
-	physOuts := map[string]string{"out": local.PhysicalPath(b.Store.Root, outPaths["out"])}
-	if err := local.RemoveStoreTree(physOuts["out"]); err != nil {
-		return err
-	}
-	if err := b.fetchFixedOutputURL(ctx, drvPath, d, physOuts["out"]); err != nil {
-		return err
-	}
-	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, physOuts)
-}
-
-// checkFixedOutput compares the file or tree at phys with the hash that d
-// specifies. It must pass before the output is registered: a registered path
-// is trusted by every later build.
-func checkFixedOutput(drvPath string, d *gonixdrv.Derivation, outPath, phys string) error {
-	want := d.Outputs["out"].Hash
-	// The output says it all. The attributes are in __json when the derivation
-	// has structured attributes.
-	mode, algo, ok := strings.Cut(d.Outputs["out"].HashAlgorithm, ":")
-	if !ok {
-		mode, algo = "", mode
-	}
-	var err error
-	switch mode {
-	case "":
-		err = local.VerifyFlatOutput(phys, want, algo)
-	case "r":
-		err = local.VerifyRecursiveOutput(phys, want)
-	case "text":
-		err = verifyTextOutput(outPath, phys, want, algo)
-	case "git":
-		err = local.VerifyGitOutput(phys, want, algo)
-	default:
-		return fmt.Errorf("unknown hash method '%s' in '%s'", mode, drvPath)
-	}
-	if err != nil {
-		return fixedOutputHashError(drvPath, algo, want, err)
-	}
-	return nil
-}
-
-func fixedOutputHashError(drvPath, algo, want string, err error) error {
-	var mm *local.OutputHashMismatch
-	if !errors.As(err, &mm) {
-		return err
-	}
-	spec, err1 := sriFromBase16(algo, want)
-	got, err2 := sriFromBase16(algo, mm.GotBase16)
-	if err1 != nil || err2 != nil {
-		spec, got = want, mm.GotBase16
-	}
-	return &statusError{statusHashMismatch, fmt.Errorf("hash mismatch in fixed-output derivation '%s':\n  specified: %s\n     got:    %s", drvPath, spec, got)}
-}
-
-func sriFromBase16(algo, base16 string) (string, error) {
-	algo = strings.TrimPrefix(algo, "text:")
-	algo = strings.TrimPrefix(algo, "git:")
-	if algo == "" {
-		algo = "sha256"
-	}
-	raw, err := hex.DecodeString(base16)
-	if err != nil {
-		return "", err
-	}
-	var kind nixhash.Algorithm
-	switch algo {
-	case "md5":
-		kind = nixhash.MD5
-	case "sha1":
-		kind = nixhash.SHA1
-	case "sha256":
-		kind = nixhash.SHA256
-	case "sha512":
-		kind = nixhash.SHA512
-	default:
-		return "", fmt.Errorf("unknown hash algorithm '%s'", algo)
-	}
-	h, err := nixhash.NewHash(kind, raw)
-	if err != nil {
-		return "", err
-	}
-	return h.Format(nixhash.SRI, true), nil
-}
-
-func verifyTextOutput(logical, phys, want, algo string) error {
-	fi, err := os.Lstat(phys)
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() || fi.Mode()&0o111 != 0 {
-		return fmt.Errorf("output path '%s' should be a non-executable regular file since recursive hashing is not enabled (one of outputHashMode={flat,text} is true)", logical)
-	}
-	raw := strings.TrimPrefix(algo, "text:")
-	if raw == "" {
-		raw = "sha256"
-	}
-	return local.VerifyFlatOutput(phys, want, raw)
-}
-
-func (b *Builder) fetchFixedOutputURL(ctx context.Context, drvPath string, d *gonixdrv.Derivation, phys string) error {
-	urls := fetchURLs(d)
-	if len(urls) == 0 {
-		return fmt.Errorf("fixed-output fetchurl missing url")
-	}
-	// NovaNix's `urls` list: try each in order, and move on after any
-	// failure, including a download whose hash is wrong. The last URL's
-	// outcome is what the caller verifies and reports.
-	var errs []string
-	for i, rawURL := range urls {
-		err := b.fetchOneURL(ctx, d, rawURL, phys)
-		if err == nil && i < len(urls)-1 {
-			err = checkFixedOutput(drvPath, d, d.Outputs["out"].Path, phys)
-		}
-		if err == nil {
-			return nil
-		}
-		_ = local.RemoveStoreTree(phys)
-		if len(urls) == 1 {
-			return err
-		}
-		errs = append(errs, fmt.Sprintf("%s: %v", rawURL, err))
-	}
-	return fmt.Errorf("builtin:fetchurl: every URL failed:\n%s", strings.Join(errs, "\n"))
-}
-
-// fetchURLs is the derivation's `urls` (whitespace-separated, as NovaNix's
-// fetchurl writes it) or, without one, its `url`.
-func fetchURLs(d *gonixdrv.Derivation) []string {
-	if v, ok := d.Env["urls"]; ok {
-		return strings.FieldsFunc(v, func(r rune) bool {
-			return r < 0x80 && (r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v')
-		})
-	}
-	if v := d.Env["url"]; v != "" {
-		return []string{v}
-	}
-	return nil
-}
-
-// fetchAttempts and fetchRetryBase are NovaNix's per-URL retry policy for
-// transient failures: five attempts, exponential backoff from 250ms.
-const (
-	fetchAttempts  = 5
-	fetchRetryBase = 250 * time.Millisecond
-)
-
-type transientFetchError struct{ err error }
-
-func (e transientFetchError) Error() string { return e.err.Error() }
-
-func (b *Builder) fetchOneURL(ctx context.Context, d *gonixdrv.Derivation, rawURL, phys string) error {
-	var err error
-	for attempt := 0; attempt < fetchAttempts; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return context.Cause(ctx)
-			case <-time.After(fetchRetryBase << (attempt - 1)):
-			}
-		}
-		err = b.fetchOneURLOnce(ctx, d, rawURL, phys)
-		var te transientFetchError
-		if err == nil || !errors.As(err, &te) {
-			return err
-		}
-		_ = local.RemoveStoreTree(phys)
-	}
-	return err
-}
-
-// transientStatus reports whether an HTTP status is worth retrying: server
-// errors and 408/429, but not the 5xx codes that cannot change on retry.
-func transientStatus(code int) bool {
-	switch code {
-	case 408, 429:
-		return true
-	case 501, 505, 511:
-		return false
-	}
-	return code >= 500
-}
-
-func (b *Builder) fetchOneURLOnce(ctx context.Context, d *gonixdrv.Derivation, rawURL, phys string) error {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return err
-	}
-	var r io.ReadCloser
-	switch u.Scheme {
-	case "file":
-		f, err := os.Open(fileURLPath(u))
-		if err != nil {
-			return err
-		}
-		r = f
-	default:
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return transientFetchError{err}
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			err := fmt.Errorf("fetchurl HTTP %s", resp.Status)
-			if transientStatus(resp.StatusCode) {
-				return transientFetchError{err}
-			}
-			return err
-		}
-		r = resp.Body
-	}
-	defer r.Close()
-	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
-		return err
-	}
-	body := &fetchReader{r: r}
-	if d.Env["unpack"] == "1" {
-		if err := unpackFetched(body, rawURL, phys); err != nil {
-			return body.wrap(err)
-		}
-	} else {
-		f, err := os.OpenFile(phys, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(f, body)
-		if closeErr := f.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			return body.wrap(err)
-		}
-	}
-	if d.Env["executable"] == "1" {
-		fi, err := os.Lstat(phys)
-		if err != nil {
-			return err
-		}
-		if fi.Mode().IsRegular() {
-			if err := storeplace.MarkExecutable(phys); err != nil {
-				return err
-			}
-		}
-	}
-	return local.MakeReadOnly(phys)
-}
-
-// unpackFetched restores a downloaded NAR at phys, as builtin:fetchurl does
-// for `unpack`. Like Nix, only a .xz URL is decompressed.
-func unpackFetched(r io.Reader, rawURL, phys string) error {
-	if strings.HasSuffix(rawURL, ".xz") {
-		xr, err := xz.NewReader(r)
-		if err != nil {
-			return err
-		}
-		r = xr
-	}
-	return local.RestoreNAR(r, phys)
-}
-
-// fetchReader remembers whether reading the download failed, so that only a
-// broken transfer is retried and not, for example, a full disk.
-type fetchReader struct {
-	r   io.Reader
-	err error
-}
-
-func (f *fetchReader) Read(p []byte) (int, error) {
-	n, err := f.r.Read(p)
-	if err != nil && err != io.EOF {
-		f.err = err
-	}
-	return n, err
-}
-
-func (f *fetchReader) wrap(err error) error {
-	if err != nil && f.err != nil {
-		return transientFetchError{err}
-	}
-	return err
-}
-
-// fileURLPath is the local path of a file:// URL. On Windows the URL path of
-// file:///C:/x is /C:/x, and the leading slash is not part of the path.
-func fileURLPath(u *url.URL) string {
-	p := u.Path
-	if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
-		p = p[1:]
-	}
-	return filepath.FromSlash(p)
-}
-
-func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, started func()) error {
+func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string, started func()) error {
 	if nativeBuilds {
 		return b.runNativeBuilder(ctx, drvPath, d, outPaths, started)
 	}
@@ -561,7 +249,7 @@ func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *gonixdrv.De
 
 // buildInSandbox runs the builder of d in a sandbox and moves the outputs in
 // physOuts to their physical paths.
-func (b *Builder) buildInSandbox(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string, tmpDir string, started func()) error {
+func (b *Builder) buildInSandbox(ctx context.Context, drvPath string, d *store.Derivation, outPaths, physOuts map[string]string, tmpDir string, started func()) error {
 	inputs, err := b.inputClosure(d)
 	if err != nil {
 		return err
@@ -641,7 +329,7 @@ func checkBuiltOutput(drvPath, name, logical, phys string) error {
 
 // buildRelocated runs the builder of d without a sandbox, against the physical
 // store. Tests use it where there are no user namespaces.
-func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string, started func()) error {
+func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *store.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string, started func()) error {
 	rewrite := func(s string) string { return b.rewriteValuePhys(s, d, outPaths, physOuts) }
 	args := make([]string, 0, len(d.Arguments))
 	for _, a := range d.Arguments {
@@ -734,7 +422,7 @@ func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]strin
 // registerRunOutputs scans, checks and registers the outputs in missing, which
 // are at physOuts, or removes them. The other outputs in outPaths were valid
 // before the build.
-func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) error {
+func (b *Builder) registerRunOutputs(drvPath string, d *store.Derivation, outPaths, missing, physOuts map[string]string) error {
 	infos, err := b.scanOutputs(d, outPaths, missing, physOuts)
 	var order []string
 	if err == nil {
@@ -764,23 +452,8 @@ func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, out
 	return nil
 }
 
-// fixedContentAddress is the content address of the output of d, which has a
-// fixed hash.
-func fixedContentAddress(d *gonixdrv.Derivation) (string, error) {
-	out := d.Outputs["out"]
-	hash, err := hex.DecodeString(out.Hash)
-	if err != nil {
-		return "", err
-	}
-	method := out.HashAlgorithm
-	if !strings.HasPrefix(method, "text:") {
-		method = "fixed:" + method
-	}
-	return method + ":" + nixbase32.EncodeToString(hash), nil
-}
-
 // scanOutputs gives the outputs in missing their final metadata and reads them.
-func (b *Builder) scanOutputs(d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) (map[string]local.PathMeta, error) {
+func (b *Builder) scanOutputs(d *store.Derivation, outPaths, missing, physOuts map[string]string) (map[string]local.PathMeta, error) {
 	// An output can refer to the inputs and to the outputs. The store holds
 	// other paths too, and a build does not know about them.
 	known, err := b.inputClosure(d)
@@ -816,7 +489,7 @@ func (b *Builder) scanOutputs(d *gonixdrv.Derivation, outPaths, missing, physOut
 // directory, and returns its environment, in Nix's order. tmpDir is that
 // directory on the host and buildDir where the builder sees it. rewrite
 // replaces output placeholders.
-func (b *Builder) prepareBuild(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
+func (b *Builder) prepareBuild(drvPath string, d *store.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
 	structured := d.Env["__json"] != ""
 	cores, err := builderCores()
 	if err != nil {
@@ -881,7 +554,7 @@ func (b *Builder) prepareBuild(drvPath string, d *gonixdrv.Derivation, outPaths 
 
 // stringsAttr is the list of strings that d has for name. Without structured
 // attributes it is the words of the variable.
-func stringsAttr(drvPath string, d *gonixdrv.Derivation, name string) (list []string, ok bool, err error) {
+func stringsAttr(drvPath string, d *store.Derivation, name string) (list []string, ok bool, err error) {
 	if d.Env["__json"] == "" {
 		v, ok := d.Env[name]
 		return strings.Fields(v), ok, nil
@@ -927,7 +600,7 @@ func passAsFileName(name string) string {
 	return ".attr-" + nixbase32.EncodeToString(sum[:])
 }
 
-func (b *Builder) rewriteValuePhys(val string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string) string {
+func (b *Builder) rewriteValuePhys(val string, d *store.Derivation, outPaths, physOuts map[string]string) string {
 	cfg := b.Store.Config()
 	out := val
 	for name, logical := range outPaths {
@@ -944,10 +617,8 @@ func (b *Builder) rewriteValuePhys(val string, d *gonixdrv.Derivation, outPaths,
 		out = strings.ReplaceAll(out, inp, local.PhysicalPath(b.Store.Root, inp))
 		if b.Load != nil {
 			if dep, err := b.Load(inp); err == nil && dep != nil {
-				if depOuts, err := store.LogicalOutputPaths(dep); err == nil {
-					for _, logical := range depOuts {
-						out = strings.ReplaceAll(out, logical, local.PhysicalPath(b.Store.Root, logical))
-					}
+				for _, o := range dep.Outputs {
+					out = strings.ReplaceAll(out, o.Path, local.PhysicalPath(b.Store.Root, o.Path))
 				}
 			}
 		}
@@ -978,9 +649,4 @@ func (b *Builder) physicalPaths(set map[string]struct{}) []string {
 		phys = append(phys, local.PhysicalPath(b.Store.Root, p))
 	}
 	return phys
-}
-
-// DefaultSubstituter returns a cache.nixos.org client.
-func DefaultSubstituter() Substituter {
-	return substituter.NewClient(substituter.Config{})
 }

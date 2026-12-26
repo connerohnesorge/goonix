@@ -33,8 +33,8 @@ func TestFloatEdgeValuesMatchNix(t *testing.T) {
 		}
 	}
 	for _, expr := range []string{`5.0e-324`, `1.0e-308`} {
-		_, goErr := evalPkgsExprStringAllowError(t, expr)
-		_, nixErr := lay.EvalExprAllowError(t, expr)
+		_, goErr := evalStringErr(t, expr)
+		_, nixErr := lay.EvalExprAllowError(expr)
 		frag := "invalid float '" + expr + "'"
 		if goErr == nil || nixErr == nil || !strings.Contains(goErr.Error(), frag) || !strings.Contains(nixErr.Error(), frag) {
 			t.Fatalf("%s\ngo=%v\nnix=%v", expr, goErr, nixErr)
@@ -51,14 +51,14 @@ func TestToStringReturningIntMatchesNix(t *testing.T) {
 	}
 	frag := "cannot coerce an integer to a string: 1"
 	for _, expr := range bad {
-		_, goErr := evalPkgsExprStringAllowError(t, expr)
-		_, nixErr := lay.EvalExprAllowError(t, expr)
+		_, goErr := evalStringErr(t, expr)
+		_, nixErr := lay.EvalExprAllowError(expr)
 		if goErr == nil || nixErr == nil || !strings.Contains(goErr.Error(), frag) || !strings.Contains(nixErr.Error(), frag) {
 			t.Fatalf("%s\ngo=%v\nnix=%v", expr, goErr, nixErr)
 		}
 	}
 	ok := `builtins.toString { __toString = _: 1; }`
-	if got, want := evalPkgsExprString(t, ok), lay.EvalRaw(t, ok); got != want {
+	if got, want := evalString(t, ok), lay.EvalRaw(t, ok); got != want {
 		t.Fatalf("toString\ngo=%s\nnix=%s", got, want)
 	}
 }
@@ -74,7 +74,7 @@ func TestToXMLFloatMatchesNix(t *testing.T) {
 		`builtins.toXML { a = 1.2345678901234567; }`,
 	}
 	for _, expr := range exprs {
-		want := lay.EvalRawExact(t, expr)
+		want := lay.EvalRaw(t, expr)
 		got, err := goEvalString(t, expr)
 		if err != nil {
 			t.Fatalf("%s: %v", expr, err)
@@ -135,11 +135,7 @@ func TestFloatFormattingMatchesNix(t *testing.T) {
 	plain := `{ name = "float-env"; system = "x86_64-linux"; builder = "/bin/sh"; a = 100.0; b = 1.0e20; c = 1.0e-7; }`
 	structured := `{ __structuredAttrs = true; name = "float-json"; system = "x86_64-linux"; builder = "/bin/sh"; a = 100.0; b = 1.0e20; c = 1.0e-7; }`
 	for _, attrs := range []string{plain, structured} {
-		want := lay.EvalStrictDrvPath(t, attrs)
-		got, _ := goDerivationStrictOracle(t, "", attrs)
-		if got != want {
-			t.Fatalf("drvPath\nattrs=%s\nnix=%s\ngo=%s", attrs, want, got)
-		}
+		assertMatchesNix(t, "(derivationStrict "+attrs+").drvPath")
 	}
 }
 
@@ -149,7 +145,7 @@ func TestNaNIsNotEqualToItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(expr)
+	val, err := ev.Eval(expr)
 	if err != nil {
 		t.Fatal(err)
 	}

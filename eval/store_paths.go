@@ -19,28 +19,10 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // This file is about store paths that an expression reads, which can be there
 // from before the evaluation.
-
-func (ev *Evaluator) readOnly() bool {
-	_, ok := ev.Effects.(ReadOnlyEffects)
-	return ok
-}
-
-// chroot is the directory that holds the store being written, or empty.
-func (ev *Evaluator) chroot() string {
-	eff := ev.Effects
-	if ro, ok := eff.(ReadOnlyEffects); ok {
-		eff = ro.Effects
-	}
-	if e, ok := eff.(ChrootIOEffects); ok {
-		return e.PhysRoot
-	}
-	return chrootPhysRootFromEnv()
-}
 
 // markForeign notes that an expression names p. If this evaluation has not added
 // p, it does not know what p refers to.
@@ -51,16 +33,16 @@ func (ev *Evaluator) markForeign(p string) {
 	ev.foreign[p] = true
 }
 
-func (ev *Evaluator) modulo() *store.ModuloCache {
-	if ev.moduloCache == nil {
-		ev.moduloCache = store.NewModuloCache()
-		ev.moduloCache.Read = ev.Derivation
+// derivations are those that this evaluation has made or read.
+func (ev *Evaluator) derivations() *store.Derivations {
+	if ev.drvs.Read == nil {
+		ev.drvs.Read = ev.Derivation
 	}
-	return ev.moduloCache
+	return &ev.drvs
 }
 
 // readDerivation reads a derivation that is in the store.
-func (ev *Evaluator) readDerivation(drvPath string) (*gonixdrv.Derivation, error) {
+func (ev *Evaluator) readDerivation(drvPath string) (*store.Derivation, error) {
 	if _, err := os.Lstat(ev.hostPath(drvPath)); err != nil {
 		return nil, fmt.Errorf("path '%s' is not valid", drvPath)
 	}
@@ -78,9 +60,15 @@ func (ev *Evaluator) readDerivation(drvPath string) (*gonixdrv.Derivation, error
 	return drv, nil
 }
 
+// RegisteredDerivation is the derivation at drvPath, if this evaluation has made
+// or read it.
+func (ev *Evaluator) RegisteredDerivation(drvPath string) (*store.Derivation, bool) {
+	return ev.derivations().Lookup(drvPath)
+}
+
 // Derivation gives the derivation at drvPath, which is from this evaluation or
 // in the store.
-func (ev *Evaluator) Derivation(drvPath string) (*gonixdrv.Derivation, error) {
+func (ev *Evaluator) Derivation(drvPath string) (*store.Derivation, error) {
 	if drv, ok := ev.RegisteredDerivation(drvPath); ok {
 		return drv, nil
 	}
@@ -88,20 +76,35 @@ func (ev *Evaluator) Derivation(drvPath string) (*gonixdrv.Derivation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !ev.readOnly() {
+	if !ev.store.ReadOnly {
 		if err := ev.checkOutputPaths(drvPath, drv); err != nil {
 			return nil, err
 		}
 	}
-	ev.modulo().Register(drvPath, drv)
+	ev.derivations().Add(drvPath, drv)
 	return drv, nil
 }
 
 // checkOutputPaths fails unless the outputs of a derivation that somebody wrote
 // have the paths that follow from its content. A build of another one would put
 // its own files where those of the right one belong.
-func (ev *Evaluator) checkOutputPaths(drvPath string, drv *gonixdrv.Derivation) error {
+func (ev *Evaluator) checkOutputPaths(drvPath string, drv *store.Derivation) error {
 	name := strings.TrimSuffix(storePathName(drvPath), ".drv")
+	fixed := 0
+	for _, o := range drv.Outputs {
+		if o.Hash != "" {
+			fixed++
+		}
+	}
+	switch {
+	case fixed == 0:
+	case fixed < len(drv.Outputs):
+		return errors.New("can't mix derivation output types")
+	case fixed > 1:
+		return errors.New("only one fixed output is allowed for now")
+	case drv.Outputs["out"] == nil:
+		return errors.New(`single fixed output must be named "out"`)
+	}
 	var byHash map[string]string
 	for _, output := range slices.Sorted(maps.Keys(drv.Outputs)) {
 		o := drv.Outputs[output]
@@ -109,12 +112,12 @@ func (ev *Evaluator) checkOutputPaths(drvPath string, drv *gonixdrv.Derivation) 
 		var err error
 		switch {
 		case o.Hash != "":
-			want, err = store.MakeFixedOutputPath(ev.storeConfig(), name, drv, output, o)
+			want, err = store.FixedOutputPath(ev.store.config(), name, o.HashAlgorithm, o.Hash)
 		case o.HashAlgorithm != "" || o.Path == "":
 			continue // the path is not known before the build
 		default:
 			if byHash == nil {
-				byHash, err = store.OutputPathsModulo(ev.storeConfig(), name, drv, ev.modulo())
+				byHash, err = ev.derivations().OutputPaths(ev.store.config(), name, drv)
 			}
 			want = byHash[output]
 		}
@@ -137,12 +140,6 @@ func storePathName(p string) string {
 	return name
 }
 
-// storeEffects is the store being written, if that knows what is valid.
-func (ev *Evaluator) storeEffects() StoreEffects {
-	e, _ := ev.Effects.(ChrootIOEffects)
-	return e.Store
-}
-
 // references gives what the store path p refers to.
 func (ev *Evaluator) references(p string) ([]string, error) {
 	if refs, ok := ev.textRefs[p]; ok {
@@ -154,7 +151,7 @@ func (ev *Evaluator) references(p string) ([]string, error) {
 	if refs, ok := ev.foreignRefs[p]; ok {
 		return refs, nil
 	}
-	closure, err := local.Closure(ev.chroot(), p)
+	closure, err := local.Closure(ev.store.Root, p)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +172,7 @@ func (ev *Evaluator) references(p string) ([]string, error) {
 // the evaluation needs them, or at its end.
 func (ev *Evaluator) checkValid(p string) error {
 	_, registered := ev.RegisteredDerivation(p)
-	if st := ev.storeEffects(); st != nil {
+	if st := ev.store.Valid; st != nil {
 		if registered {
 			return st.WriteDerivation(p)
 		}
@@ -185,8 +182,8 @@ func (ev *Evaluator) checkValid(p string) error {
 		}
 		return err
 	}
-	if registered && !ev.readOnly() {
-		return ev.copyStoredDerivation(p, map[string]bool{})
+	if registered && !ev.store.ReadOnly {
+		return ev.writeDerivation(p, map[string]bool{})
 	}
 	if _, err := os.Lstat(ev.hostPath(p)); err != nil {
 		return fmt.Errorf("path '%s' is not valid", p)
@@ -196,7 +193,7 @@ func (ev *Evaluator) checkValid(p string) error {
 
 // ensurePath is checkValid for a path that an expression names.
 func (ev *Evaluator) ensurePath(p string) error {
-	if ev.readOnly() || ev.checkValid(p) == nil {
+	if ev.store.ReadOnly || ev.checkValid(p) == nil {
 		return nil
 	}
 	return fmt.Errorf("path '%s' does not exist and cannot be created", p)
@@ -237,7 +234,7 @@ func (ev *Evaluator) realiseOutput(drvPath, output string) error {
 	if ev.checkValid(o.Path) == nil {
 		return nil
 	}
-	st := ev.storeEffects()
+	st := ev.store.Valid
 	if st == nil {
 		return fmt.Errorf("cannot build '%s^%s' during evaluation: only 'goonix build' does that", drvPath, output)
 	}
@@ -258,10 +255,10 @@ func (ev *Evaluator) setKept(p, host string) {
 // keptPath is where p is in the cache, if it is in something that was fetched
 // and is not in the store. Otherwise it is p.
 func (ev *Evaluator) keptPath(p string) string {
-	if len(ev.kept) == 0 || !strings.HasPrefix(p, ev.Effects.StoreDir()+"/") {
+	if len(ev.kept) == 0 || !ev.store.contains(p) {
 		return p
 	}
-	top := topStorePath(ev.Effects.StoreDir(), p)
+	top := ev.store.object(p)
 	if host, ok := ev.kept[top]; ok {
 		return host + filepath.FromSlash(p[len(top):])
 	}
@@ -274,18 +271,18 @@ func (ev *Evaluator) inStore(p string) bool {
 	if ev.kept[p] != "" {
 		return true
 	}
-	if ev.readOnly() && !storePathMaterialised(ev.hostPath(p)) {
+	if ev.store.ReadOnly && !notEmpty(ev.hostPath(p)) {
 		host, ok := fetch.Kept(path.Base(p))
 		if ok {
 			ev.setKept(p, host)
 		}
 		return ok
 	}
-	if st := ev.storeEffects(); st != nil {
+	if st := ev.store.Valid; st != nil {
 		ok, err := st.IsValid(p)
 		return ok && err == nil
 	}
-	return storePathMaterialised(ev.physicalStorePath(p))
+	return notEmpty(ev.store.physical(p))
 }
 
 // addToStore puts p into the store, unless it is there. write writes it to where
@@ -295,8 +292,8 @@ func (ev *Evaluator) addToStore(p string, write func(phys string) error) error {
 		ev.added = map[string]bool{}
 	}
 	ev.added[p] = true
-	err := ev.Effects.RealiseStorePath(p, func() error { return write(ev.physicalStorePath(p)) })
-	if err == nil && strings.HasSuffix(p, ".drv") && !ev.readOnly() {
+	err := ev.store.add(p, func() error { return write(ev.store.physical(p)) })
+	if err == nil && strings.HasSuffix(p, ".drv") && !ev.store.ReadOnly {
 		_, err = ev.Derivation(p)
 	}
 	return err
@@ -331,5 +328,5 @@ func (ev *Evaluator) importDerivation(drvPath string, pos parser.Pos) (*Value, e
 	if err != nil {
 		return nil, err
 	}
-	return ev.call(f, pos, ev.set(attrs))
+	return ev.call(f, pos, ev.AttrsOf(attrs))
 }

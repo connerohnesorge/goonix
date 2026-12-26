@@ -5,6 +5,7 @@
 package eval
 
 import (
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/internal/testutil"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -19,7 +21,7 @@ import (
 // not evaluate more of them than Nix does.
 func TestImportNixpkgsCopiesSameSourcesAsNix(t *testing.T) {
 	oracle.RequireNix224(t)
-	nixpkgs := filepath.Join(testModRoot(t), "testdata", "nixpkgs")
+	nixpkgs := filepath.Join(testutil.ModuleRoot(t), "testdata", "nixpkgs")
 	src := `import ` + nixpkgs + `/default.nix { localSystem = { system = "x86_64-linux"; }; config = { }; overlays = [ ]; }`
 
 	log, err := exec.Command("nix-instantiate", "--eval", "-vvvvv", "-E", "builtins.isAttrs ("+src+")").CombinedOutput()
@@ -34,7 +36,7 @@ func TestImportNixpkgsCopiesSameSourcesAsNix(t *testing.T) {
 		t.Fatal("Nix copied nothing")
 	}
 
-	ev := NewEvaluator().WithEffects(IOEffects{})
+	ev := NewEvaluator().WithStore(Store{Root: t.TempDir()})
 	expr, err := parser.ParseString(src)
 	if err != nil {
 		t.Fatal(err)
@@ -42,12 +44,8 @@ func TestImportNixpkgsCopiesSameSourcesAsNix(t *testing.T) {
 	if _, err := ev.Eval(expr); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, e := range ev.copyPathTrace {
-		got = append(got, e.SourcePath)
-	}
+	got := slices.Sorted(maps.Keys(ev.copiedPaths))
 	slices.Sort(want)
-	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("copied\n%q\nNix copies\n%q", got, want)
 	}

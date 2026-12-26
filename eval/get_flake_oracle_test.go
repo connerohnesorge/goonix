@@ -67,8 +67,8 @@ func TestGetFlakeMatchesNix(t *testing.T) {
 	} {
 		ref = strings.ReplaceAll(ref, "@", g.root)
 		expr := `let f = builtins.getFlake "` + ref + `"; in builtins.toJSON { inherit (f) file text here again path source attrs info _type inputs; o = f.outputs.file; }`
-		want, nixErr := lay.EvalExprAllowError(t, expr)
-		got, err := evalPkgsExprStringAllowError(t, expr)
+		want, nixErr := lay.EvalExprAllowError(expr)
+		got, err := evalStringErr(t, expr)
 		if nixErr != nil {
 			msg := nixErrorMessage(nixErr.Error())
 			if err == nil || !strings.Contains(trimLines(err.Error()), msg) {
@@ -86,8 +86,8 @@ func TestGetFlakeMatchesNix(t *testing.T) {
 	} {
 		g.write("strict/flake.nix", "{ outputs = { self }: "+body+"; }")
 		expr := `toString (builtins.getFlake "path:` + g.root + `/strict").x`
-		want, nixErr := lay.EvalExprAllowError(t, expr)
-		got, err := evalPkgsExprStringAllowError(t, expr)
+		want, nixErr := lay.EvalExprAllowError(expr)
+		got, err := evalStringErr(t, expr)
 		if got != want || (err == nil) != (nixErr == nil) {
 			t.Errorf("%s\nnix %q, %v\ngot %q, %v", body, want, nixErr, got, err)
 		}
@@ -95,12 +95,12 @@ func TestGetFlakeMatchesNix(t *testing.T) {
 
 	// goonix eval does not write to the store.
 	ev := eval.NewEvaluator().WithExperimental("flakes")
-	ev = ev.WithEffects(eval.ReadOnlyEffects{Effects: eval.ChrootIOEffects{PhysRoot: t.TempDir()}})
+	ev = ev.WithStore(eval.Store{Root: t.TempDir(), ReadOnly: true})
 	parsed, err := parser.ParseString(`let f = builtins.getFlake "git+file://` + g.root + `/repo?dir=sub"; in f.text + toString f.again`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := ev.EvalWithBuiltins(parsed)
+	v, err := ev.Eval(parsed)
 	if err != nil {
 		t.Fatal(err)
 	}

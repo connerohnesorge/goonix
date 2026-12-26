@@ -71,7 +71,7 @@ func TestForgeURLs(t *testing.T) {
 			"https://git.example.org/~o/r/HEAD", "https://git.example.org/~o/r/info/refs", "https://git.example.org/~o/r/archive/" + rev + ".tar.gz"}},
 	} {
 		asked = nil
-		ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
+		ev := NewEvaluator().WithStore(Store{Root: t.TempDir()}).WithExperimental("flakes")
 		got, err := builtinFetchTree(ev, 0, []*Value{Str(c.ref, 0)})
 		if err != nil {
 			t.Fatalf("%s: %v", c.ref, err)
@@ -81,7 +81,7 @@ func TestForgeURLs(t *testing.T) {
 			t.Errorf("%s\ngot  %q\nwant %q", c.ref, asked, c.urls)
 		}
 	}
-	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
+	ev := NewEvaluator().WithStore(Store{Root: t.TempDir()}).WithExperimental("flakes")
 	_, err := builtinFetchTree(ev, 0, []*Value{Str("gitlab:o/r/"+missing, 0)})
 	if err == nil || !strings.Contains(err.Error(), "HTTP error 404") {
 		t.Fatalf("missing gitlab rev: %v", err)
@@ -94,8 +94,8 @@ func assertRev(t *testing.T, ev *Evaluator, v *Value, rev string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revV := fv.Attrs().Get(ev.Intern.Intern("rev"))
-	shortV := fv.Attrs().Get(ev.Intern.Intern("shortRev"))
+	revV := fv.Attrs().Get(ev.Intern("rev"))
+	shortV := fv.Attrs().Get(ev.Intern("shortRev"))
 	if revV == nil || shortV == nil {
 		t.Fatalf("missing rev/shortRev in %#v", fv)
 	}

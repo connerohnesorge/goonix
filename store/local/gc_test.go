@@ -209,14 +209,18 @@ func TestWriteDerivationKeepsFile(t *testing.T) {
 	}
 	defer st.Close()
 	const drv, src = "/nix/store/00000000000000000000000000000000-x.drv", "/nix/store/22222222222222222222222222222222-src"
-	content := []byte(`Derive([("out","/nix/store/11111111111111111111111111111111-x","","")],[],["` + src + `"],"x","b",[],[("name","x")])`)
+	d := &store.Derivation{
+		Outputs:      map[string]*store.Output{"out": {Path: "/nix/store/11111111111111111111111111111111-x"}},
+		InputSources: []string{src},
+	}
+	content := store.ATerm(d)
 	// Whoever holds the lock writes the file while the other one waits.
 	unlock, err := st.LockPaths(drv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- st.WriteDerivation(content, drv) }()
+	go func() { done <- st.WriteDerivation(drv, d) }()
 	time.Sleep(200 * time.Millisecond)
 	phys := PhysicalPath(st.Root, drv)
 	if err := os.WriteFile(phys, content, 0o444); err != nil {

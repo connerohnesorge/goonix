@@ -20,3 +20,7 @@ import (
 
 // Derivation is a parsed .drv file.
 type Derivation = gonixdrv.Derivation
+
+// Output is one output of a derivation. That of a fixed-output derivation has a
+// hash, and an algorithm that starts with "r:" if the hash is of its NAR.
+type Output = gonixdrv.Output

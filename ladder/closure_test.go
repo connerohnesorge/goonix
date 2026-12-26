@@ -122,13 +122,10 @@ func checkDrvRoundTrip(t *testing.T, name string, body []byte) {
 		t.Errorf("%s: %v", name, err)
 		return
 	}
-	var again bytes.Buffer
-	if err := store.WriteDerivation(&again, d); err != nil {
-		t.Errorf("%s: %v", name, err)
-	} else if !bytes.Equal(again.Bytes(), body) {
+	if !bytes.Equal(store.ATerm(d), body) {
 		t.Errorf("%s is different when written again", name)
 	}
-	if p, err := store.DrvPathFromDerivation(store.Config{}, strings.TrimSuffix(name[33:], ".drv"), d); err != nil || p != "/nix/store/"+name {
+	if p, err := store.DrvPath(store.Config{}, strings.TrimSuffix(name[33:], ".drv"), d); err != nil || p != "/nix/store/"+name {
 		t.Errorf("%s: its path is %s (%v)", name, p, err)
 	}
 }

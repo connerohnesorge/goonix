@@ -162,7 +162,7 @@ func (p *jsonPrinter) set(set *Value) error {
 		return err
 	}
 	defer leave()
-	if b := set.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+	if b := set.Attrs().Get(ev.Intern("__toString")); b != nil {
 		f, err := ev.forceValue(b.Value)
 		if err != nil {
 			return err
@@ -180,7 +180,7 @@ func (p *jsonPrinter) set(set *Value) error {
 		p.ctx.add(s.Ctx())
 		return p.string(s.Text())
 	}
-	if b := set.Attrs().Get(ev.Intern.Intern("outPath")); b != nil {
+	if b := set.Attrs().Get(ev.Intern("outPath")); b != nil {
 		return p.value(b.Value)
 	}
 	p.write("{")
@@ -192,7 +192,7 @@ func (p *jsonPrinter) set(set *Value) error {
 			return err
 		}
 		p.write(":")
-		if err := p.value(set.Attrs().Get(ev.Intern.Intern(name)).Value); err != nil {
+		if err := p.value(set.Attrs().Get(ev.Intern(name)).Value); err != nil {
 			return err
 		}
 	}

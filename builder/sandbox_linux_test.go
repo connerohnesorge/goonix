@@ -16,8 +16,7 @@ import (
 	"testing"
 	"time"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -40,8 +39,8 @@ func runScript(t *testing.T, script string) (*local.Store, error) {
 		st.Close()
 		_ = local.RemoveStoreTree(filepath.Join(st.Root, "store"))
 	})
-	d := &gonixdrv.Derivation{
-		Outputs:   map[string]*gonixdrv.Output{"out": {Path: testOut}},
+	d := &store.Derivation{
+		Outputs:   map[string]*store.Output{"out": {Path: testOut}},
 		Platform:  "x86_64-linux",
 		Builder:   "/bin/sh",
 		Arguments: []string{"-c", script},

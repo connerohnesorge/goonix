@@ -2,64 +2,65 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package eval
+package eval_test
 
 import (
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/eval"
 )
 
-func TestInstantiateWritesDependencyDrvs(t *testing.T) {
-	dir := t.TempDir()
-	ev := NewEvaluator().WithEffects(IOEffects{Root: dir})
-	expr := `let
-  dep = builtins.derivationStrict { name = "dep"; builder = "/bin/sh"; system = "x86_64-linux"; };
-in builtins.derivationStrict { name = "top"; builder = dep.out; system = "x86_64-linux"; }
-`
-	parsed, err := parser.ParseString(expr)
+func TestWriteDerivationsWritesInputs(t *testing.T) {
+	root := t.TempDir()
+	ev := eval.NewEvaluator().WithStore(eval.Store{Root: root})
+	expr, err := ev.ParseString(`let
+	  drv = name: builder: derivation { inherit name builder; system = "s"; };
+	in (drv "top" (drv "dep" "b").outPath).drvPath`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(parsed)
+	v, err := ev.Eval(expr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ev.ForceValue(val); err != nil {
+	if err := ev.WriteDerivations(); err != nil {
 		t.Fatal(err)
 	}
-	var top *DerivationValue
-	for _, drv := range ev.drvStrictByPath {
-		if drv.Name == "top" {
-			top = drv
-		}
-	}
-	if top == nil {
-		t.Fatal("top derivation was not registered")
-	}
-	if len(top.InputDerivations) == 0 {
-		t.Fatal("top derivation does not reference its dependency")
-	}
-	if err := ev.WriteDerivationClosure(store.Config{StoreDir: dir}, top); err != nil {
+	top, err := ev.Derivation(v.Text())
+	if err != nil {
 		t.Fatal(err)
 	}
-	sawDep := false
-	for path := range top.InputDerivations {
-		sawDep = true
-		if _, err := os.Stat(ev.physicalStorePath(path)); err != nil {
-			t.Fatalf("dependency %s was not written: %v", path, err)
+	if len(top.InputDerivations) != 1 {
+		t.Fatalf("the inputs are %v, want one derivation", top.InputDerivations)
+	}
+	written := []string{v.Text()}
+	for dep := range top.InputDerivations {
+		written = append(written, dep)
+	}
+	files := map[string]string{}
+	for _, p := range written {
+		file := filepath.Join(root, "store", filepath.Base(p))
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.HasSuffix(path, "-dep.drv") {
-			t.Fatalf("dependency path %s", path)
+		files[file] = string(text)
+		// As after a crash of the machine.
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o444); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if !sawDep {
-		t.Fatal("no dependency drv")
+	if err := ev.WriteDerivations(); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(ev.physicalStorePath(top.DrvPath)); err != nil {
-		t.Fatalf("top drv: %v", err)
+	for file, want := range files {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Errorf("%s was damaged and is now %q, %v", file, got, err)
+		}
 	}
 }

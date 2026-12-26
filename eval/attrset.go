@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -20,13 +19,13 @@ type AttrSet struct {
 
 // Attr is one attribute.
 type Attr struct {
-	Sym data.Symbol
+	Sym Symbol
 	// Pos is where the attribute was defined (unsafeGetAttrPos), or 0.
 	Pos   parser.Pos
 	Value *Value
 }
 
-func (s *AttrSet) find(sym data.Symbol) (int, bool) {
+func (s *AttrSet) find(sym Symbol) (int, bool) {
 	// By hand, because this is the most frequent operation of all.
 	lo, hi := 0, len(s.attrs)
 	for lo < hi {
@@ -41,7 +40,7 @@ func (s *AttrSet) find(sym data.Symbol) (int, bool) {
 }
 
 // Get finds an attribute. It returns nil if there is none.
-func (s *AttrSet) Get(sym data.Symbol) *Attr {
+func (s *AttrSet) Get(sym Symbol) *Attr {
 	if i, ok := s.find(sym); ok {
 		return &s.attrs[i]
 	}
@@ -49,7 +48,7 @@ func (s *AttrSet) Get(sym data.Symbol) *Attr {
 }
 
 // Has reports whether there is an attribute.
-func (s *AttrSet) Has(sym data.Symbol) bool {
+func (s *AttrSet) Has(sym Symbol) bool {
 	_, ok := s.find(sym)
 	return ok
 }

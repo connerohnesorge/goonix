@@ -25,13 +25,11 @@ import (
 	"testing"
 	"time"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/nixhash"
 
 	"github.com/connerohnesorge/goonix/builder"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/testutil"
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 	"github.com/connerohnesorge/goonix/substituter"
@@ -82,8 +80,8 @@ func openParityStore(t *testing.T, root string) *local.Store {
 	return st
 }
 
-// evaluating is held while files are added to the store: storeEffects does not lock
-// it.
+// evaluating is held while files are added to the store: newEvaluator does not
+// lock it.
 var evaluating sync.Mutex
 
 // instantiateNixpkgs evaluates an attribute and writes its derivations to st.
@@ -91,33 +89,14 @@ func instantiateNixpkgs(t *testing.T, st *local.Store, attr string) (parityStore
 	t.Helper()
 	evaluating.Lock()
 	defer evaluating.Unlock()
-	ev := eval.NewEvaluator().WithEffects(storeEffects(st))
+	ev := newEvaluator(st)
 	// Without it these tests fail, and are not skipped.
 	nixpkgs := filepath.Join(testutil.ModuleRoot(t), "testdata", "nixpkgs")
-	expr, err := parser.ParseString(`(import ` + nixpkgs + ` { system = "x86_64-linux"; config = { }; overlays = [ ]; }).` + attr)
+	drvPath, _, err := instantiate(ev, st, `(import `+nixpkgs+` { system = "x86_64-linux"; config = { }; overlays = [ ]; }).`+attr)
 	if err != nil {
-		t.Fatal(err)
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, val)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeRegisteredClosure(st, ev, drvPath, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
 	return parityStore{st, ev}, drvPath
-}
-
-func (s parityStore) load(drvPath string) (*gonixdrv.Derivation, error) {
-	d, ok := s.ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return nil, errNotRegistered
-	}
-	return d, nil
 }
 
 // compareWithCache compares the outputs of drvPath with those that Nix built for
@@ -189,7 +168,7 @@ func buildParityPackage(t *testing.T, st *local.Store, cache *substituter.Client
 	for _, p := range outs {
 		refuse[p] = true
 	}
-	b := &builder.Builder{Store: st, Load: s.load, Config: builder.Config{Substituter: refusingSubstituter{cache, refuse}}}
+	b := &builder.Builder{Store: st, Load: s.ev.Derivation, Config: builder.Config{Substituter: refusingSubstituter{cache, refuse}}}
 	start := time.Now()
 	if err := b.BuildRealisation(drvPath); err != nil {
 		t.Fatal(err)
@@ -204,15 +183,11 @@ func buildParityPackage(t *testing.T, st *local.Store, cache *substituter.Client
 
 func (s parityStore) outputs(t *testing.T, drvPath string) map[string]string {
 	t.Helper()
-	d, err := s.load(drvPath)
+	d, err := s.ev.Derivation(drvPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	outs, err := store.LogicalOutputPaths(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return outs
+	return store.LogicalOutputPaths(d)
 }
 
 // built reports whether goonix built the outputs of drvPath: those are valid and
@@ -244,14 +219,14 @@ func TestStdenvFromSeedsMatchesNix(t *testing.T) {
 	st := openParityStore(t, os.Getenv("GOONIX_PARITY_STORE"))
 	cache := substituter.NewClient(substituter.Config{})
 	s, drvPath := instantiateNixpkgs(t, st, "stdenv")
-	order, err := builder.TopoSort(drvPath, s.load)
+	order, err := builder.TopoSort(drvPath, s.ev.Derivation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	refuse := map[string]bool{}
 	var toBuild []string
 	for _, p := range order {
-		d, err := s.load(p)
+		d, err := s.ev.Derivation(p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +238,7 @@ func TestStdenvFromSeedsMatchesNix(t *testing.T) {
 			refuse[out] = true
 		}
 	}
-	b := &builder.Builder{Store: st, Load: s.load, Config: builder.Config{Substituter: refusingSubstituter{cache, refuse}}}
+	b := &builder.Builder{Store: st, Load: s.ev.Derivation, Config: builder.Config{Substituter: refusingSubstituter{cache, refuse}}}
 	buildErr := b.BuildRealisation(drvPath)
 	compared := 0
 	for _, p := range toBuild {

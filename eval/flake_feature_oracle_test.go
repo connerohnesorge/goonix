@@ -25,7 +25,7 @@ func TestFlakeBuiltinsRequireFeatureLikeNix224(t *testing.T) {
 		if got := evalBool(t, ev, "builtins ? "+name); got {
 			t.Fatalf("builtins ? %s is true", name)
 		}
-		namesJSON := evalString(t, ev, `builtins.concatStringsSep "," (builtins.attrNames builtins)`)
+		namesJSON := mustEvalString(t, ev, `builtins.concatStringsSep "," (builtins.attrNames builtins)`)
 		if strings.Contains(","+namesJSON+",", ","+name+",") {
 			t.Fatalf("attrNames contains %s: %s", name, namesJSON)
 		}
@@ -41,7 +41,7 @@ func TestFlakeBuiltinsRequireFeatureLikeNix224(t *testing.T) {
 			t.Fatalf("builtins.%s missing after enabling flakes", name)
 		}
 	}
-	got := evalString(t, on, `builtins.flakeRefToString (builtins.parseFlakeRef "github:NixOS/nixpkgs")`)
+	got := mustEvalString(t, on, `builtins.flakeRefToString (builtins.parseFlakeRef "github:NixOS/nixpkgs")`)
 	if got != "github:NixOS/nixpkgs" {
 		t.Fatalf("got %q", got)
 	}
@@ -72,7 +72,7 @@ func evalBool(t *testing.T, ev *eval.Evaluator, expr string) bool {
 	return v.Bool()
 }
 
-func evalString(t *testing.T, ev *eval.Evaluator, expr string) string {
+func mustEvalString(t *testing.T, ev *eval.Evaluator, expr string) string {
 	t.Helper()
 	v := mustEval(t, ev, expr)
 	if v.Kind != eval.VKString {
@@ -87,7 +87,7 @@ func evalRaw(t *testing.T, ev *eval.Evaluator, expr string) (*eval.Value, error)
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(parsed)
+	val, err := ev.Eval(parsed)
 	if err != nil {
 		return nil, err
 	}

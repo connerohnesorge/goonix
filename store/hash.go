@@ -39,11 +39,6 @@ func ParseHashAlgo(s string, algo *nixhash.Algorithm) (*nixhash.HashWithEncoding
 	return nixhash.ParseAny(s, algo)
 }
 
-// CompressHash shortens a digest the way Nix store paths do.
-func CompressHash(input []byte, size int) []byte {
-	return nixhash.CompressHash(input, size)
-}
-
 // RecursivePathHash returns the nixbase32 SHA-256 hash of path's NAR representation.
 func RecursivePathHash(path string) (string, error) {
 	h := sha256.New()

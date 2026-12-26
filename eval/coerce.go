@@ -78,14 +78,14 @@ func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) 
 	case VKPath:
 		return ev.coercePathToString(v, cc.Pos, cc.CopyPaths)
 	case VKAttrs:
-		if b := v.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+		if b := v.Attrs().Get(ev.Intern("__toString")); b != nil {
 			s, err := ev.call(b.Value, cc.Pos, v)
 			if err != nil {
 				return nil, err
 			}
 			return ev.coerceToString(s, cc)
 		}
-		if b := v.Attrs().Get(ev.Intern.Intern("outPath")); b != nil {
+		if b := v.Attrs().Get(ev.Intern("outPath")); b != nil {
 			return ev.coerceToString(b.Value, cc)
 		}
 	}
@@ -156,7 +156,6 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 		if err != nil {
 			return nil, atPos(err, pos)
 		}
-		ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
 		host, done, err := ev.onDisk(source)
 		if err != nil {
 			return nil, atPos(err, pos)

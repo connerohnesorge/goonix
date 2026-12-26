@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // The exit statuses of nix-build that say why a build failed.
@@ -50,7 +50,7 @@ func (e builderFailure) Error() string { return "builder " + string(e) }
 
 // describeBuilderFailure adds the derivation to a builderFailure in err, and the
 // exit status.
-func describeBuilderFailure(drvPath string, d *gonixdrv.Derivation, err error) error {
+func describeBuilderFailure(drvPath string, d *store.Derivation, err error) error {
 	var failure builderFailure
 	if !errors.As(err, &failure) {
 		return err

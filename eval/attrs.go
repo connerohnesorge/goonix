@@ -5,7 +5,6 @@
 package eval
 
 import (
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -105,7 +104,7 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 		if err != nil {
 			return nil, err
 		}
-		sym := ev.Intern.Intern(text)
+		sym := ev.Intern(text)
 		if prev := out.Get(sym); prev != nil {
 			return nil, evalErr(b.Pos, "dynamic attribute '%s' already defined at %s", parser.QuoteAttrName(text), prev.Pos)
 		}
@@ -118,7 +117,7 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 // applyOverrides adds the attributes of __overrides to a rec, where they also
 // replace what the other attributes see.
 func (ev *Evaluator) applyOverrides(set *AttrSet, env *Env) error {
-	b := set.Get(ev.Intern.Intern("__overrides"))
+	b := set.Get(ev.Intern("__overrides"))
 	if b == nil {
 		return nil
 	}
@@ -142,10 +141,10 @@ func (ev *Evaluator) evalLet(l *parser.Let, env *Env) (*Value, error) {
 }
 
 // getAttr is set.name.
-func (ev *Evaluator) getAttr(set *Value, sym data.Symbol, pos parser.Pos) (*Value, error) {
+func (ev *Evaluator) getAttr(set *Value, sym Symbol, pos parser.Pos) (*Value, error) {
 	b := set.Attrs().Get(sym)
 	if b == nil {
-		return nil, missingAttr(pos, ev.Intern.Lookup(sym))
+		return nil, missingAttr(pos, ev.symbolName(sym))
 	}
 	return b.Value, nil
 }
@@ -154,7 +153,7 @@ func missingAttr(pos parser.Pos, name string) error {
 	return evalErr(pos, "attribute '%s' missing", parser.QuoteAttrName(name))
 }
 
-func (ev *Evaluator) attrName(n *parser.AttrName, env *Env) (data.Symbol, error) {
+func (ev *Evaluator) attrName(n *parser.AttrName, env *Env) (Symbol, error) {
 	if n.Expr == nil {
 		return ev.symbol(n.Sym, n.Name), nil
 	}
@@ -163,7 +162,7 @@ func (ev *Evaluator) attrName(n *parser.AttrName, env *Env) (data.Symbol, error)
 		return 0, err
 	}
 	name, err := ev.forceString(v, n.Expr.Pos())
-	return ev.Intern.Intern(name), err
+	return ev.Intern(name), err
 }
 
 // evalSelect evaluates e.a.b, and e.a.b or def if def is not nil.
