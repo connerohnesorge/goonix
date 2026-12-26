@@ -3,6 +3,8 @@ package builder_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/builder"
@@ -96,5 +98,48 @@ func TestRealiseSubstitutableRootSkipsInputs(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("input was built: %v", entries)
+	}
+}
+
+// Nix does not ask a cache for a derivation that sets allowSubstitutes to false,
+// unless always-allow-substitutes is set.
+func TestRealiseWithoutSubstitutes(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the derivations are for x86_64-linux")
+	}
+	if !userMountNSAvailable() {
+		t.Skip("no user namespaces")
+	}
+	t.Setenv("NIX_CONF_DIR", t.TempDir())
+	for _, tc := range []struct {
+		attrs, config string
+		asked         int
+	}{
+		{`args = [ "-c" "echo > $out" ];`, "", 2},
+		{`args = [ "-c" "echo > $out" ]; allowSubstitutes = false;`, "", 0},
+		{`args = [ "-c" "echo > $out" ]; allowSubstitutes = false;`, "always-allow-substitutes = true", 2},
+		{`args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; __structuredAttrs = true; allowSubstitutes = false;`, "", 0},
+		{`args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; __structuredAttrs = true; allowSubstitutes = true;`, "", 2},
+	} {
+		t.Setenv("NIX_CONFIG", tc.config)
+		sub := &fakeSubstituter{}
+		got := goonixBuiltPaths(t, t.TempDir(), `builtins.derivationStrict { name = "x"; system = "x86_64-linux"; builder = "/bin/sh"; `+tc.attrs+` }`, sub)
+		if got.err != "" {
+			t.Fatal(got.err)
+		}
+		if len(sub.asked) != tc.asked {
+			t.Errorf("%s %s: the cache was asked for %v", tc.attrs, tc.config, sub.asked)
+		}
+	}
+}
+
+func TestRelaxedSandboxIsRefused(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the derivations are for x86_64-linux")
+	}
+	t.Setenv("NIX_CONFIG", "build-use-sandbox = relaxed")
+	got := goonixBuiltPaths(t, t.TempDir(), `builtins.derivationStrict { name = "x"; system = "x86_64-linux"; builder = "/bin/sh"; __noChroot = true; }`, nil)
+	if !strings.Contains(got.err, "goonix always builds in a sandbox") {
+		t.Errorf("error %q", got.err)
 	}
 }

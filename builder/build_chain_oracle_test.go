@@ -233,6 +233,10 @@ func storeEffects(st *local.Store) eval.ChrootIOEffects {
 		if err != nil {
 			return err
 		}
-		return st.RegisterValidPath(p, narHash, narSize, nil)
+		refs, err := st.ScanPathReferences(p)
+		if err != nil {
+			return err
+		}
+		return st.RegisterValidPath(p, narHash, narSize, refs)
 	}}
 }
