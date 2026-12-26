@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
@@ -371,7 +372,7 @@ var warnHostShell sync.Once
 // /bin/sh is the shell that Nix's release has, and the host's shell if that one
 // cannot be found or downloaded.
 func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
-	settings, err := loadNixSettings()
+	settings, err := nixconf.Load()
 	if err != nil {
 		return nil, err
 	}

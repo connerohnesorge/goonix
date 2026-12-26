@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package builder
+// Package nixconf reads Nix's configuration files.
+package nixconf
 
 import (
 	"errors"
@@ -13,13 +14,14 @@ import (
 	"strings"
 )
 
-// nixSettings reads the settings that Nix would use: nix.conf, then the user's
+// Settings are the settings that Nix would use: nix.conf, then the user's
 // configuration files, then NIX_CONFIG. Later ones win. What "extra-NAME" adds
 // to NAME is under "extra-NAME".
-type nixSettings map[string]string
+type Settings map[string]string
 
-func loadNixSettings() (nixSettings, error) {
-	s := nixSettings{}
+// Load reads the settings.
+func Load() (Settings, error) {
+	s := Settings{}
 	confDir := os.Getenv("NIX_CONF_DIR")
 	if confDir == "" {
 		confDir = "/etc/nix"
@@ -62,7 +64,7 @@ var settingAliases = map[string]string{
 
 // applyFile applies a configuration file. As in Nix, one that cannot be read is
 // no error, unless it must exist and does not.
-func (s nixSettings) applyFile(path string, mustExist bool) error {
+func (s Settings) applyFile(path string, mustExist bool) error {
 	body, err := os.ReadFile(path)
 	if err != nil {
 		if mustExist && errors.Is(err, os.ErrNotExist) {
@@ -73,7 +75,7 @@ func (s nixSettings) applyFile(path string, mustExist bool) error {
 	return s.apply(string(body), path)
 }
 
-func (s nixSettings) apply(text, path string) error {
+func (s Settings) apply(text, path string) error {
 	for _, line := range strings.Split(text, "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		words := strings.Fields(line)

@@ -28,6 +28,7 @@ import (
 	"github.com/nix-community/go-nix/pkg/nixhash"
 	"github.com/ulikunitz/xz"
 
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 	"github.com/connerohnesorge/goonix/substituter"
@@ -968,7 +969,7 @@ func stringsAttr(d *gonixdrv.Derivation, name string) (list []string, ok bool, e
 // builderCores is the cores setting, which is the number of CPUs by default. 0
 // is passed on: GNU make takes -j0 for every CPU.
 func builderCores() (string, error) {
-	settings, err := loadNixSettings()
+	settings, err := nixconf.Load()
 	if err != nil {
 		return "", err
 	}
