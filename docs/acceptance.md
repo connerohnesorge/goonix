@@ -1,7 +1,48 @@
 # Acceptance boxes and their tests
 
-Every acceptance box of an issue that is listed here has the tests that show it. `TestAcceptanceTestsExist` checks
-that these tests are still there. The issues that are not listed are not done yet.
+Every acceptance box of issues #2 to #14 has the tests that show it, or the reason why it does not apply.
+`TestAcceptanceTestsExist` checks that these tests are still there.
+
+## [#2](https://github.com/connerohnesorge/goonix/issues/2) Scaffolding
+
+| Box | Tests |
+|-----|-------|
+| Builds and tests without cgo on Linux and macOS | CI job `test` |
+| No package with cgo files | `scripts/check-cgo.sh`, in CI |
+| Lint | `golangci-lint run ./...` reports nothing. The CI job for it waits for `nightly.yml` and the change to `ci.yml` to be added |
+| A script regenerates the expected files, and the versions are in one place | `scripts/update-goldens.sh`, `internal/oracle/pins.go` |
+| Nix's language tests are kept here | Does not apply: they are LGPL, so `ladder.TestNixLanguageSuite` downloads them, pinned by hash |
+| A test with an expected file runs without Nix | `ladder.TestHelloDrvPathMatchesGolden` |
+| License | `LICENSE` |
+
+## [#3](https://github.com/connerohnesorge/goonix/issues/3) Parser
+
+| Box | Tests |
+|-----|-------|
+| Nix's parse-okay and parse-fail tests | `ladder.TestNixLanguageSuite` |
+| Every file of nixpkgs gives the same verdict and the same text | `ladder.TestParsePrintMatchesNix`. All 36,860 match with `GOONIX_PARSE=all`; CI compares every 25th |
+| Line and column of syntax errors | `parser.TestErrorPositionsMatchNix`, `ladder.TestNixLanguageSuite` |
+| Fuzzing for 10 minutes without a panic | `FuzzParse` in `parser`: 3.6 million programs in 10 minutes on 2 cores |
+| Speed is measured | All 36,860 files, 99 MB, in 2.8 s on 4 cores: 36 MB/s |
+
+## [#4](https://github.com/connerohnesorge/goonix/issues/4) Evaluator
+
+| Box | Tests |
+|-----|-------|
+| Nix's language tests | `ladder.TestNixLanguageSuite`. All 204 pass, and `testdata/parity/lang-exceptions.txt` is empty |
+| 300 expressions, and nixpkgs' tests of `lib` | `eval.TestExpressionsMatchNix` (about 6,500), `ladder.TestNixpkgsLibTests` |
+| Infinite recursion | `eval.TestInfiniteRecursionBlackhole`, `eval.TestEndlessRecursionMatchesNix` |
+| `derivationStrict` with the required attributes | `eval.TestDerivationStrictTrivial`, `eval.TestSourcePathsMatchNix` |
+| Pure mode | Does not apply: goonix has no `--pure-eval`, and `nix-instantiate` is not pure either |
+| No Go pointers with handles | Does not apply: the evaluator uses pointers, see [values.md](decisions/values.md) |
+
+## [#5](https://github.com/connerohnesorge/goonix/issues/5) Representation of values
+
+| Box | Tests |
+|-----|-------|
+| Two prototypes and a small benchmark | Does not apply: the evaluator itself was rewritten and measured, see [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
+| Decision written down | [values.md](decisions/values.md) |
+| Symbols are the same in each run | `data.TestInterner` |
 
 ## [#6](https://github.com/connerohnesorge/goonix/issues/6) Store computation
 
@@ -13,6 +54,16 @@ that these tests are still there. The issues that are not listed are not done ye
 | 50 archives equal to `nix-store --dump` | `store.TestNARMatchesNixDump` |
 | Hashes of derivations with fixed-output and multi-output inputs | `eval.TestSourcePathsMatchNix`, `store.TestHashModuloOracleThreeLevelWithFOD` |
 
+## [#7](https://github.com/connerohnesorge/goonix/issues/7) Builder
+
+| Box | Tests |
+|-----|-------|
+| A simple derivation builds as in Nix | `builder.TestBuildEchoHiMatchesNixBuild`, `builder.TestOutputChecksMatchNix` |
+| Dependencies first, and no cycles | `builder.TestBuildOrderMatchesNix`. A derivation cannot depend on itself, since its path is a hash of its inputs. Outputs that refer to each other in a circle are in `builder.TestOutputChecksMatchNix` |
+| Valid outputs are kept, and others are downloaded if possible | `cmd/goonix.TestBuildKeepsValidOutputs`, `builder.TestRealiseSubstitutableRootSkipsInputs` |
+| A wrong hash | `builder.TestBuildHashMismatchMatchesNix` |
+| The environment of a builder | `builder.TestSandboxLooksLikeNix` |
+
 ## [#8](https://github.com/connerohnesorge/goonix/issues/8) Substituter
 
 | Box | Tests |
@@ -22,6 +73,16 @@ that these tests are still there. The issues that are not listed are not done ye
 | A real path has the right hash and the store entry of Nix | `substituter.TestSubstituteHelloMatchesNix` |
 | No path without a trusted signature | `substituter.TestSubstituteRefusals` |
 | None, zstd, xz and bzip2, without cgo (gzip too) | `substituter.TestDecompressReader`, `substituter.TestSubstituteFromNixCache`, `scripts/check-cgo.sh` |
+
+## [#9](https://github.com/connerohnesorge/goonix/issues/9) nixpkgs
+
+| Box | Tests |
+|-----|-------|
+| `hello` and its closure, byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
+| The other attributes | `ladder.TestPackageDrvPathsMatchNix`, for all of nixpkgs |
+| In CI without cgo and without Nix | `ladder.TestInstantiateClosureMatchesGolden`, `ladder.TestParityCasesMatchGolden` |
+| Time and memory | `ladder.TestSystemSpeed`, and [STATUS.md](../STATUS.md) |
+| Every builtin has tests | `eval.TestExpressionsMatchNix` |
 
 ## [#10](https://github.com/connerohnesorge/goonix/issues/10) On-disk store
 
@@ -41,10 +102,29 @@ that these tests are still there. The issues that are not listed are not done ye
 | No cgo in the packages that are used | `ladder.TestGoNixPackages` |
 | Decision written down | [go-nix.md](decisions/go-nix.md) |
 
-## [#12](https://github.com/connerohnesorge/goonix/issues/12) Builtins, the boxes about store paths
+## [#12](https://github.com/connerohnesorge/goonix/issues/12) Builtins
 
 | Box | Tests |
 |-----|-------|
 | `<nix/fetchurl.nix>`, also with `executable` | `eval.TestSourcePathsMatchNix` |
 | `derivation` with only the required attributes | `eval.TestSourcePathsMatchNix` |
 | Copied paths, `builtins.path`, `filterSource` and `toFile` | `eval.TestSourcePathsMatchNix`, `eval.TestSourceInsideTheStore` |
+| `<nixpkgs>` with `-I` and `NIX_PATH` | `cmd/goonix.TestEvalCommandMatchesNix` |
+| A list of the builtins that packages use | Does not apply: goonix has every builtin of Nix. `eval.TestBuiltinNamesMatchNix224` compares the names, and `eval.TestExpressionsMatchNix` calls each of them |
+
+## [#13](https://github.com/connerohnesorge/goonix/issues/13) Test ladder
+
+| Box | Tests |
+|-----|-------|
+| Expected results of the five steps | `ladder.TestHelloDrvPathMatchesGolden`, `ladder.TestInputDrvLadderMatchesGolden`, `ladder.TestToFileLadderMatchesGolden`, `ladder.TestStdenvNoCCLadderMatchesGolden`, `ladder.TestCurlLadderMatchesGolden` |
+| In CI without cgo | CI jobs `test` and `ladder` |
+| The state of each step, and the first `.drv` that differs | One test for each step. `goonix drv-diff` finds the difference: `cmd/goonix.TestDrvDiffFindsTheDifference` |
+| Compared with NovaNix's list | Does not apply: the expected results come from Nix itself. NovaNix is compared for Windows only, in `scripts/windows-e2e.sh` |
+
+## [#14](https://github.com/connerohnesorge/goonix/issues/14) `__structuredAttrs`
+
+| Box | Tests |
+|-----|-------|
+| 20 derivations | `eval.TestExpressionsMatchNix` (25 in `derivations.nix`), `eval.TestStructuredAttrsStrictATermMatchesNix` |
+| A package of nixpkgs | `ladder.TestParityCasesMatchGolden` has `neovim` |
+| `.attrs.json` and `.attrs.sh` | `builder.TestStructuredAttrsBuildMatchesNix` |

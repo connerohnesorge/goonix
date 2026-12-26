@@ -666,3 +666,23 @@ let d = [ (throw "a") ]; f = x: d; e = f 1; in e == e
 let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"} or 1; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
 let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"}; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
 builtins.fromTOML "[[p]]\nn = 1\n[[p.q]]\nm = 1\n[[p.q]]\nm = 2\n[[p]]\nn = 2\n[[p]]\n[p.r]\nx = 3"
+(builtins.fromTOML "v = 0x9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08").v
+(builtins.fromTOML "v = 0x8000000000000000").v
+(builtins.fromTOML "v = 0x7fffffffffffffff").v
+(builtins.fromTOML "v = 0b1111111111111111111111111111111111111111111111111111111111111111").v
+(builtins.fromTOML "v = 0b10111111111111111111111111111111111111111111111111111111111111111111").v
+(builtins.fromTOML "v = 0b0000000000000000000000000000000000000000000000000000000000000000000000001").v
+(builtins.fromTOML "v = 0b1_01").v
+(builtins.fromTOML "v = 0o1000000000000000000000").v
+(builtins.fromTOML "v = 0o777777777777777777777").v
+(builtins.fromTOML "v = 9223372036854775808").v
+(builtins.fromTOML "v = +99999999999999999999").v
+(builtins.fromTOML "v = -9223372036854775809").v
+(builtins.fromTOML "v = -9223372036854775808").v
+(builtins.fromTOML "v = -9_9").v
+(builtins.fromTOML "v = +0").v
+(builtins.fromTOML "v = 1e400").v
+(builtins.fromTOML "v = -1e400").v
+(builtins.fromTOML "v = 1e-400").v
+(builtins.fromTOML "v = 5e-324").v
+(builtins.fromTOML "v = 0xDEAD_beef").v
