@@ -379,7 +379,7 @@ func gitDownload(in Attrs, base, rev string, shallow, allRefs bool) (gitRepo, st
 
 	ref, ok := in["ref"].(string)
 	if !ok {
-		ref = gitRemoteHead(base)
+		ref = repo.remoteHead(base)
 		in["ref"] = ref
 	}
 	if rev != "" && repo.objectType(rev) != "" {
@@ -394,7 +394,15 @@ func gitDownload(in Attrs, base, rev string, shallow, allRefs bool) (gitRepo, st
 	}
 	refSum := sha256.Sum256([]byte(full))
 	stored := "refs/goonix/" + hex.EncodeToString(refSum[:])
-	args := []string{"-c", "gc.auto=0", "fetch", "--quiet", "--force", "--no-tags", "--no-write-fetch-head"}
+	// A fetch that was stopped can leave these. The lock of dir says that no
+	// other fetch is running.
+	for _, name := range []string{"shallow.lock", "packed-refs.lock", stored + ".lock"} {
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(name))); err != nil && !os.IsNotExist(err) {
+			return gitRepo{}, "", err
+		}
+	}
+	// As a pack, all objects of a fetch are there or none.
+	args := []string{"-c", "gc.auto=0", "-c", "fetch.unpackLimit=1", "fetch", "--quiet", "--force", "--no-tags", "--no-write-fetch-head"}
 	if shallow {
 		args = append(args, "--depth", "1")
 	}
@@ -454,9 +462,12 @@ func makeRepository(dir string, create func(dir string) error) error {
 	return os.Rename(part, dir)
 }
 
-// gitRemoteHead is the branch that HEAD names in the repository at url.
-func gitRemoteHead(url string) string {
-	out, err := gitRepo{remote: true}.run(nil, "ls-remote", "--symref", "--", url, "HEAD")
+// remoteHead is the branch that HEAD names in the repository at url. It runs in
+// r, since git would else read the configuration of a repository that goonix
+// was started in.
+func (r gitRepo) remoteHead(url string) string {
+	r.remote = true
+	out, err := r.run(nil, "ls-remote", "--symref", "--", url, "HEAD")
 	line, _, _ := strings.Cut(out, "\n")
 	target, _, _ := strings.Cut(strings.TrimPrefix(line, "ref: "), "\t")
 	if err != nil || target == "" {
@@ -593,8 +604,8 @@ func (r gitRepo) tree(rev string) ([]gitEntry, error) {
 			return nil, fmt.Errorf("git ls-tree: %q", line)
 		}
 		// Git does not make trees with such names, but a server can.
-		if !filepath.IsLocal(filepath.FromSlash(name)) || path.Clean(name) != name {
-			return nil, fmt.Errorf("Git tree '%s' has a file with the bad name '%s'", rev, name)
+		if err := checkName(name); err != nil {
+			return nil, fmt.Errorf("Git tree '%s': %w", rev, err)
 		}
 		entries = append(entries, gitEntry{mode: fields[0], object: fields[2], path: name})
 	}
@@ -695,6 +706,9 @@ func (r gitRepo) staged() ([]gitEntry, error) {
 		if len(fields) != 3 {
 			return nil, fmt.Errorf("git ls-files: %q", line)
 		}
+		if err := checkName(name); err != nil {
+			return nil, err
+		}
 		entries = append(entries, gitEntry{mode: fields[0], object: fields[1], path: name})
 	}
 	return entries, nil
@@ -774,11 +788,15 @@ func readGitModules(file string) ([]gitModule, error) {
 			m.branch = value
 		}
 	}
-	var modules []gitModule
+	byPath := map[string]gitModule{}
 	for _, name := range sortedKeys(byName) {
 		if m := byName[name]; m.path != "" {
-			modules = append(modules, *m)
+			byPath[m.path] = *m
 		}
+	}
+	var modules []gitModule
+	for _, name := range sortedKeys(byPath) {
+		modules = append(modules, byPath[name])
 	}
 	return modules, nil
 }

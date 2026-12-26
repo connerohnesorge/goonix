@@ -26,7 +26,9 @@ type fetchCase struct{ name, expr string }
 
 // anyError marks the cases where only the failure counts: the message is the
 // one of a library or prints a value.
-var anyError = map[string]bool{"fetchTarball cut.tar.gz": true, "fetchTarball cut.tar": true, "fetchurl list": true}
+var anyError = map[string]bool{"fetchTarball cut.tar.gz": true, "fetchTarball cut.tar": true, "fetchurl list": true,
+	"fetchurl mislabelled": true, "fetchurl unknown Content-Encoding": true,
+}
 
 // fetchGolden is what Nix 2.24.9 returned for one case: the attributes of the
 // result as JSON, or the message of its error.

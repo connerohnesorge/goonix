@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/local"
 )
 
 const (
@@ -233,6 +234,15 @@ func (t *Tree) Keep(name string) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(cache, "trees", name)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", err
+	}
+	// Others may read the tree already, so it is made once.
+	unlock, err := local.LockFile(dir+".lock", true)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	if _, err := os.Lstat(dir); err == nil {
 		return dir, nil
 	}

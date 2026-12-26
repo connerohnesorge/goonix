@@ -73,9 +73,11 @@ func hgInputURL(in Attrs) string {
 }
 
 // hg runs Mercurial. HGPLAIN keeps the user's settings out of its output.
+// HGRCSKIPREPO leaves out the configuration in the repository, which can name
+// programs to run. Nix reads it.
 func hg(args ...string) (string, error) {
 	cmd := exec.Command("hg", args...)
-	cmd.Env = append(os.Environ(), "HGPLAIN=")
+	cmd.Env = append(os.Environ(), "HGPLAIN=", "HGRCSKIPREPO=1")
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
@@ -149,6 +151,9 @@ func hgFromWorkTree(in Attrs, dir, dest string) (bool, error) {
 	}
 	symlinks := links{}
 	for _, name := range splitNUL(files) {
+		if err := checkName(name); err != nil {
+			return false, err
+		}
 		target := filepath.Join(dest, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return false, err

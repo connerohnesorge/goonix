@@ -206,6 +206,11 @@ func (g gitFixture) makeRepos() map[string]string {
 	g.git("super", "commit", "-q", "-m", "super")
 	g.git("", "clone", "-q", "--bare", "super", "super.git")
 	g.git("", "clone", "-q", "--recurse-submodules", "super", "superdirty")
+	g.git("", "clone", "-q", "super", "samepath")
+	g.git("samepath", "config", "-f", ".gitmodules", "submodule.a.path", "libs/mod")
+	g.git("samepath", "config", "-f", ".gitmodules", "submodule.a.url", "../mod")
+	g.git("samepath", "commit", "-q", "-am", "same path")
+	g.git("", "clone", "-q", "--bare", "samepath", "samepath.git")
 	g.write("superdirty/libs/mod/m", "changed\n")
 	return revs
 }
@@ -313,6 +318,7 @@ func TestFetchGitMatchesNix(t *testing.T) {
 		// Submodules.
 		{"without submodules", `builtins.fetchGit "file://@ROOT@/super.git"`},
 		{"submodules", `builtins.fetchGit { url = "@HTTP@/super.git"; submodules = true; }`},
+		{"two submodules with one path", `builtins.fetchGit { url = "@HTTP@/samepath.git"; submodules = true; }`},
 		{"working tree without submodules", `builtins.fetchGit "file://@ROOT@/super"`},
 		{"working tree and submodules", `builtins.fetchGit { url = "file://@ROOT@/super"; submodules = true; }`},
 		{"changed submodule", `builtins.fetchGit { url = "file://@ROOT@/superdirty"; submodules = true; }`},

@@ -658,8 +658,8 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 		return nil, err
 	}
 
-	// The flake gets itself as the argument self. The outputs are added to it
-	// after the call: they are lazy, and use self only later.
+	// The flake gets itself as the argument self. That includes the outputs,
+	// so a call that needs self at once is an infinite recursion.
 	self := Attrs(false)
 	set := func(name string, v *Value) { self.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
 	for sym, b := range sourceInfo.Attrs.Binds {
@@ -674,7 +674,8 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 	set("sourceInfo", sourceInfo)
 	set("_type", Str("flake", pos))
 	arg := Attrs(false)
-	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Value: self}
+	lazySelf := &Thunk{pos: pos, locked: true}
+	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Thunk: lazySelf}
 	outputs, err := ev.applyCall(outputsVal, arg, pos)
 	if err != nil {
 		return nil, err
@@ -691,6 +692,7 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 			self.Attrs.Binds[sym] = b
 		}
 	}
+	lazySelf.memo, lazySelf.locked = self, false
 	return self, nil
 }
 

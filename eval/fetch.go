@@ -637,6 +637,9 @@ func fetchPath(in fetch.Attrs) (*fetch.Tree, error) {
 		return nil, fmt.Errorf("cannot fetch input '%s' because it uses a relative path", fetch.PathURL(in))
 	}
 	newest, err := treeMaxMtime(p)
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("path '%s' does not exist", p)
+	}
 	if err != nil {
 		return nil, err
 	}

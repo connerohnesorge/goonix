@@ -81,6 +81,18 @@ func TestGetFlakeMatchesNix(t *testing.T) {
 		}
 	}
 
+	for _, body := range []string{
+		`if self ? x then { } else { x = 1; }`, `builtins.seq self.outPath { x = 1; }`, `{ x = self.outputs.y; y = 1; }`, `{ x = self.x; }`, `1`,
+	} {
+		g.write("strict/flake.nix", "{ outputs = { self }: "+body+"; }")
+		expr := `toString (builtins.getFlake "path:` + g.root + `/strict").x`
+		want, nixErr := lay.EvalExprAllowError(t, expr)
+		got, err := evalPkgsExprStringAllowError(t, expr)
+		if got != want || (err == nil) != (nixErr == nil) {
+			t.Errorf("%s\nnix %q, %v\ngot %q, %v", body, want, nixErr, got, err)
+		}
+	}
+
 	// goonix eval does not write to the store.
 	ev := eval.NewEvaluator().WithExperimental("flakes")
 	ev = ev.WithEffects(eval.ReadOnlyEffects{Effects: eval.ChrootIOEffects{PhysRoot: t.TempDir()}})

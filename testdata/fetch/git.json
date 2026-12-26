@@ -245,6 +245,9 @@
 	"tag": {
 		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-p9xFgVGk/k2J56X2iUMUD6KeDIkvMuvlfE+FHjZKI0U=\",\"path\":\"/nix/store/0bjd0qbp2fl0vph5vmqj8v6kganjf28y-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
 	},
+	"two submodules with one path": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9v82lOZxvK9bKI2DKtdYdHyXhdi2k8OB+11wM4N0jE=\",\"path\":\"/nix/store/h14bmxv1m2zvsqcnx1y84kqi9h6baxkk-source\",\"rev\":\"0baddc382f71141c11f2c045b0d190bc95b18066\",\"revCount\":2,\"shortRev\":\"0baddc3\",\"submodules\":true}"
+	},
 	"type given": {
 		"error": "unexpected attribute 'type'"
 	},

@@ -219,6 +219,12 @@ func TestFetchURLMatchesNix(t *testing.T) {
 				b = gzipped(b)
 			}
 			_, _ = w.Write(b)
+		case "/mislabelled":
+			w.Header().Set("Content-Encoding", "gzip")
+			_, _ = w.Write([]byte("plain\n"))
+		case "/unknown-encoding":
+			w.Header().Set("Content-Encoding", "foo")
+			_, _ = w.Write([]byte("plain\n"))
 		case "/created":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte("created\n"))
@@ -271,7 +277,7 @@ func TestFetchURLMatchesNix(t *testing.T) {
 
 		{"fetchurl", `builtins.fetchurl "file://@ROOT@/file.txt"`},
 		{"fetchurl HTTP", `builtins.fetchurl "@HTTP@/file.txt"`},
-		{"fetchurl compressed file", `builtins.fetchurl "@HTTP@/src.tar.gz"`},
+		{"fetchurl compressed file", `builtins.fetchurl "@HTTP@/src.tar.bz2"`},
 		{"fetchurl hash", `builtins.fetchurl { url = "file://@ROOT@/file.txt"; sha256 = "` + hello + `"; }`},
 		{"fetchurl known hash", `builtins.seq (builtins.fetchurl { url = "file://@ROOT@/file.txt"; name = "known"; }) (builtins.fetchurl { url = "file://@ROOT@/missing"; name = "known"; sha256 = "` + hello + `"; })`},
 		{"fetchurl wrong hash", `builtins.fetchurl { url = "file://@ROOT@/file.txt"; sha256 = "` + wrong + `"; }`},
@@ -290,6 +296,8 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		{"fetchurl 206", `builtins.fetchurl "@HTTP@/partial"`},
 		{"fetchurl Content-Encoding", `builtins.fetchurl "@HTTP@/encoded/file.txt"`},
 		{"fetchurl Content-Encoding of an archive", `builtins.fetchurl "@HTTP@/encoded.tar.gz"`},
+		{"fetchurl mislabelled", `builtins.fetchurl "@HTTP@/mislabelled"`},
+		{"fetchurl unknown Content-Encoding", `builtins.fetchurl "@HTTP@/unknown-encoding"`},
 		{"fetchurl scheme", `builtins.fetchurl "nope://x/y"`},
 		{"fetchurl path", `builtins.fetchurl @ROOT@/file.txt`},
 		{"fetchurl unknown attribute", `builtins.fetchurl { url = "file://@ROOT@/file.txt"; hash = ""; }`},
@@ -314,10 +322,11 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		{"fetchTree tarball no url", `builtins.fetchTree { type = "tarball"; }`},
 		{"fetchTree file", `builtins.fetchTree { type = "file"; url = "file://@ROOT@/file.txt"; }`},
 		{"fetchTree file HTTP", `builtins.fetchTree "file+@HTTP@/file.txt"`},
-		{"fetchTree file of an archive", `builtins.fetchTree { type = "file"; url = "@HTTP@/src.tar.gz"; }`},
+		{"fetchTree file of an archive", `builtins.fetchTree { type = "file"; url = "@HTTP@/src.tar.bz2"; }`},
 		{"fetchTree file wrong narHash", `builtins.fetchTree { type = "file"; url = "file://@ROOT@/file.txt"; narHash = "` + wrong + `"; }`},
 		{"fetchTree file missing", `builtins.fetchTree { type = "file"; url = "file://@ROOT@/missing"; }`},
 		{"fetchTree path", `builtins.fetchTree { type = "path"; path = "@ROOT@/tree"; }`},
+		{"fetchTree path missing", `builtins.fetchTree { type = "path"; path = "@ROOT@/missing"; }`},
 		{"fetchTree path URL", `builtins.fetchTree "path:@ROOT@/tree"`},
 		{"fetchTree path URL parameters", `builtins.fetchTree "path:@ROOT@/tree?revCount=5&rev=0123456789012345678901234567890123456789"`},
 		{"fetchTree path URL lastModified", `builtins.fetchTree "path:@ROOT@/tree?lastModified=5"`},

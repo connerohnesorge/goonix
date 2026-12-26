@@ -155,17 +155,23 @@ func getOnce(raw, dir string) (download, error) {
 // not the file that the server has.
 func decode(w io.Writer, body io.Reader, encoding string) error {
 	switch encoding {
-	case "", "none", "identity":
+	case "", "none":
 		_, err := io.Copy(w, body)
 		return err
+	case "gzip", "zstd", "xz", "bzip2":
 	case "br":
 		return errors.New("the server compressed the file with brotli, which goonix cannot decompress")
+	default:
+		return fmt.Errorf("the server compressed the file with '%s', which goonix does not know", encoding)
 	}
 	d, err := decompress(body)
 	if err != nil {
 		return err
 	}
 	defer d.close()
+	if d.layers == 0 {
+		return fmt.Errorf("the server says that it compressed the file with %s, and it did not", encoding)
+	}
 	_, err = io.Copy(w, d)
 	return err
 }

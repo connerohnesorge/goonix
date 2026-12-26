@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -50,9 +51,21 @@ func (l links) make(dest string) error {
 	return nil
 }
 
+// checkName refuses a name that can lead out of the tree it is in. No tool
+// makes such names, but the files that they are read from come from others.
+func checkName(name string) error {
+	if !filepath.IsLocal(filepath.FromSlash(name)) || path.Clean(name) != name {
+		return fmt.Errorf("a file has the bad name '%s'", name)
+	}
+	return nil
+}
+
 // realParents reports a directory of name in dest that is missing or is a
 // link.
 func realParents(dest, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
 	parts := strings.Split(name, "/")
 	dir := dest
 	for _, part := range parts[:len(parts)-1] {
@@ -71,6 +84,9 @@ func realParents(dest, name string) error {
 // copy copies the file src to name in dest, or adds it if it is a symbolic
 // link.
 func (l links) copy(src, dest, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
 	info, err := os.Lstat(src)
 	if err != nil {
 		return err

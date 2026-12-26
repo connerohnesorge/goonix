@@ -23,12 +23,14 @@ const maxFilters = 25
 // first bytes.
 type decompressor struct {
 	*bufio.Reader
-	close func()
+	// layers is how many there were.
+	layers int
+	close  func()
 }
 
 func decompress(r io.Reader) (*decompressor, error) {
 	d := &decompressor{Reader: bufio.NewReaderSize(r, 64<<10), close: func() {}}
-	for range maxFilters {
+	for ; d.layers < maxFilters; d.layers++ {
 		magic, _ := d.Peek(6)
 		var next io.Reader
 		var err error

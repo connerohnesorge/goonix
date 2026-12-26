@@ -147,7 +147,7 @@
 		"error": "unable to download 'file://@ROOT@/missing': Couldn't read a file:// file (37)"
 	},
 	"fetchTree file of an archive": {
-		"value": "{\"narHash\":\"sha256-V03RAE9+EDoOhkXEpKRkt4uD0Wq2XytkrPfaJY1vUYs=\",\"path\":\"/nix/store/z3wan8ff3pjqlsv91gnj831vq7yy6ka9-source\"}"
+		"value": "{\"narHash\":\"sha256-CV+UnsoZ+YnH/j869U2PfscB/CZC7m0NhJQWZdipnog=\",\"path\":\"/nix/store/6vqmkqpcyxcabkr0l69cckm7m90y0vcg-source\"}"
 	},
 	"fetchTree file wrong narHash": {
 		"error": "NAR hash mismatch in input 'file://@ROOT@/file.txt?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-HDfQGvQL4ugGkd48w99EN3ppmvuxfGjwgJZLL9Bx/BM='"
@@ -236,6 +236,9 @@
 	"fetchTree path URL wrong narHash": {
 		"error": "NAR hash mismatch in input 'path:@ROOT@/tree?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg='"
 	},
+	"fetchTree path missing": {
+		"error": "path '@ROOT@/missing' does not exist"
+	},
 	"fetchTree path without a scheme": {
 		"error": "'@ROOT@/tree' is not a valid URL"
 	},
@@ -315,7 +318,7 @@
 		"error": "invalid store path name when fetching URL 'file://@ROOT@/file.txt': name 'a/b' contains illegal character '/'. Please change the value for the 'name' attribute passed to 'fetchurl', so that it can create a valid store path."
 	},
 	"fetchurl compressed file": {
-		"value": "{\"path\":\"/nix/store/q718mvdywjn48fnwb8m4v60h2sj98sia-src.tar.gz\"}"
+		"value": "{\"path\":\"/nix/store/46vp4f83wibc05xcvk2xvpxw4q52g3l1-src.tar.bz2\"}"
 	},
 	"fetchurl empty hash": {
 		"error": "hash mismatch in file downloaded from 'file://@ROOT@/file.txt':\nspecified: sha256:0000000000000000000000000000000000000000000000000000\ngot:       sha256:00xyyr3fi8l6hb839bv3f7yb86yjv7xi1cgh1xnhipym4asvb4aq"
@@ -335,6 +338,9 @@
 	"fetchurl list": {
 		"error": "expected a string but found a list: [ ]"
 	},
+	"fetchurl mislabelled": {
+		"error": "input compression not recognized"
+	},
 	"fetchurl missing": {
 		"error": "unable to download 'file://@ROOT@/missing': Couldn't read a file:// file (37)"
 	},
@@ -352,6 +358,9 @@
 	},
 	"fetchurl scheme": {
 		"error": "unable to download 'nope://x/y': Unsupported protocol (1)"
+	},
+	"fetchurl unknown Content-Encoding": {
+		"error": "failed to get libarchive filter by name: No such filter 'foo'"
 	},
 	"fetchurl unknown attribute": {
 		"error": "unsupported argument 'hash' to 'fetchurl'"

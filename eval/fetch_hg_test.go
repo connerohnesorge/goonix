@@ -11,7 +11,26 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/connerohnesorge/goonix/internal/testutil"
 )
+
+// needMercurial puts hg in PATH, which Nix runs too. Where there is a Nix, that
+// is the one of nixpkgs if there is no other.
+func needMercurial(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("hg"); err == nil {
+		return
+	}
+	if _, err := exec.LookPath("nix-build"); err != nil {
+		t.Skip("Mercurial is not installed")
+	}
+	out, err := exec.Command("nix-build", "--no-out-link", testutil.NixpkgsPath(t), "-A", "mercurial").Output()
+	if err != nil {
+		t.Fatalf("nix-build of Mercurial: %v", err)
+	}
+	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(out)), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
 
 // TestFetchMercurialMatchesNix compares fetchMercurial with Nix 2.24.9 over
 // commits, branches, tags, working trees and wrong arguments.
@@ -19,9 +38,7 @@ func TestFetchMercurialMatchesNix(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixtures have symbolic links and executable files")
 	}
-	if _, err := exec.LookPath("hg"); err != nil {
-		t.Skip("Mercurial is not installed")
-	}
+	needMercurial(t)
 	root := t.TempDir()
 	hg := func(dir string, args ...string) string {
 		t.Helper()

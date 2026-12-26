@@ -58,6 +58,11 @@ on macOS, and newer versions of Nix or nixpkgs.
   goonix keeps them, so such an archive has another hash. An xz file with the
   x86 filter, and a download that the server compressed with brotli, are errors.
 - `getFlake` gives a flake no inputs but `self`, and does not read `flake.lock`.
+  It does not refuse unknown attributes in `flake.nix`. In `goonix eval`, which
+  does not write to the store, `toString ./.` in a flake is a path in goonix's
+  cache.
+- goonix does not read the configuration of a Mercurial repository that it
+  fetches (`.hg/hgrc`), since that can name programs to run. Nix reads it.
 - Access tokens for GitHub, GitLab and SourceHut are not used.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
 - Test coverage of `builder` and `cmd/goonix` is higher than reported, because
