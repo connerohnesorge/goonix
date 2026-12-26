@@ -240,6 +240,9 @@ func Deferred(t *Thunk) *Value {
 // isShortList reports whether v is a list whose elements Nix keeps in the value
 // itself, so that a copy of the value is another list.
 func (v *Value) isShortList() bool {
+	for v.Kind == VKDeferred && v.Deferred.memo != nil {
+		v = v.Deferred.memo
+	}
 	return v.Kind == VKList && len(v.List) <= 2
 }
 
