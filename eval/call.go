@@ -104,19 +104,25 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 		env.bind(ev.Intern.Intern(fn.Arg), set)
 	}
 	used := 0
+	scope := scopeFiller{ev: ev, env: env, defines: fn.Formals.Has}
+	var missing *data.Symbol // the oldest one
 	for i := range fn.Formals.Params {
 		p := &fn.Formals.Params[i]
 		sym := ev.Intern.Intern(p.Name)
-		if b := set.Attrs.Binds[sym]; b != nil {
+		switch b := set.Attrs.Binds[sym]; {
+		case b != nil:
 			env.set(sym, *b)
 			used++
-			continue
+		case p.Default != nil:
+			scope.bind(sym, p.Default, nil, env.set)
+		case missing == nil || sym < *missing:
+			missing = &sym
 		}
-		if p.Default == nil {
-			return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), p.Name)
-		}
-		env.set(sym, binding(ev.maybeThunkIn(p.Default, env, fn.Formals.Has), nil))
 	}
+	if missing != nil {
+		return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), ev.Intern.Lookup(*missing))
+	}
+	scope.finish(env.set)
 	if !fn.Formals.Ellipsis && used != len(set.Attrs.Binds) {
 		for _, sym := range sortedSyms(set.Attrs) {
 			name := ev.Intern.Lookup(sym)
@@ -136,8 +142,8 @@ func lambdaName(fn *parser.Lambda) string {
 	return fn.Name
 }
 
-// sortedSyms gives the attributes of a set in a fixed order, oldest name first
-// as in Nix, for when the order decides which error comes first.
+// sortedSyms gives the attributes of a set in Nix's order, oldest name first, for
+// when the order decides which error comes first.
 func sortedSyms(set *AttrSet) []data.Symbol {
 	syms := make([]data.Symbol, 0, len(set.Binds))
 	for sym := range set.Binds {

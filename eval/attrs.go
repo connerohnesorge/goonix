@@ -34,18 +34,13 @@ func (ev *Evaluator) attrBindingValue(b *AttrBinding) (*Value, error) {
 // anything. The scope inner is the one that a let or a rec makes, and outer the
 // one around it; they are the same for any other set. binds is nil for a let.
 func (ev *Evaluator) bindStatic(set *parser.AttrSet, outer, inner *Env, binds map[data.Symbol]*AttrBinding) {
-	lazy := ev.maybeThunk
+	scope := scopeFiller{ev: ev, env: inner}
 	if inner != outer {
-		defines := staticNames(set)
-		lazy = func(e parser.Expr, env *Env) *Value { return ev.maybeThunkIn(e, env, defines) }
-	}
-	value := lazy
-	if set.Recursive && staticNames(set)("__overrides") {
+		scope.defines = staticNames(set)
 		// An override can take the place of what a variable refers to.
-		value = thunkOf
+		scope.overrides = set.Recursive && scope.defines("__overrides")
 	}
-	put := func(name string, b AttrBinding) {
-		sym := ev.Intern.Intern(name)
+	put := func(sym data.Symbol, b AttrBinding) {
 		if inner != outer {
 			inner.set(sym, b)
 		}
@@ -58,12 +53,16 @@ func (ev *Evaluator) bindStatic(set *parser.AttrSet, outer, inner *Env, binds ma
 	froms := make([]*Value, len(set.Inherit))
 	for i := range set.Inherit {
 		if from := set.Inherit[i].From; from != nil {
-			froms[i] = lazy(from, inner)
+			if v, ok := scope.sibling(from); ok {
+				froms[i] = thunkOf(v, inner)
+			} else {
+				froms[i] = ev.maybeThunk(from, inner)
+			}
 		}
 	}
 	for i := range set.Binds {
 		if b := &set.Binds[i]; b.Path[0].Expr == nil {
-			put(b.Path[0].Name, binding(value(b.Value, inner), &b.Pos))
+			scope.bind(ev.Intern.Intern(b.Path[0].Name), b.Value, &b.Pos, put)
 		}
 	}
 	for i := range set.Inherit {
@@ -83,9 +82,10 @@ func (ev *Evaluator) bindStatic(set *parser.AttrSet, outer, inner *Env, binds ma
 					return ev.getAttr(set, name.Name, name.Pos)
 				}})
 			}
-			put(name.Name, binding(v, &name.Pos))
+			put(ev.Intern.Intern(name.Name), binding(v, &name.Pos))
 		}
 	}
+	scope.finish(put)
 }
 
 // staticNames tells if set defines a name without evaluating anything.

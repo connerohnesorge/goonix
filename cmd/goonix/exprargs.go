@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
@@ -173,20 +174,26 @@ func (a *exprArgs) configure(ev *eval.Evaluator) (*eval.Evaluator, error) {
 // each evaluates every expression and calls f with every value that -A
 // selects from it, in order. auto holds the --arg and --argstr values.
 func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) error {
-	values := map[string]*eval.Value{}
+	args := map[string]autoArg{} // the last one of a name counts
 	for _, arg := range a.args {
+		args[arg.name] = arg
+	}
+	values := map[string]*eval.Value{}
+	for _, name := range slices.Sorted(maps.Keys(args)) {
+		arg := args[name]
 		if arg.str {
-			values[arg.name] = eval.Str(arg.value, parser.Pos{})
-			continue
+			values[name] = eval.Str(arg.value, parser.Pos{})
+		} else {
+			e, err := ev.ParseString(arg.value)
+			if err != nil {
+				return err
+			}
+			if err := ev.CheckVars(e); err != nil {
+				return err
+			}
+			values[name] = ev.LazyExpr(e)
 		}
-		e, err := ev.ParseString(arg.value)
-		if err != nil {
-			return err
-		}
-		if err := ev.CheckVars(e); err != nil {
-			return err
-		}
-		values[arg.name] = ev.LazyExpr(e)
+		ev.Intern.Intern(name) // before the names in the next one
 	}
 	auto := ev.AttrsOf(values)
 

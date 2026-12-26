@@ -42,8 +42,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: which of two errors comes first where Nix goes by the age of the
-  attribute names. The texts of `fromTOML` errors differ.
+- Language: the attributes that `fromTOML` gives have another age than in Nix,
+  which can show in which of two errors comes first. The texts of `fromTOML`
+  errors differ.
 - Only `goonix build` builds during evaluation. For the other commands, reading a
   file of a derivation that is not built yet is an error.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
