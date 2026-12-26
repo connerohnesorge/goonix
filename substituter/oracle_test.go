@@ -3,6 +3,7 @@
 package substituter_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -140,7 +141,7 @@ func TestSubstituteFromNixCache(t *testing.T) {
 			st := openStore(t)
 			client := substituter.NewClient(substituter.Config{CacheURL: cache, TrustedKeys: []signature.PublicKey{key}})
 			for _, p := range paths {
-				if ok, err := client.TrySubstitute(st, p); err != nil || !ok {
+				if ok, err := client.TrySubstitute(context.Background(), st, p); err != nil || !ok {
 					t.Fatalf("%s: %v, %v", p, ok, err)
 				}
 			}
@@ -163,7 +164,7 @@ func TestSubstituteHelloMatchesNix(t *testing.T) {
 		t.Fatalf("closure of hello: %q", paths)
 	}
 	st := openStore(t)
-	if ok, err := substituter.NewClient(substituter.Config{}).TrySubstitute(st, hello); err != nil || !ok {
+	if ok, err := substituter.NewClient(substituter.Config{}).TrySubstitute(context.Background(), st, hello); err != nil || !ok {
 		t.Fatalf("%v, %v", ok, err)
 	}
 	compareWithNix(t, st, root, paths)

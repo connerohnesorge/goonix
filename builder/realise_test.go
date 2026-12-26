@@ -1,6 +1,7 @@
 package builder_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,7 +21,7 @@ type fakeSubstituter struct {
 	asked []string
 }
 
-func (f *fakeSubstituter) TrySubstitute(st *local.Store, p string) (bool, error) {
+func (f *fakeSubstituter) TrySubstitute(_ context.Context, st *local.Store, p string) (bool, error) {
 	f.asked = append(f.asked, p)
 	body, ok := f.have[p]
 	if !ok {

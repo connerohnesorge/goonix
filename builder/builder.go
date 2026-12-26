@@ -5,6 +5,7 @@
 package builder
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -44,7 +45,7 @@ type Loader func(drvPath string) (*gonixdrv.Derivation, error)
 
 // Substituter tries binary-cache substitution before building.
 type Substituter interface {
-	TrySubstitute(st *local.Store, storePath string) (bool, error)
+	TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error)
 }
 
 // Config controls builder behaviour.
@@ -263,7 +264,7 @@ func (b *Builder) trySubstitutePath(p string) bool {
 	if sub == nil {
 		return false
 	}
-	ok, err := sub.TrySubstitute(b.Store, p)
+	ok, err := sub.TrySubstitute(context.Background(), b.Store, p)
 	if err != nil {
 		// The build goes on without the cache, but the user has to learn why:
 		// a wrong key would otherwise look like an empty cache.
