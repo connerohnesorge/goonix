@@ -21,7 +21,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
-	"github.com/connerohnesorge/goonix/store/place"
+	storeplace "github.com/connerohnesorge/goonix/store/place"
 )
 
 // builtin:unpack is NovaNix's in-process builder that extracts the archives
@@ -241,7 +241,7 @@ func (u *unpacker) entry(tr *tar.Reader, hdr *tar.Header) error {
 			return err
 		}
 		if hdr.Mode&0o100 != 0 {
-			return place.MarkExecutable(dest)
+			return storeplace.MarkExecutable(dest)
 		}
 		return nil
 	case tar.TypeSymlink:
@@ -371,7 +371,7 @@ func copyFileWithExec(from, to string, fi os.FileInfo) error {
 		return err
 	}
 	if store.IsExecutable(from, fi) {
-		return place.MarkExecutable(to)
+		return storeplace.MarkExecutable(to)
 	}
 	return nil
 }
