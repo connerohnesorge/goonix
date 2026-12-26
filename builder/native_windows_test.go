@@ -121,7 +121,7 @@ func TestNativeBuildsOfOneOutputTakeTurns(t *testing.T) {
 			  name = "turns";
 			  system = "x86_64-windows";
 			  builder = "C:\\Windows\\System32\\cmd.exe";
-			  args = [ "/c" "if exist mine exit 3" "&" "echo hi> mine" "&" "C:\\Windows\\System32\\ping.exe -n 3 127.0.0.1 >nul" "&" "type mine> %out%" ];
+			  args = [ "/c" "(if exist mine exit 3)" "&" "echo hi> mine" "&" "C:\\Windows\\System32\\ping.exe -n 3 127.0.0.1 >nul" "&" "type mine> %out%" ];
 			}`, false)
 			if err != nil {
 				t.Errorf("build %d: %v", i, err)

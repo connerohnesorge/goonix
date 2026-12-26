@@ -25,11 +25,18 @@ func TestCPULevels(t *testing.T) {
 		v3 + " avx512f avx512bw avx512cd": 3,
 		v3 + " avx512f avx512bw avx512cd avx512dq avx512vl": 4,
 	} {
-		got := cpuLevels("processor\t: 0\nflags\t\t: " + flags + "\nbugs\t\t: x\n\nprocessor\t: 1\nflags\t\t: " + v3 + "\n")
+		got := cpuLevels("vendor_id\t: GenuineIntel\nprocessor\t: 0\nflags\t\t: " + flags + "\nbugs\t\t: x\n\nprocessor\t: 1\nflags\t\t: " + v3 + "\n")
 		all := []string{"x86_64-v1-linux", "x86_64-v2-linux", "x86_64-v3-linux", "x86_64-v4-linux"}
 		if !slices.Equal(got, all[:want]) {
 			t.Errorf("%q: %v, want %d levels", flags, got, want)
 		}
+	}
+}
+
+func TestCPULevelsOfAMD(t *testing.T) {
+	flags := "cmov cx8 fpu fxsr mmx sse sse2 cx16 lahf_lm popcnt pni ssse3 sse4_1 sse4_2 avx avx2 f16c fma abm movbe avx512f avx512bw avx512cd avx512dq avx512vl"
+	if got := cpuLevels("vendor_id\t: AuthenticAMD\nflags\t\t: " + flags + "\n"); len(got) != 3 {
+		t.Errorf("%v, want 3 levels", got)
 	}
 }
 
