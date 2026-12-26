@@ -2,6 +2,7 @@ package local
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +24,7 @@ func narOf(t *testing.T, dir string) ([]byte, string) {
 }
 
 func importNAR(st *Store, p string, nar []byte, hash string) error {
-	return st.ImportPath(PathInfo{Path: p, PathMeta: PathMeta{NarHash: hash, NarSize: int64(len(nar))}}, bytes.NewReader(nar))
+	return st.ImportPath(context.Background(), PathInfo{Path: p, PathMeta: PathMeta{NarHash: hash, NarSize: int64(len(nar))}}, bytes.NewReader(nar), nil)
 }
 
 func TestImportNARStreamsAndChecksHash(t *testing.T) {
@@ -132,7 +133,7 @@ func TestImportPathRefusals(t *testing.T) {
 		{"trailing data", PathMeta{NarHash: hash, NarSize: size + 1}, append(slices.Clone(nar), 0), "hash mismatch"},
 		{"missing reference", PathMeta{NarHash: hash, NarSize: size, Refs: []string{p, missing}}, nar, missing},
 	} {
-		err := st.ImportPath(PathInfo{Path: p, PathMeta: c.meta}, bytes.NewReader(c.nar))
+		err := st.ImportPath(context.Background(), PathInfo{Path: p, PathMeta: c.meta}, bytes.NewReader(c.nar), nil)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
 		}

@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // CoerceMode selects Nix coerceToString rules for non-string types.
@@ -30,7 +30,7 @@ const (
 type CoerceContext struct {
 	Mode CoerceMode
 	Pos  parser.Pos
-	// CopyPaths copies non-store filesystem paths into the store (derivation env / realised strings).
+	// CopyPaths copies paths into the store (derivation env / realised strings).
 	CopyPaths bool
 }
 
@@ -195,52 +195,60 @@ func (ev *Evaluator) coerceAttrSetToString(fv *Value, cc CoerceContext) (*Value,
 	return nil, ev.coerceTypeError(cc.Pos, fv)
 }
 
+// coercePathToString is the path case of Nix's coerceToString. A path is copied
+// to the store or left alone because of copyPaths only. Where it is does not
+// matter: a file of a source tree in the store is copied like any other, and a
+// path that is not copied has no context.
 func (ev *Evaluator) coercePathToString(fv *Value, pos parser.Pos, copyPaths bool) (*Value, error) {
-	p := fv.Path
-	storeDir := ev.Effects.StoreDir()
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
-	}
-	ctx := pathStringContext(p, storeDir)
-	if strings.HasPrefix(p, storeDir+"/") || p == storeDir {
-		return StrWithContext(p, ctx, pos), nil
-	}
 	if !copyPaths {
-		return StrWithContext(p, ctx, pos), nil
+		return Str(fv.Path, pos), nil
 	}
-	cfg := store.Config{StoreDir: storeDir}
-	name := filepath.Base(p)
-	if name == "" || name == "." || name == "/" {
-		name = "source"
-	}
-	storePath, err := cfg.StorePathForFilesystemPath(p, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, evalErr(pos, "path '%s' does not exist", p)
-	}
-	if err != nil {
-		return nil, evalErr(pos, "%s", err.Error())
-	}
-	ctx = []StringContextElem{{StorePath: storePath}}
-	// As in Nix, copyToStore alone decides: every caller that asks for
-	// CopyPaths gets the path added to the store.
-	ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
-	err = ev.Effects.RealiseStorePath(storePath, func() error {
-		return store.CopyPathToStore(p, ev.physicalStorePath(storePath))
-	})
-	if err != nil {
-		return nil, err
-	}
-	return StrWithContext(storePath, ctx, pos), nil
+	return ev.copyPathToStore(fv.Path, pos)
 }
 
-func pathStringContext(p, storeDir string) []StringContextElem {
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
+// copyPathToStore is Nix's EvalState::copyPathToStore. It gives the store path
+// of a copy of p, named after p even when p is a symlink to something else.
+func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
+	if strings.HasSuffix(p, ".drv") {
+		return nil, evalErr(pos, "file names are not allowed to end in '.drv'")
 	}
-	if strings.HasPrefix(p, storeDir+"/") || p == storeDir {
-		return []StringContextElem{{StorePath: p}}
+	storePath, ok := ev.copiedPaths[p]
+	if !ok {
+		source, err := ev.resolveSourcePath(p)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil, evalErr(pos, "path '%s' does not exist", p)
+		}
+		if err != nil {
+			return nil, evalErr(pos, "%s", err.Error())
+		}
+		name := filepath.Base(p)
+		if name == "" || name == "." || name == "/" {
+			name = "source"
+		}
+		ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
+		v, err := ev.materializeTreeSource(source, name)
+		if err != nil {
+			return nil, evalErr(pos, "%s", err.Error())
+		}
+		storePath = v.String
+		if ev.copiedPaths == nil {
+			ev.copiedPaths = make(map[string]string)
+		}
+		ev.copiedPaths[p] = storePath
 	}
-	return nil
+	return StrWithContext(storePath, []StringContextElem{{StorePath: storePath}}, pos), nil
+}
+
+// resolveSourcePath gives the file to read for p, with all symlinks followed.
+// A path in the store is looked up in the store being written, then in the
+// host's own.
+func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
+	phys := ev.physicalStorePath(p)
+	source, err := filepath.EvalSymlinks(phys)
+	if errors.Is(err, fs.ErrNotExist) && phys != p {
+		return filepath.EvalSymlinks(p)
+	}
+	return source, err
 }
 
 func hasNixStringContext(ctx []StringContextElem) bool {

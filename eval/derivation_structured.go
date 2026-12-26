@@ -207,14 +207,29 @@ func (ev *Evaluator) valueToStructuredJSON(v *Value, pos parser.Pos, col *deriva
 		}
 		return out, nil
 	case VKAttrs:
-		if ev.isDerivationAttrSet(fv) {
-			subCol := newDerivationInputCollector()
-			s, err := ev.derivationJSONPath(fv, pos, subCol)
+		// A set with __toString or outPath, such as a derivation, stands for that.
+		if b := fv.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
+			f, err := ev.attrBindingValue(b)
 			if err != nil {
 				return nil, err
 			}
-			col.merge(subCol)
-			return s, nil
+			result, err := ev.applyCallable(f, fv, pos)
+			if err != nil {
+				return nil, err
+			}
+			s, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, Pos: pos})
+			if err != nil {
+				return nil, err
+			}
+			col.mergeValueContext(ev, s)
+			return s.String, nil
+		}
+		if b := fv.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
+			el, err := ev.attrBindingValue(b)
+			if err != nil {
+				return nil, err
+			}
+			return ev.valueToStructuredJSON(el, pos, col)
 		}
 		m := make(map[string]any)
 		syms := make([]data.Symbol, 0, len(fv.Attrs.Binds))
@@ -243,38 +258,6 @@ func (ev *Evaluator) valueToStructuredJSON(v *Value, pos parser.Pos, col *deriva
 	default:
 		return nil, nil
 	}
-}
-
-func (ev *Evaluator) isDerivationAttrSet(v *Value) bool {
-	if v == nil || v.Kind != VKAttrs {
-		return false
-	}
-	b := v.Attrs.Binds[ev.Intern.Intern("type")]
-	if b == nil {
-		return false
-	}
-	tv, err := ev.attrBindingValue(b)
-	if err != nil {
-		return false
-	}
-	ts, err := ev.forceString(tv)
-	return err == nil && ts == "derivation"
-}
-
-func (ev *Evaluator) derivationJSONPath(v *Value, pos parser.Pos, col *derivationInputCollector) (string, error) {
-	for _, name := range []string{"outPath", "out"} {
-		b := v.Attrs.Binds[ev.Intern.Intern(name)]
-		if b == nil {
-			continue
-		}
-		el, err := ev.attrBindingValue(b)
-		if err != nil {
-			return "", err
-		}
-		s, _, err := ev.coerceDerivationEnvString(el, pos, col)
-		return s, err
-	}
-	return "", evalErr(pos, "derivation missing outPath")
 }
 
 func setStructuredHash(drv *DerivationValue, key, value string) {

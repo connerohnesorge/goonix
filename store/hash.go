@@ -39,11 +39,6 @@ func ParseHashAlgo(s string, algo *nixhash.Algorithm) (*nixhash.HashWithEncoding
 	return nixhash.ParseAny(s, algo)
 }
 
-// FormatHash renders h with the requested encoding.
-func FormatHash(h *nixhash.Hash, enc nixhash.Encoding, includeAlgo bool) string {
-	return h.Format(enc, includeAlgo)
-}
-
 // CompressHash shortens a digest the way Nix store paths do.
 func CompressHash(input []byte, size int) []byte {
 	return nixhash.CompressHash(input, size)

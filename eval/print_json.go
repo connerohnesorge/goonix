@@ -7,12 +7,10 @@ package eval
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // PrintJSON returns v as nix-instantiate --eval --json prints it. Without
@@ -95,12 +93,12 @@ func (p *jsonPrinter) value(v *Value) error {
 		p.ctx.add(fv.Ctx)
 		return p.string(fv.String)
 	case VKPath:
-		s, ctx, err := p.ev.jsonCopiedPath(fv.Path)
+		s, err := p.ev.copyPathToStore(fv.Path, parser.Pos{})
 		if err != nil {
 			return err
 		}
-		p.ctx.add(ctx)
-		return p.string(s)
+		p.ctx.add(s.Ctx)
+		return p.string(s.String)
 	case VKList:
 		return p.list(fv.List)
 	case VKAttrs:
@@ -197,23 +195,4 @@ func (p *jsonPrinter) set(set *Value) error {
 	}
 	p.write("}")
 	return nil
-}
-
-func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {
-	storeDir := ev.Effects.StoreDir()
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
-	}
-	if p == storeDir || strings.HasPrefix(p, storeDir+"/") {
-		return p, []StringContextElem{{StorePath: p}}, nil
-	}
-	name := filepath.Base(p)
-	if name == "" || name == "." || name == "/" {
-		name = "source"
-	}
-	v, err := ev.materializeTreeSource(p, name)
-	if err != nil {
-		return "", nil, err
-	}
-	return v.String, copyStringContext(v.Ctx), nil
 }

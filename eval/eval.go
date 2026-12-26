@@ -84,6 +84,7 @@ type Evaluator struct {
 	textRefs map[string][]string
 
 	copyPathTrace []CopyPathTraceEvent
+	copiedPaths   map[string]string // copyPathToStore's results by source path
 
 	forceTrace  bool
 	forceFrames []string
@@ -134,6 +135,7 @@ func NewEvaluator() *Evaluator {
 func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 	c := *ev
 	c.builtinsSet = nil // it depends on the settings
+	c.copiedPaths = nil // these effects may not have written them
 	c.Effects = coalesceEffects(eff)
 	if eff != nil {
 		c.StoreCfg.storeDir = eff.StoreDir()
@@ -323,7 +325,7 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	case *parser.ConcatStrings:
 		return ev.evalConcatStrings(e, env)
 	case *parser.CurPos:
-		return Str(fmt.Sprintf("%s:%d:%d", e.P.File, e.P.Line, e.P.Col), e.P), nil
+		return ev.posValue(e.P), nil
 	default:
 		// stub-scan: exempt — parser types are exhaustive; this line is the honest fallthrough if a new type appears.
 		return nil, evalErr(expr.Pos(), "unsupported expression %T", expr) // stub-scan: exempt
@@ -1086,6 +1088,16 @@ func (ev *Evaluator) forceString(v *Value) (string, error) {
 		pos = v.Deferred.pos
 	}
 	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos})
+	if err != nil {
+		return "", err
+	}
+	return sv.String, nil
+}
+
+// forceStringCopied is forceString for the builtins that copy a path to the
+// store and use the store path.
+func (ev *Evaluator) forceStringCopied(v *Value, pos parser.Pos) (string, error) {
+	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {
 		return "", err
 	}

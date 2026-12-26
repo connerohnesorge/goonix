@@ -19,7 +19,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/nix-community/go-nix/pkg/nixbase32"
 	"github.com/nix-community/go-nix/pkg/storepath"
 )
 
@@ -81,9 +80,4 @@ func (c Config) RewriteDefaultStoreDir(p string) string {
 		return c.storeDir() + p[len(DefaultStoreDir):]
 	}
 	return p
-}
-
-// EncodeDigest renders digest as nixbase32 (used in store path file names).
-func EncodeDigest(digest []byte) string {
-	return nixbase32.EncodeToString(digest)
 }

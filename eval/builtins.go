@@ -25,6 +25,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -684,7 +685,7 @@ func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	msg, err := ev.forceString(args[0])
+	msg, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -695,7 +696,7 @@ func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	msg, err := ev.forceString(args[0])
+	msg, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -1024,14 +1025,29 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	p, err := ev.forceString(args[0])
+	sv, err := ev.coerceToString(args[0], CoerceContext{Mode: CoerceStrict, Pos: pos})
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(p, ev.Effects.StoreDir()+"/") {
+	p := path.Clean(filepath.ToSlash(sv.String))
+	storeDir := ev.Effects.StoreDir()
+	// As in Nix, symlinks are followed unless p is a store object itself.
+	if path.Dir(p) != storeDir {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			p = filepath.ToSlash(resolved)
+		}
+	}
+	if !strings.HasPrefix(p, storeDir+"/") {
 		return nil, evalErr(pos, "path '%s' is not in the Nix store", p)
 	}
-	return StrWithContext(p, []StringContextElem{{StorePath: p}}, pos), nil
+	object := topStorePath(storeDir, p)
+	if _, err := (store.Config{StoreDir: storeDir}).ParseAbsolute(object); err != nil {
+		return nil, evalErr(pos, "path '%s' is not a valid store path: %s", object, err.Error())
+	}
+	var ctx contextUnion
+	ctx.add(sv.Ctx)
+	ctx.add([]StringContextElem{{StorePath: object}})
+	return StrWithContext(p, ctx.elems, pos), nil
 }
 
 func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2229,7 +2245,7 @@ func builtinSubstring(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
-	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos})
+	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {
 		return nil, err
 	}
@@ -2268,7 +2284,7 @@ func builtinStringLength(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceString(args[0])
+	s, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2290,7 +2306,7 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	var b strings.Builder
 	var ctx contextUnion
 	ctx.add(sep.Ctx)
-	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: false}
+	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true}
 	for i, el := range list {
 		if i > 0 {
 			b.WriteString(sep.String)
@@ -2331,7 +2347,7 @@ func builtinUnsafeDiscardStringContext(ev *Evaluator, pos parser.Pos, args []*Va
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceString(args[0])
+	s, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2518,14 +2534,22 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if !ok || b == nil {
 		return Null(), nil
 	}
-	if b.Pos == nil || !b.Pos.InFile() {
+	if b.Pos == nil {
 		return Null(), nil
 	}
+	return ev.posValue(*b.Pos), nil
+}
+
+// posValue is p as __curPos and unsafeGetAttrPos give it: null outside a file.
+func (ev *Evaluator) posValue(p parser.Pos) *Value {
+	if !p.InFile() {
+		return Null()
+	}
 	out := Attrs(false)
-	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(b.Pos.File, pos)}
-	out.Attrs.Binds[ev.Intern.Intern("line")] = lazyInt(b.Pos.Line)
-	out.Attrs.Binds[ev.Intern.Intern("column")] = lazyInt(b.Pos.Col)
-	return out, nil
+	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(p.File, p)}
+	out.Attrs.Binds[ev.Intern.Intern("line")] = lazyInt(p.Line)
+	out.Attrs.Binds[ev.Intern.Intern("column")] = lazyInt(p.Col)
+	return out
 }
 
 // lazyInt is a number that counts as not evaluated yet, as Nix's positions do.
