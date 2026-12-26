@@ -426,12 +426,13 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 	if st.Config().ContentAddressed(info.Path, ni.CA, info.Refs) {
 		info.CA = ni.CA
 	}
+	// The place is kept between attempts, and given up at the end of the file.
+	if err := c.narLimit.enter(ctx); err != nil {
+		return err
+	}
+	leave := sync.OnceFunc(c.narLimit.leave)
+	defer leave()
 	err := c.retry(ctx, func() error {
-		if err := c.narLimit.enter(ctx); err != nil {
-			return err
-		}
-		leave := sync.OnceFunc(c.narLimit.leave)
-		defer leave()
 		body, err := c.open(ctx, ni.URL)
 		if err != nil {
 			return err
