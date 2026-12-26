@@ -34,7 +34,7 @@ in derivation {
 	if err := os.WriteFile(nixFile, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildGoonix(t, root)
+	bin := goonixBinary(t)
 
 	instRoot := filepath.Join(root, "inst-root")
 	if err := os.MkdirAll(instRoot, 0o755); err != nil {

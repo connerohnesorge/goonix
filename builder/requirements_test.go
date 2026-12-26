@@ -15,7 +15,13 @@ func TestCPULevels(t *testing.T) {
 		v1 = "cmov cx8 fpu fxsr mmx sse sse2"
 		v2 = v1 + " cx16 lahf_lm popcnt pni ssse3 sse4_1 sse4_2"
 		v3 = v2 + " avx avx2 f16c fma abm movbe"
+		v4 = v3 + " avx512f avx512bw avx512cd avx512dq avx512vl"
 	)
+	all := []string{"x86_64-v1-linux", "x86_64-v2-linux", "x86_64-v3-linux", "x86_64-v4-linux"}
+	cpuinfo := func(vendor, flags string) string {
+		return "processor\t: 0\nvendor_id\t: " + vendor + "\nflags\t\t: " + flags + "\nbugs\t\t: x\n\n" +
+			"processor\t: 1\nvendor_id\t: GenuineIntel\nflags\t\t: " + v3 + "\n"
+	}
 	for flags, want := range map[string]int{
 		"":                                0,
 		v1:                                1,
@@ -23,20 +29,17 @@ func TestCPULevels(t *testing.T) {
 		v2:                                2,
 		v3 + " avx512f":                   3,
 		v3 + " avx512f avx512bw avx512cd": 3,
-		v3 + " avx512f avx512bw avx512cd avx512dq avx512vl": 4,
+		v4:                                4,
 	} {
-		got := cpuLevels("vendor_id\t: GenuineIntel\nprocessor\t: 0\nflags\t\t: " + flags + "\nbugs\t\t: x\n\nprocessor\t: 1\nflags\t\t: " + v3 + "\n")
-		all := []string{"x86_64-v1-linux", "x86_64-v2-linux", "x86_64-v3-linux", "x86_64-v4-linux"}
+		got := cpuLevels(cpuinfo("GenuineIntel", flags))
 		if !slices.Equal(got, all[:want]) {
 			t.Errorf("%q: %v, want %d levels", flags, got, want)
 		}
 	}
-}
-
-func TestCPULevelsOfAMD(t *testing.T) {
-	flags := "cmov cx8 fpu fxsr mmx sse sse2 cx16 lahf_lm popcnt pni ssse3 sse4_1 sse4_2 avx avx2 f16c fma abm movbe avx512f avx512bw avx512cd avx512dq avx512vl"
-	if got := cpuLevels("vendor_id\t: AuthenticAMD\nflags\t\t: " + flags + "\n"); len(got) != 3 {
-		t.Errorf("%v, want 3 levels", got)
+	for flags, want := range map[string]int{v2: 2, v3: 3, v4: 3} {
+		if got := cpuLevels(cpuinfo("AuthenticAMD", flags)); !slices.Equal(got, all[:want]) {
+			t.Errorf("AMD, %q: %v, want %d levels", flags, got, want)
+		}
 	}
 }
 

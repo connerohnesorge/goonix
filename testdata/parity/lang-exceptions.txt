@@ -19,7 +19,6 @@ eval-fail-assert-equal-type message does not say what differs
 eval-fail-assert-equal-type-nested message does not say what differs
 eval-fail-assert-nested-bool message does not say what differs
 eval-fail-attr-name-type an integer works as an attribute name
-eval-fail-bad-string-interpolation-2 a missing path becomes a string
 eval-fail-bad-string-interpolation-4 long values in messages are not shortened as in Nix
 eval-fail-blackhole position is part of the message
 eval-fail-call-primop message does not name the type that was found
@@ -32,7 +31,6 @@ eval-fail-hashfile-missing message of Go and not of Nix
 eval-fail-list message does not name the type that was found
 eval-fail-missing-arg message does not name the function
 eval-fail-nested-list-items long values in messages are not shortened as in Nix
-eval-fail-nonexist-path a missing path becomes a string
 eval-fail-recursion position is part of the message
 eval-fail-scope-5 position is part of the message
 eval-fail-set-override __overrides is not supported
@@ -44,7 +42,6 @@ eval-okay-attrs6 __overrides is not supported
 eval-okay-context-introspection addDrvOutputDependencies takes two arguments
 eval-okay-convertHash no warning about base32
 eval-okay-curpos __curPos is a string
-eval-okay-getattrpos-functionargs functionArgs has no positions
 eval-okay-inherit-from __overrides is not supported
 eval-okay-overrides __overrides is not supported
 eval-okay-path path refuses a sha256 without its algorithm

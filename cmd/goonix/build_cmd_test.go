@@ -27,17 +27,7 @@ func TestGoonixBuildEchoHiInTempStore(t *testing.T) {
 	if err := os.WriteFile(nixFile, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin, err := exec.LookPath("goonix")
-	if err != nil {
-		// Build the CLI from this module when not installed.
-		out := filepath.Join(root, "goonix-bin")
-		build := exec.Command("go", "build", "-o", out, ".")
-		build.Dir = filepath.Join(modRoot(t), "cmd", "goonix")
-		if err := build.Run(); err != nil {
-			t.Fatal(err)
-		}
-		bin = out
-	}
+	bin := goonixBinary(t)
 	args := []string{"build", "--store", storeRoot}
 	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
@@ -85,7 +75,7 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	if err := os.WriteFile(nixFile, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildGoonix(t, root)
+	bin := goonixBinary(t)
 	args := []string{"build", "--store", storeRoot}
 	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
@@ -118,39 +108,6 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	}
 }
 
-func buildGoonix(t *testing.T, root string) string {
-	t.Helper()
-	bin, err := exec.LookPath("goonix")
-	if err == nil {
-		return bin
-	}
-	out := filepath.Join(root, "goonix-bin")
-	build := exec.Command("go", "build", "-o", out, ".")
-	build.Dir = filepath.Join(modRoot(t), "cmd", "goonix")
-	if err := build.Run(); err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-func modRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found")
-		}
-		dir = parent
-	}
-}
-
 // build takes the same -A and --argstr as instantiate.
 func TestGoonixBuildAttrAndArgstr(t *testing.T) {
 	if _, err := exec.LookPath("/bin/sh"); err != nil {
@@ -167,7 +124,7 @@ func TestGoonixBuildAttrAndArgstr(t *testing.T) {
 	if err := os.WriteFile(nixFile, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := buildGoonix(t, root)
+	bin := goonixBinary(t)
 	args := []string{"build", "--store", filepath.Join(root, "store-root")}
 	removeStoreAfter(t, args[2])
 	if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
