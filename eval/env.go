@@ -15,8 +15,6 @@
 package eval
 
 import (
-	"strings"
-
 	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
@@ -24,101 +22,114 @@ import (
 // Env is a lexical environment frame.
 type Env struct {
 	Parent *Env
-	// Static bindings from let/rec/lambda. Most frames hold a few names (a
-	// function argument, a small let), kept inline in vars; a frame that
-	// grows past envMapAt names moves them to big.
-	vars []envVar
-	big  map[data.Symbol]*AttrBinding
 	// Dynamic layer from `with` (attrs value, looked up after the vars).
 	With *Value
+	// Static bindings from let/rec/lambda. Most frames hold one or a few
+	// names. The first is in the frame itself; a frame with more than envMapAt
+	// names has them in big.
+	vars []envVar
+	big  map[data.Symbol]*Value
+	one  [1]envVar
 }
 
 type envVar struct {
 	sym data.Symbol
-	b   AttrBinding
+	v   *Value
 }
 
 const envMapAt = 8
 
 // NewEnv returns an empty environment.
 func NewEnv() *Env {
-	return &Env{}
+	return (*Env)(nil).extend()
 }
 
 func (e *Env) extend() *Env {
-	return &Env{Parent: e}
+	inner := &Env{Parent: e}
+	inner.vars = inner.one[:0]
+	return inner
+}
+
+// reserve makes room for n names.
+func (e *Env) reserve(n int) {
+	switch {
+	case n > envMapAt:
+		e.toMap(n)
+	case n > cap(e.vars):
+		e.vars = append(make([]envVar, 0, n), e.vars...)
+	}
+}
+
+// toMap moves the names to a map that has room for n.
+func (e *Env) toMap(n int) {
+	e.big = make(map[data.Symbol]*Value, n)
+	for _, v := range e.vars {
+		e.big[v.sym] = v.v
+	}
+	e.vars, e.one = nil, [1]envVar{}
 }
 
 func (e *Env) bind(sym data.Symbol, v *Value) {
-	e.set(sym, AttrBinding{Value: v})
-}
-
-func (e *Env) set(sym data.Symbol, b AttrBinding) {
 	if e.big != nil {
-		e.big[sym] = &b
+		e.big[sym] = v
 		return
 	}
 	for i := range e.vars {
 		if e.vars[i].sym == sym {
-			e.vars[i].b = b
+			e.vars[i].v = v
 			return
 		}
 	}
-	if len(e.vars) < envMapAt {
-		e.vars = append(e.vars, envVar{sym, b})
+	if len(e.vars) == envMapAt {
+		e.toMap(2 * envMapAt)
+		e.big[sym] = v
 		return
 	}
-	e.big = make(map[data.Symbol]*AttrBinding, 2*envMapAt)
-	for i := range e.vars {
-		e.big[e.vars[i].sym] = &e.vars[i].b
-	}
-	e.vars = nil
-	e.big[sym] = &b
+	e.vars = append(e.vars, envVar{sym, v})
 }
 
-// local returns the binding of sym in this frame only.
-func (e *Env) local(sym data.Symbol) (*AttrBinding, bool) {
+// local returns the value of sym in this frame only, or nil.
+func (e *Env) local(sym data.Symbol) *Value {
 	if e.big != nil {
-		b, ok := e.big[sym]
-		return b, ok
+		return e.big[sym]
 	}
 	for i := range e.vars {
 		if e.vars[i].sym == sym {
-			return &e.vars[i].b, true
+			return e.vars[i].v
 		}
 	}
-	return nil, false
+	return nil
 }
 
-func (e *Env) lookup(sym data.Symbol) (*AttrBinding, bool) {
+func (e *Env) lookup(sym data.Symbol) *Value {
 	for cur := e; cur != nil; cur = cur.Parent {
-		if b, ok := cur.local(sym); ok {
-			return b, true
+		if v := cur.local(sym); v != nil {
+			return v
 		}
 	}
-	return nil, false
+	return nil
 }
 
 // lookupEnv finds a variable: first in the scopes around it, then among the
 // global names, and last in the sets of with, the innermost first. It returns
 // nil if nothing defines it.
-func (ev *Evaluator) lookupEnv(env *Env, sym data.Symbol) (*AttrBinding, error) {
-	if b, ok := env.lookup(sym); ok {
-		return b, nil
+func (ev *Evaluator) lookupEnv(env *Env, sym data.Symbol) (*Value, error) {
+	if v := env.lookup(sym); v != nil {
+		return v, nil
 	}
-	if b := ev.global(ev.Intern.Lookup(sym)); b != nil {
-		return b, nil
+	if v := ev.global(sym); v != nil {
+		return v, nil
 	}
 	for cur := env; cur != nil; cur = cur.Parent {
 		if cur.With == nil {
 			continue
 		}
-		w, err := ev.forceAttrs(cur.With, parser.Pos{})
+		w, err := ev.forceAttrs(cur.With, 0)
 		if err != nil {
 			return nil, err
 		}
-		if b := w.Attrs.Binds[sym]; b != nil {
-			return b, nil
+		if a := w.Attrs().Get(sym); a != nil {
+			return a.Value, nil
 		}
 	}
 	return nil, nil
@@ -137,21 +148,37 @@ var globalNames = map[string]bool{
 
 // global finds a global name, which is a builtin. It returns nil if there is
 // none, so that with pkgs; fetchurl is pkgs.fetchurl.
-func (ev *Evaluator) global(name string) *AttrBinding {
-	if !globalNames[name] {
-		base, ok := strings.CutPrefix(name, "__")
-		if !ok || globalNames[base] {
-			return nil
-		}
-		name = base
+func (ev *Evaluator) global(sym data.Symbol) *Value {
+	if ev.globals == nil {
+		ev.findGlobals()
 	}
-	return ev.BuiltinAttrSet().Attrs.Binds[ev.Intern.Intern(name)]
+	if int(sym) >= len(ev.globals) {
+		return nil
+	}
+	return ev.globals[sym]
+}
+
+// findGlobals fills ev.globals. The symbols of all global names are among the
+// first, see internNixSymbols.
+func (ev *Evaluator) findGlobals() {
+	ev.globals = []*Value{}
+	for _, a := range ev.BuiltinAttrSet().Attrs().All() {
+		name := ev.Intern.Lookup(a.Sym)
+		if !globalNames[name] {
+			name = "__" + name
+		}
+		sym := int(ev.Intern.Intern(name))
+		for len(ev.globals) <= sym {
+			ev.globals = append(ev.globals, nil)
+		}
+		ev.globals[sym] = a.Value
+	}
 }
 
 // age is less for a name whose symbol is older.
 func (ev *Evaluator) age(name string) int { return int(ev.Intern.Intern(name)) }
 
-func (ev *Evaluator) isGlobal(name string) bool { return ev.global(name) != nil }
+func (ev *Evaluator) isGlobal(name string) bool { return ev.global(ev.Intern.Intern(name)) != nil }
 
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
 // finds it before it evaluates anything, even in code that is never used. Like

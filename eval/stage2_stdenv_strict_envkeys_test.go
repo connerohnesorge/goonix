@@ -31,7 +31,6 @@ func TestBootstrapStage2StdenvStrictEnvKeysMatchNix(t *testing.T) {
 	ev := NewEvaluator().WithEffects(IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(helper)
 	expr, err := parser.ParseFile(helper)
 	if err != nil {
 		t.Fatal(err)

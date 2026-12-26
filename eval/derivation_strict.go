@@ -36,7 +36,7 @@ func builtinDerivationStrict(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 // strictDerivation makes the derivation that attrs describes and remembers it
 // under its path. It follows Nix's derivationStrict.
 func (ev *Evaluator) strictDerivation(attrs *Value, pos parser.Pos) (*DerivationValue, error) {
-	nameValue, err := ev.getAttr(attrs, "name", pos)
+	nameValue, err := ev.getAttr(attrs, ev.Intern.Intern("name"), pos)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (ev *Evaluator) strictDerivation(attrs *Value, pos parser.Pos) (*Derivation
 		if key == "__ignoreNulls" {
 			continue
 		}
-		if err := b.attribute(key, attrs.Attrs.Binds[ev.Intern.Intern(key)].unforced()); err != nil {
+		if err := b.attribute(key, attrs.Attrs().Get(ev.Intern.Intern(key)).Value); err != nil {
 			return nil, err
 		}
 	}
@@ -74,11 +74,11 @@ func (ev *Evaluator) strictDerivation(attrs *Value, pos parser.Pos) (*Derivation
 }
 
 func (ev *Evaluator) optionalBool(set *Value, name string, pos parser.Pos) (bool, error) {
-	b := set.Attrs.Binds[ev.Intern.Intern(name)]
+	b := set.Attrs().Get(ev.Intern.Intern(name))
 	if b == nil {
 		return false, nil
 	}
-	return ev.forceBool(b.unforced(), pos)
+	return ev.forceBool(b.Value, pos)
 }
 
 // derivationBuilder collects the attributes of one derivation.
@@ -105,8 +105,8 @@ func (b *derivationBuilder) string(v *Value) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b.ctx.add(s.Ctx)
-	return s.String, nil
+	b.ctx.add(s.Ctx())
+	return s.Text(), nil
 }
 
 func (b *derivationBuilder) attribute(key string, v *Value) error {
@@ -180,8 +180,8 @@ func (b *derivationBuilder) structuredAttribute(key string, v *Value) error {
 		if err != nil {
 			return err
 		}
-		b.ctx.add(s.Ctx)
-		b.drv.Builder = s.String
+		b.ctx.add(s.Ctx())
+		b.drv.Builder = s.Text()
 	case "system", "outputHash", "outputHashAlgo", "outputHashMode":
 		s, err := ev.forceString(v, b.pos)
 		if err != nil {

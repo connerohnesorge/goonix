@@ -25,23 +25,19 @@ func TestQuickOverridesHasAttr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("force: %v", err)
 	}
-	for sym, bind := range fv.Attrs.Binds {
+	for _, bind := range fv.Attrs().All() {
+		sym := bind.Sym
 		name := ev.Intern.Lookup(sym)
-		var raw *Value
-		if bind.Thunk != nil {
-			raw = Deferred(bind.Thunk)
-		} else {
-			raw = bind.Value
-		}
+		raw := bind.Value
 		val, err := ev.forceValue(raw)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		t.Logf("%s=%v", name, val.DisplayString(ev, ev.Intern))
-		if name == "tryPkgs" && (val.Kind != VKBool || !val.Bool) {
+		if name == "tryPkgs" && (val.Kind != VKBool || !val.Bool()) {
 			t.Fatalf("tryEval pkgs should succeed like Nix")
 		}
-		if name == "hasOv" && (val.Kind != VKBool || !val.Bool) {
+		if name == "hasOv" && (val.Kind != VKBool || !val.Bool()) {
 			t.Fatalf("final stdenv should have overrides attr")
 		}
 	}

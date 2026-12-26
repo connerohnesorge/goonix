@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 	"github.com/connerohnesorge/goonix/store/place"
@@ -227,11 +226,11 @@ func (s *stringsBuilder) Bytes() []byte { return s.b }
 // AttrsToDerivation makes the derivation that attrs describes, as
 // derivationStrict does.
 func (ev *Evaluator) AttrsToDerivation(attrs *Value) (*DerivationValue, error) {
-	attrs, err := ev.forceAttrs(attrs, parser.Pos{})
+	attrs, err := ev.forceAttrs(attrs, 0)
 	if err != nil {
 		return nil, err
 	}
-	return ev.strictDerivation(attrs, parser.Pos{})
+	return ev.strictDerivation(attrs, 0)
 }
 
 // InstantiateDerivation evaluates attrs and writes the resulting .drv and every
@@ -370,7 +369,7 @@ func PrepareDerivationPaths(ev *Evaluator, cfg store.Config, drv *DerivationValu
 
 // ForceStrictDrvPath returns the drvPath of the derivation v.
 func ForceStrictDrvPath(ev *Evaluator, v *Value) (string, error) {
-	set, err := ev.forceAttrs(v, parser.Pos{})
+	set, err := ev.forceAttrs(v, 0)
 	if err != nil {
 		return "", err
 	}
@@ -383,7 +382,7 @@ func (ev *Evaluator) AttrString(v *Value, name string) (s string, ok bool, err e
 	if v == nil || v.Kind != VKAttrs {
 		return "", false, nil
 	}
-	if _, has := v.Attrs.Binds[ev.Intern.Intern(name)]; !has {
+	if has := v.Attrs().Has(ev.Intern.Intern(name)); !has {
 		return "", false, nil
 	}
 	s, err = getAttrString(ev, v, name)

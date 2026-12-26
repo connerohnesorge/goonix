@@ -424,9 +424,9 @@ func flakeURLString(base string, f flakeRef) string {
 }
 
 func flakeRefAttrs(ev *Evaluator, f flakeRef, pos parser.Pos) *Value {
-	set := Attrs(false)
+	set := Attrs(&AttrSet{})
 	put := func(k, v string) {
-		set.Attrs.Binds[ev.Intern.Intern(k)] = &AttrBinding{Value: Str(v, pos)}
+		set.Attrs().put(Attr{Sym: ev.Intern.Intern(k), Value: Str(v, pos)})
 	}
 	put("type", f.Type)
 	switch f.Type {
@@ -477,7 +477,7 @@ func flakeRefAttrs(ev *Evaluator, f flakeRef, pos parser.Pos) *Value {
 				put("dir", f.Dir)
 			}
 			if f.Submodules != nil {
-				set.Attrs.Binds[ev.Intern.Intern("submodules")] = &AttrBinding{Value: Bool(*f.Submodules)}
+				set.Attrs().put(Attr{Sym: ev.Intern.Intern("submodules"), Value: Bool(*f.Submodules)})
 			}
 		}
 	}
@@ -636,22 +636,23 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 
 	// The flake gets itself as the argument self. That includes the outputs,
 	// so a call that needs self at once is an infinite recursion.
-	self := Attrs(false)
-	set := func(name string, v *Value) { self.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
-	for sym, b := range sourceInfo.Attrs.Binds {
-		self.Attrs.Binds[sym] = b
+	self := Attrs(&AttrSet{})
+	set := func(name string, v *Value) { self.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
+	for _, b := range sourceInfo.Attrs().All() {
+		self.Attrs().put(b)
 	}
 	outPath := tree.outPath(pos)
 	if dir != "" {
-		outPath = StrWithContext(tree.path+"/"+dir, outPath.Ctx, pos)
+		outPath = StrWithContext(tree.path+"/"+dir, outPath.Ctx(), pos)
 	}
 	set("outPath", outPath)
-	set("inputs", Attrs(false))
+	set("inputs", Attrs(&AttrSet{}))
 	set("sourceInfo", sourceInfo)
 	set("_type", Str("flake", pos))
-	arg := Attrs(false)
-	lazySelf := &Thunk{pos: pos, locked: true}
-	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Thunk: lazySelf}
+	arg := Attrs(&AttrSet{})
+	lazySelf := lazy(pos, nil)
+	lazySelf.num = blackhole
+	arg.Attrs().put(Attr{Sym: ev.Intern.Intern("self"), Value: lazySelf})
 	outputs, err := ev.call(outputsVal, pos, arg)
 	if err != nil {
 		return nil, err
@@ -660,22 +661,22 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 		return nil, evalErr(pos, "expected a set but found %s", nixShowType(outputs))
 	}
 	set("outputs", outputs)
-	for sym, b := range outputs.Attrs.Binds {
-		if _, ok := self.Attrs.Binds[sym]; !ok {
-			self.Attrs.Binds[sym] = b
+	for _, b := range outputs.Attrs().All() {
+		if !self.Attrs().Has(b.Sym) {
+			self.Attrs().put(b)
 		}
 	}
-	lazySelf.memo, lazySelf.locked = self, false
+	*lazySelf = *self
 	return self, nil
 }
 
 func attrValue(ev *Evaluator, set *Value, name string) (*Value, bool, error) {
 	sym := ev.Intern.Intern(name)
-	b, ok := set.Attrs.Binds[sym]
-	if !ok {
+	b := set.Attrs().Get(sym)
+	if b == nil {
 		return nil, false, nil
 	}
-	v, err := ev.attrBindingValue(b)
+	v, err := ev.forceValue(b.Value)
 	return v, true, err
 }
 

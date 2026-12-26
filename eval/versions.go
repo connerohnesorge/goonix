@@ -17,8 +17,6 @@ package eval
 import (
 	"strconv"
 	"unicode"
-
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 // compareVersions compares Nix-style version strings (same semantics as Nix).
@@ -91,7 +89,7 @@ func splitVersion(s string) []*Value {
 		if c == "" {
 			break
 		}
-		out = append(out, Str(c, parser.Pos{}))
+		out = append(out, Str(c, 0))
 	}
 	return out
 }

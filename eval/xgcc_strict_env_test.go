@@ -14,7 +14,6 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
 	helper := filepath.Join(lay.Root, "eval", "testdata", "xgcc_drvattrs_for_strict.nix")
-	ev.SetCurFile(helper)
 	expr, err := parser.ParseFile(helper)
 	if err != nil {
 		t.Fatal(err)
@@ -28,8 +27,8 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 		t.Fatal(err)
 	}
 	intern := ev.Intern
-	if b := attrsV.Attrs.Binds[intern.Intern("__ignoreNulls")]; b != nil {
-		iv, err := ev.attrBindingValue(b)
+	if b := attrsV.Attrs().Get(intern.Intern("__ignoreNulls")); b != nil {
+		iv, err := ev.forceValue(b.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,14 +36,14 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if iv.Kind != VKBool || !iv.Bool {
-			t.Fatalf("__ignoreNulls kind=%v bool=%v", iv.Kind, iv.Bool)
+		if iv.Kind != VKBool || !iv.Bool() {
+			t.Fatalf("__ignoreNulls kind=%v bool=%v", iv.Kind, iv.Bool())
 		}
 	} else {
 		t.Fatal("drvAttrs missing __ignoreNulls")
 	}
-	if b := attrsV.Attrs.Binds[intern.Intern("libcCross")]; b != nil {
-		lv, err := ev.attrBindingValue(b)
+	if b := attrsV.Attrs().Get(intern.Intern("libcCross")); b != nil {
+		lv, err := ev.forceValue(b.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +52,7 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 			t.Fatal(err)
 		}
 		if lv.Kind != VKNull {
-			t.Fatalf("libcCross kind=%v string=%q", lv.Kind, lv.String)
+			t.Fatalf("libcCross kind=%v string=%q", lv.Kind, lv.Text())
 		}
 	} else {
 		t.Fatal("drvAttrs missing libcCross key")

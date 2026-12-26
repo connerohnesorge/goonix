@@ -92,7 +92,7 @@ func outPathOf(t *testing.T, ev *eval.Evaluator, attrs string) string {
 	if v.Kind != eval.VKString {
 		t.Fatalf("out kind %v", v.Kind)
 	}
-	return v.String
+	return v.Text()
 }
 
 func nixOut224(t *testing.T, extra, attrs string) string {

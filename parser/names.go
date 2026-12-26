@@ -10,19 +10,21 @@ import (
 )
 
 // Names calls create with the names in e, in the order in which Nix's parser
-// makes symbols of them. A name comes up as often as it is there.
-func Names(e Expr, create func(name string)) {
+// makes symbols of them, and keeps the symbols that it returns in e. A name
+// comes up as often as it is there. An evaluator that did not make the symbols
+// in e cannot evaluate it.
+func Names(e Expr, create func(name string) uint32) {
 	namer{create}.expr(e)
 }
 
-type namer struct{ create func(string) }
+type namer struct{ create func(string) uint32 }
 
 func (n namer) path(path []AttrName) {
-	for _, name := range path {
-		if name.Expr != nil {
+	for i := range path {
+		if name := &path[i]; name.Expr != nil {
 			n.expr(name.Expr)
 		} else {
-			n.create(name.Name)
+			name.Sym = n.create(name.Name)
 		}
 	}
 }
@@ -36,7 +38,7 @@ func (n namer) exprs(exprs ...Expr) {
 func (n namer) expr(e Expr) {
 	switch e := e.(type) {
 	case *Var:
-		n.create(e.Name)
+		e.Sym = n.create(e.Name)
 	case *Select:
 		n.expr(e.Expr)
 		n.path(e.Path)
@@ -58,20 +60,21 @@ func (n namer) expr(e Expr) {
 		// Nix makes a formal when its default is parsed, and a function
 		// when its body is.
 		if e.Formals != nil {
-			for _, f := range e.Formals.Params {
+			for i := range e.Formals.Params {
+				f := &e.Formals.Params[i]
 				n.expr(f.Default)
-				n.create(f.Name)
+				f.Sym = n.create(f.Name)
 			}
 		}
 		n.expr(e.Body)
 		if e.Arg != "" {
-			n.create(e.Arg)
+			e.ArgSym = n.create(e.Arg)
 		}
 	case *Call:
 		// Mostly the function comes first, but not in x |> f. And a > b is
 		// __lessThan b a.
 		order := append([]Expr{e.Fun}, e.Args...)
-		slices.SortStableFunc(order, func(x, y Expr) int { return comparePos(x.Pos(), y.Pos()) })
+		slices.SortStableFunc(order, func(x, y Expr) int { return cmp.Compare(x.Pos(), y.Pos()) })
 		n.exprs(order...)
 	case *With:
 		n.exprs(e.Attrs, e.Body)
@@ -88,11 +91,6 @@ func (n namer) expr(e Expr) {
 	}
 }
 
-// comparePos orders positions in the same file.
-func comparePos(x, y Pos) int {
-	return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col))
-}
-
 // member is a name that a set defines with its value, or an inherit.
 type member struct {
 	pos     Pos
@@ -104,7 +102,7 @@ type member struct {
 func (n namer) set(a *AttrSet) {
 	members := membersOf(a, nil)
 	// The members of a in a.b = 1; c = 2; a.d = 3 are not next to each other.
-	byPos := func(x, y member) int { return comparePos(x.pos, y.pos) }
+	byPos := func(x, y member) int { return cmp.Compare(x.pos, y.pos) }
 	if !slices.IsSortedFunc(members, byPos) {
 		slices.SortStableFunc(members, byPos)
 	}

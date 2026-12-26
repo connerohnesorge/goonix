@@ -57,9 +57,9 @@ func nixShowType(v *Value) string {
 	case VKAttrs:
 		return "a set"
 	case VKBuiltin:
-		return fmt.Sprintf("the built-in function '%s'", v.Builtin.Name)
+		return fmt.Sprintf("the built-in function '%s'", v.Builtin().Name)
 	case VKPartialBuiltin:
-		return fmt.Sprintf("the partially applied built-in function '%s'", v.Partial.B.Name)
+		return fmt.Sprintf("the partially applied built-in function '%s'", v.Partial().B.Name)
 	case VKLambda:
 		return "a function"
 	default:

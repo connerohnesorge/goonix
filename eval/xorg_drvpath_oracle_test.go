@@ -60,9 +60,9 @@ func evalPkgsExprStringAllowError(t *testing.T, expr string) (string, error) {
 	}
 	switch fv.Kind {
 	case eval.VKString:
-		return fv.String, nil
+		return fv.Text(), nil
 	case eval.VKPath:
-		return fv.Path, nil
+		return fv.Path(), nil
 	default:
 		return "", fmt.Errorf("want string/path, got %v", fv.Kind)
 	}

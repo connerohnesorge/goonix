@@ -31,17 +31,12 @@ func TestDerivationExposesEnvAttrsAtTopLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hasShell := fv.Attrs.Binds[ev.Intern.Intern("hasShell")]
-	shell := fv.Attrs.Binds[ev.Intern.Intern("shell")]
-	envShell := fv.Attrs.Binds[ev.Intern.Intern("envShell")]
-	forceBind := func(label string, b *eval.AttrBinding) *eval.Value {
+	hasShell := fv.Attrs().Get(ev.Intern.Intern("hasShell"))
+	shell := fv.Attrs().Get(ev.Intern.Intern("shell"))
+	envShell := fv.Attrs().Get(ev.Intern.Intern("envShell"))
+	forceBind := func(label string, b *eval.Attr) *eval.Value {
 		t.Helper()
-		var raw *eval.Value
-		if b.Thunk != nil {
-			raw = eval.Deferred(b.Thunk)
-		} else {
-			raw = b.Value
-		}
+		raw := b.Value
 		val, err := ev.ForceValue(raw)
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
@@ -51,8 +46,8 @@ func TestDerivationExposesEnvAttrsAtTopLevel(t *testing.T) {
 	hs := forceBind("hasShell", hasShell)
 	sh := forceBind("shell", shell)
 	es := forceBind("envShell", envShell)
-	t.Logf("hasShell=%v shell=%q envShell=%q", hs.Bool, sh.String, es.String)
-	if sh.String == "missing" || !hs.Bool {
+	t.Logf("hasShell=%v shell=%q envShell=%q", hs.Bool(), sh.Text(), es.Text())
+	if sh.Text() == "missing" || !hs.Bool() {
 		t.Fatal("derivation should expose shell at top level like Nix")
 	}
 }

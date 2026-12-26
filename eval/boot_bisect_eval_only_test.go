@@ -37,7 +37,7 @@ in (builtins.tryEval (builtins.typeOf pkgs.stdenv.cc)).success`
 		t.Fatal(err)
 	}
 	fv, _ := ev.forceValue(v)
-	t.Logf("ccType tryEval success=%v", fv.Bool)
+	t.Logf("ccType tryEval success=%v", fv.Bool())
 }
 
 func TestBootDepth0HasOvOnly(t *testing.T) {
@@ -54,7 +54,7 @@ in (builtins.tryEval (pkgs.stdenv ? overrides)).success`
 		t.Fatal(err)
 	}
 	fv, _ := ev.forceValue(v)
-	t.Logf("hasOv tryEval success=%v", fv.Bool)
+	t.Logf("hasOv tryEval success=%v", fv.Bool())
 }
 
 func TestBootDepth0TryStdenv(t *testing.T) {
@@ -71,7 +71,7 @@ in (builtins.tryEval pkgs.stdenv).success`
 		t.Fatal(err)
 	}
 	fv, _ := ev.forceValue(v)
-	t.Logf("tryEval stdenv success=%v", fv.Bool)
+	t.Logf("tryEval stdenv success=%v", fv.Bool())
 }
 
 func TestBootDepth0TryStdenvMsg(t *testing.T) {
@@ -89,7 +89,7 @@ in if r.success then "ok" else r.value`
 		t.Fatal(err)
 	}
 	fv, _ := ev.forceValue(v)
-	t.Logf("msg=%s", fv.String)
+	t.Logf("msg=%s", fv.Text())
 }
 
 func TestBootForceGccBeforeStdenv(t *testing.T) {
@@ -106,9 +106,10 @@ in { g = (builtins.tryEval pkgs.gccStdenv).success; s = (builtins.tryEval pkgs.s
 		t.Fatal(err)
 	}
 	fv, _ := ev.forceValue(v)
-	for sym, b := range fv.Attrs.Binds {
+	for _, b := range fv.Attrs().All() {
+		sym := b.Sym
 		name := ev.Intern.Lookup(sym)
-		val, _ := ev.attrBindingValue(b)
-		t.Logf("%s=%v", name, val.Bool)
+		val, _ := ev.forceValue(b.Value)
+		t.Logf("%s=%v", name, val.Bool())
 	}
 }

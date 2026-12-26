@@ -77,8 +77,8 @@ func ParseSource(file, text string, features ...Feature) (Expr, error) {
 // parse parses src, whose relative paths start at dir.
 func parse(src *source, dir string, features []Feature) (Expr, error) {
 	src.pipes = slices.Contains(features, PipeOperators)
-	tokens, lexErr := lex(src)
-	p := &parser{source: src, dir: dir, tokens: tokens, lexErr: lexErr}
+	p := &parser{source: src, dir: dir, lexer: newLexer(src)}
+	p.lexer.more()
 	expr, err := p.parseExpr()
 	if err != nil {
 		return nil, err
@@ -98,25 +98,33 @@ const maxStack = 9996
 // parser is a recursive-descent parser for the grammar in Nix's parser.y.
 type parser struct {
 	*source
-	dir    string
-	tokens []token // ends with tokEOF or tokBad
-	lexErr error   // reported if the parser gets as far as tokBad
-	i      int
-	stack  int // symbols of unfinished rules, as Bison would have them
+	dir   string
+	lexer *lexer // its error is reported if the parser gets as far as tokBad
+	i     int    // of the current one of the lexer's tokens
+	stack int    // symbols of unfinished rules, as Bison would have them
 }
 
-func (p *parser) cur() token { return p.tokens[p.i] }
+func (p *parser) cur() token { return p.lexer.tokens[p.i] }
 
-func (p *parser) is(typ tokenType) bool { return p.tokens[p.i].typ == typ }
+func (p *parser) is(typ tokenType) bool { return p.lexer.tokens[p.i].typ == typ }
 
-// peek is the type of the token n places ahead.
+// peek is the type of the token n places ahead, where n is at most maxPeek.
 func (p *parser) peek(n int) tokenType {
-	return p.tokens[min(p.i+n, len(p.tokens)-1)].typ
+	return p.lexer.tokens[min(p.i+n, len(p.lexer.tokens)-1)].typ
 }
+
+const maxPeek = 2
 
 func (p *parser) advance() token {
-	t := p.tokens[p.i]
-	if p.i < len(p.tokens)-1 {
+	l := p.lexer
+	t := l.tokens[p.i]
+	if p.i+1+maxPeek >= len(l.tokens) && !l.done {
+		// The token before the current one stays, see parseBinds.
+		l.tokens = l.tokens[:copy(l.tokens, l.tokens[p.i:])]
+		p.i = 0
+		l.more()
+	}
+	if p.i < len(l.tokens)-1 {
 		p.i++
 	}
 	return t
@@ -133,7 +141,7 @@ func (p *parser) accept(typ tokenType) bool {
 
 func (p *parser) expect(typ tokenType) (token, error) {
 	if p.is(tokBad) {
-		return token{}, p.lexErr
+		return token{}, p.lexer.err
 	}
 	if !p.is(typ) {
 		return token{}, p.errorAt(p.cur().start, "syntax error, unexpected %s, expecting %s", p.cur().typ, typ)
@@ -143,7 +151,7 @@ func (p *parser) expect(typ tokenType) (token, error) {
 
 func (p *parser) unexpected() error {
 	if p.is(tokBad) {
-		return p.lexErr
+		return p.lexer.err
 	}
 	return p.errorAt(p.cur().start, "syntax error, unexpected %s", p.cur().typ)
 }
@@ -832,7 +840,7 @@ func (p *parser) parseBraces() (*AttrSet, error) {
 
 // parseBinds parses bindings up to and with the token end.
 func (p *parser) parseBinds(end tokenType) (*AttrSet, error) {
-	set := &AttrSet{P: p.pos(p.tokens[p.i-1].start)}
+	set := &AttrSet{P: p.pos(p.lexer.tokens[p.i-1].start)}
 	for !p.accept(end) {
 		if p.is(tokInherit) {
 			inh, err := p.parseInherit()

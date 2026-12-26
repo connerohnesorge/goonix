@@ -33,7 +33,7 @@ in self.font
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 99 {
+	if fv.Kind != eval.VKInt || fv.Int() != 99 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

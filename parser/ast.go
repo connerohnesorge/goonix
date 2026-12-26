@@ -14,26 +14,7 @@
 
 package parser
 
-import (
-	"fmt"
-	"slices"
-)
-
-// Pos is a source position.
-type Pos struct {
-	File string
-	Line int32
-	Col  int32
-}
-
-// stringFile is the File of positions in source text that is not from a file.
-const stringFile = "«string»"
-
-// InFile reports whether the position is in a file, and not in source text
-// such as an -E argument.
-func (p Pos) InFile() bool { return p.File != "" && p.File != stringFile }
-
-func (p Pos) String() string { return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col) }
+import "slices"
 
 // Expr is the root interface for Nix expression AST nodes.
 type Expr interface {
@@ -63,6 +44,7 @@ func (e *Float) Pos() Pos { return e.P }
 type Var struct {
 	P    Pos
 	Name string
+	Sym  uint32 // see Names
 }
 
 func (*Var) exprNode()  {}
@@ -101,6 +83,7 @@ func (e *List) Pos() Pos { return e.P }
 type AttrName struct {
 	Pos  Pos    // source position of this path segment
 	Name string // set when Expr is nil
+	Sym  uint32 // of Name, see Names
 	Expr Expr   // dynamic segment ${...}
 }
 
@@ -123,6 +106,26 @@ type AttrSet struct {
 	// one with n attributes is not O(n^2). See findStatic.
 	static    map[string]staticRef
 	inherited int // how many names Inherit has
+	defined   map[string]bool
+}
+
+// Defines tells if the set has an attribute with a name that is known without
+// evaluating anything. It is not safe for concurrent use.
+func (e *AttrSet) Defines(name string) bool {
+	if e.defined == nil {
+		e.defined = make(map[string]bool, len(e.Binds)+e.inherited)
+		for i := range e.Binds {
+			if n := &e.Binds[i].Path[0]; n.Expr == nil {
+				e.defined[n.Name] = true
+			}
+		}
+		for i := range e.Inherit {
+			for j := range e.Inherit[i].Names {
+				e.defined[e.Inherit[i].Names[j].Name] = true
+			}
+		}
+	}
+	return e.defined[name]
 }
 
 type staticRef struct {
@@ -270,6 +273,7 @@ func (e *Let) Pos() Pos { return e.P }
 type Formal struct {
 	P       Pos
 	Name    string
+	Sym     uint32 // see Names
 	Default Expr
 }
 
@@ -290,6 +294,7 @@ type Lambda struct {
 	P        Pos
 	Name     string // of the attribute or variable it is bound to, or empty
 	Arg      string // simple arg name, or empty if only formals
+	ArgSym   uint32 // see Names
 	Formals  *Formals
 	Body     Expr
 	ArgFirst bool // true when written arg @ formals :

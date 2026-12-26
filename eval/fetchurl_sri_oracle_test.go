@@ -30,7 +30,6 @@ in (fetchurl {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile("fetchurl_sri_oracle.nix")
 	val, err := ev.EvalWithBuiltins(expr)
 	if err != nil {
 		t.Fatal(err)

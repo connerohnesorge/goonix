@@ -35,7 +35,7 @@ in self.got
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 7 {
+	if fv.Kind != eval.VKInt || fv.Int() != 7 {
 		t.Fatalf("with-self pending merge: got %v", fv.DisplayString(ev, ev.Intern))
 	}
 
@@ -65,7 +65,7 @@ in pkgs.probe
 		t.Fatal(err)
 	}
 	sym := ev2.Intern.Intern("fetchurl")
-	if fv2.Kind != eval.VKAttrs || fv2.Attrs.Binds[sym] == nil {
+	if fv2.Kind != eval.VKAttrs || fv2.Attrs().Get(sym) == nil {
 		t.Fatalf("fixpoint intersectAttrs pool: got %v", fv2.DisplayString(ev2, ev2.Intern))
 	}
 

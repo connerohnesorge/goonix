@@ -32,21 +32,21 @@ in rec {
 	}
 	// Force alias path
 	sym := ev.Intern.Intern("kernels")
-	kb := fv.Attrs.Binds[sym]
-	if kb == nil || kb.Thunk == nil {
+	kb := fv.Attrs().Get(sym)
+	if kb == nil || kb.Value == nil {
 		t.Fatal("missing kernels")
 	}
-	kernels, err := ev.ForceValue(eval.Deferred(kb.Thunk))
+	kernels, err := ev.ForceValue(kb.Value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	darwinSym := ev.Intern.Intern("darwin")
-	db := kernels.Attrs.Binds[darwinSym]
+	db := kernels.Attrs().Get(darwinSym)
 	if db == nil {
 		t.Fatal("missing darwin alias")
 	}
-	if db.Thunk != nil {
-		_, err = ev.ForceValue(eval.Deferred(db.Thunk))
+	if db.Value != nil {
+		_, err = ev.ForceValue(db.Value)
 	} else {
 		_, err = ev.ForceValue(db.Value)
 	}
@@ -120,14 +120,14 @@ in rec {
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("kernels")
-	k, err := ev.ForceValue(eval.Deferred(fv.Attrs.Binds[sym].Thunk))
+	k, err := ev.ForceValue(fv.Attrs().Get(sym).Value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	darwinSym := ev.Intern.Intern("darwin")
-	db := k.Attrs.Binds[darwinSym]
-	if db.Thunk != nil {
-		_, err = ev.ForceValue(eval.Deferred(db.Thunk))
+	db := k.Attrs().Get(darwinSym)
+	if db.Value != nil {
+		_, err = ev.ForceValue(db.Value)
 	} else {
 		_, err = ev.ForceValue(db.Value)
 	}
@@ -164,14 +164,14 @@ in rec {
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("kernels")
-	k, err := ev.ForceValue(eval.Deferred(fv.Attrs.Binds[sym].Thunk))
+	k, err := ev.ForceValue(fv.Attrs().Get(sym).Value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	darwinSym := ev.Intern.Intern("darwin")
-	db := k.Attrs.Binds[darwinSym]
-	if db.Thunk != nil {
-		_, err = ev.ForceValue(eval.Deferred(db.Thunk))
+	db := k.Attrs().Get(darwinSym)
+	if db.Value != nil {
+		_, err = ev.ForceValue(db.Value)
 	} else {
 		_, err = ev.ForceValue(db.Value)
 	}

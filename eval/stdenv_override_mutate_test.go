@@ -26,7 +26,7 @@ in stdenv.cc.isGNU
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != VKBool || !fv.Bool {
+	if fv.Kind != VKBool || !fv.Bool() {
 		t.Fatalf("expected true, got %v", fv)
 	}
 }

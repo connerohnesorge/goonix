@@ -22,7 +22,6 @@ func TestStdenvNoCCMkDerivationOracleMatchesNix(t *testing.T) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(probe)
 	expr, err := parser.ParseFile(probe)
 	if err != nil {
 		t.Fatal(err)
@@ -49,9 +48,9 @@ func forceStringOrPath(t *testing.T, ev *eval.Evaluator, v *eval.Value) string {
 	}
 	switch fv.Kind {
 	case eval.VKPath:
-		return fv.Path
+		return fv.Path()
 	case eval.VKString:
-		return fv.String
+		return fv.Text()
 	default:
 		t.Fatalf("want path or string, got %v", fv.Kind)
 		return ""

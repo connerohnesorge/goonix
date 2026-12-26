@@ -157,7 +157,7 @@ func TestNaNIsNotEqualToItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || fv.Bool {
+	if fv.Kind != eval.VKBool || fv.Bool() {
 		t.Fatalf("NaN compared equal: %#v", fv)
 	}
 }

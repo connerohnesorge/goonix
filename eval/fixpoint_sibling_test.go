@@ -45,7 +45,7 @@ in pkgs.probe
 	}
 	for _, name := range []string{"fetchurl", "other"} {
 		sym := ev.Intern.Intern(name)
-		if fv.Attrs.Binds[sym] == nil {
+		if fv.Attrs().Get(sym) == nil {
 			t.Fatalf("missing %s in %v", name, fv.DisplayString(ev, ev.Intern))
 		}
 	}
@@ -72,20 +72,20 @@ rec {
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("a")
-	b := fv.Attrs.Binds[sym]
+	b := fv.Attrs().Get(sym)
 	if b == nil {
 		t.Fatalf("missing a in %v", fv.DisplayString(ev, ev.Intern))
 	}
 	var av *eval.Value
-	if b.Thunk != nil {
-		av, err = ev.ForceValue(eval.Deferred(b.Thunk))
+	if b.Value != nil {
+		av, err = ev.ForceValue(b.Value)
 	} else {
 		av, err = ev.ForceValue(b.Value)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if av == nil || av.Kind != eval.VKInt || av.Int != 11 {
+	if av == nil || av.Kind != eval.VKInt || av.Int() != 11 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

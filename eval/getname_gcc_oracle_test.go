@@ -5,7 +5,6 @@
 package eval_test
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/eval"
@@ -15,7 +14,6 @@ import (
 
 func TestGetNameGccUnwrappedMatchesNix(t *testing.T) {
 	lay := oracle.MustLayout(t)
-	root := modRoot(t)
 	src := `
 let
   pkgs = import <nixpkgs> { config = {}; overlays = []; system = "x86_64-linux"; };
@@ -26,7 +24,6 @@ in lib.getName pkgs.gcc-unwrapped + "-wrapper"
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(filepath.Join(root, "getname_gcc.nix"))
 	expr, err := parser.ParseString(src)
 	if err != nil {
 		t.Fatal(err)

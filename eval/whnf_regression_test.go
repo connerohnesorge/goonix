@@ -44,7 +44,7 @@ in length extended
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 3 {
+	if fv.Kind != eval.VKInt || fv.Int() != 3 {
 		t.Fatalf("expected 3 stages, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
