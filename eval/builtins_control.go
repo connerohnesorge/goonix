@@ -99,7 +99,9 @@ func builtinTrace(ev *Evaluator, _ parser.Pos, args []*Value) (*Value, error) {
 	}
 	text := v.String
 	if v.Kind != VKString {
-		text = ev.traceText(v)
+		if text, err = ev.traceText(v); err != nil {
+			return nil, err
+		}
 	}
 	fmt.Fprintln(os.Stderr, "trace: "+text)
 	return args[1], nil

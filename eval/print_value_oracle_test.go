@@ -42,6 +42,12 @@ func TestPrintValueMatchesNix(t *testing.T) {
 		`{ a = ""; b = (1); c = ("x"); d = https://example.org/x; e = (([ ])); f = let x = 1; in (x); }`,
 		`[ (throw "a") ]`,
 		`{ b = throw "b"; }`,
+		`let a = b; b = c; c = 1; in [ a b c ]`,
+		`let a = 1; b = a; in [ a b ]`,
+		`rec { a = b; b = 1; }`,
+		`let inherit (s) a; s = { a = 1; }; in [ a ]`,
+		`({ a ? 1, b ? a, c ? null }: [ a b c ]) { }`,
+		`with { a = 1; }; [ a ]`,
 	} {
 		for _, strict := range []bool{false, true} {
 			args := []string{"--eval", "-E", src}
@@ -70,5 +76,5 @@ func printValue(src string, strict bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ev.PrintValue(v), nil
+	return ev.PrintValue(v)
 }

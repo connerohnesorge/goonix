@@ -7,6 +7,7 @@
 package place
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -26,6 +27,22 @@ func Text(storePath, contents string) error {
 func Tree(source, storePath string) error {
 	return place(storePath, func(tmp string) error {
 		return copyPathRecursive(source, tmp)
+	})
+}
+
+// Source copies source to storePath, where the store path logical is. It fails,
+// and leaves storePath alone, when the copy does not belong at logical: that
+// was computed from an earlier read of source, which can have changed.
+func Source(cfg store.Config, source, name, logical, storePath string) error {
+	return place(storePath, func(tmp string) error {
+		if err := copyPathRecursive(source, tmp); err != nil {
+			return err
+		}
+		copied, err := cfg.StorePathForFilesystemPath(tmp, name)
+		if err == nil && copied != logical {
+			err = fmt.Errorf("'%s' changed while it was being added to the store", source)
+		}
+		return err
 	})
 }
 
@@ -96,7 +113,8 @@ func copyPathRecursive(src, dst string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(dst, data, info.Mode()&0o777); err != nil {
+		// Whoever can read the source can read the copy.
+		if err := os.WriteFile(dst, data, info.Mode()&0o777|0o400); err != nil {
 			return err
 		}
 		// A Windows executable mark lives in a stream the copy does not carry.

@@ -43,13 +43,10 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: deep recursion in `deepSeq` and printing, and which of two errors
-  comes first where Nix goes by the age of the attribute names.
+- Language: which of two errors comes first where Nix goes by the age of the
+  attribute names. The texts of `fromTOML` errors differ.
 - Only `goonix build` builds during evaluation. For the other commands, reading a
   file of a derivation that is not built yet is an error.
-- `goonix eval` takes a variable that refers to a later binding of the same `let`
-  or `rec` for that binding. In Nix it is a value of its own, which prints as
-  `<CODE>` until it is evaluated, and never as `«repeated»`.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
   is an error.
 - Native Windows builds ignore `exportReferencesGraph` outside of structured

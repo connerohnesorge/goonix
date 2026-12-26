@@ -5,6 +5,7 @@
 package eval_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -45,7 +46,7 @@ func TestSourcePathsMatchNix(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixtures have symbolic links and executable files")
 	}
-	root := t.TempDir()
+	root := realTempDir(t)
 	write := func(name, body string, mode os.FileMode) {
 		t.Helper()
 		name = filepath.Join(root, name)
@@ -220,8 +221,22 @@ func TestSourcePathsMatchNix(t *testing.T) {
 	fetchurl("impure", `url = "http://example.org/a"; impure = true;`)
 
 	runNixCases(t, "store/paths.json", map[string]string{"@ROOT@": root}, cases)
-	if len(cases) < 100 {
-		t.Errorf("%d cases, want at least 100", len(cases))
+	golden, err := os.ReadFile(filepath.Join("..", "testdata", "store", "paths.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results map[string]struct{ Value string }
+	if err := json.Unmarshal(golden, &results); err != nil {
+		t.Fatal(err)
+	}
+	paths := 0
+	for _, r := range results {
+		if strings.Contains(r.Value, "/nix/store/") {
+			paths++
+		}
+	}
+	if paths < 100 {
+		t.Errorf("%d cases have a store path, want at least 100", paths)
 	}
 }
 
@@ -232,7 +247,7 @@ func TestSourceInsideTheStore(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture has symbolic links")
 	}
-	dir := filepath.Join(t.TempDir(), "goonix-inside-store")
+	dir := filepath.Join(realTempDir(t), "goonix-inside-store")
 	if err := os.MkdirAll(filepath.Join(dir, "sub", "deep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -279,19 +294,17 @@ func TestSourceInsideTheStore(t *testing.T) {
 	}
 	t.Setenv("GOONIX_CHROOT_PHYS", root)
 	names := map[string]string{"@S@": stored, "@H@": hash}
-	if _, err := exec.LookPath("nix-store"); err == nil {
-		t.Run("Nix", func(t *testing.T) {
-			oracle.RequireNix224(t)
-			out, err := exec.Command("nix-store", "--add", dir).CombinedOutput()
-			if err != nil || strings.TrimSpace(string(out)) != stored {
-				t.Fatalf("nix-store --add: %v\n%s\nwant %s", err, out, stored)
-			}
-			runNixCases(t, "store/inside.json", names, cases)
-			if out, err := exec.Command("nix-store", "--delete", stored).CombinedOutput(); err != nil {
-				t.Fatalf("nix-store --delete: %v\n%s", err, out)
-			}
-		})
-	}
+	t.Run("Nix", func(t *testing.T) {
+		oracle.RequireNix224(t)
+		out, err := exec.Command("nix-store", "--add", dir).CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != stored {
+			t.Fatalf("nix-store --add: %v\n%s\nwant %s", err, out, stored)
+		}
+		runNixCases(t, "store/inside.json", names, cases)
+		if out, err := exec.Command("nix-store", "--delete", stored).CombinedOutput(); err != nil {
+			t.Fatalf("nix-store --delete: %v\n%s", err, out)
+		}
+	})
 	t.Run("only in another root", func(t *testing.T) {
 		// Without Nix, and without the copy in its store.
 		t.Setenv("PATH", "")
@@ -301,4 +314,14 @@ func TestSourceInsideTheStore(t *testing.T) {
 		defer func() { *updateNix = old }()
 		runNixCases(t, "store/inside.json", names, cases)
 	})
+}
+
+// realTempDir is t.TempDir without symbolic links, which it has on macOS.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

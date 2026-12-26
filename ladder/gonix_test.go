@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -72,11 +73,11 @@ func TestGoNixPackages(t *testing.T) {
 // a new version of go-nix that is better fails here too.
 func TestGoNixAgainstGoldens(t *testing.T) {
 	root := ladderRoot(t)
-	check := func(what string, total, wrong, wantWrong int) {
+	check := func(what string, total, wantTotal, wrong, wantWrong int) {
 		t.Helper()
 		t.Logf("%s: %d of %d wrong", what, wrong, total)
-		if total == 0 || wrong != wantWrong {
-			t.Errorf("%s: %d of %d are wrong, want %d", what, wrong, total, wantWrong)
+		if total != wantTotal || wrong != wantWrong {
+			t.Errorf("%s: %d of %d are wrong, want %d of %d", what, wrong, total, wantWrong, wantTotal)
 		}
 	}
 
@@ -109,9 +110,9 @@ func TestGoNixAgainstGoldens(t *testing.T) {
 			paths++
 		}
 	}
-	check("derivation: read", len(files), unread, 0)
-	check("derivation: write", len(files), changed, 0)
-	check("derivation: path", len(files), paths, 0)
+	check("derivation: read", len(files), 253, unread, 0)
+	check("derivation: write", len(files), 253, changed, 0)
+	check("derivation: path", len(files), 253, paths, 0)
 
 	// None of these builders has an argument with a quote. go-nix writes such
 	// an argument without the escape that it needs.
@@ -130,20 +131,22 @@ func TestGoNixAgainstGoldens(t *testing.T) {
 		t.Errorf("a quote in an argument: goonix\n%s\ngo-nix\n%s", &ours, &theirs)
 	}
 
-	// nardump.go is compared with Nix on the same trees by
-	// store.TestNARMatchesNixDump.
-	trees := testutil.WriteTrees(t)
-	badNAR := 0
-	for _, tree := range trees {
-		var want, got bytes.Buffer
-		if err := store.DumpPath(&want, tree); err != nil {
-			t.Fatal(err)
+	if runtime.GOOS != "darwin" { // where the files A and a of one tree are the same
+		// nardump.go is compared with Nix on the same trees by
+		// store.TestNARMatchesNixDump.
+		trees := testutil.WriteTrees(t)
+		badNAR := 0
+		for _, tree := range trees {
+			var want, got bytes.Buffer
+			if err := store.DumpPath(&want, tree); err != nil {
+				t.Fatal(err)
+			}
+			if err := nar.DumpPath(&got, tree); err != nil || !bytes.Equal(got.Bytes(), want.Bytes()) {
+				badNAR++
+			}
 		}
-		if err := nar.DumpPath(&got, tree); err != nil || !bytes.Equal(got.Bytes(), want.Bytes()) {
-			badNAR++
-		}
+		check("nar: write", len(trees), 57, badNAR, 1) // It refuses a file named ..x.
 	}
-	check("nar: write", len(trees), badNAR, 1) // It refuses a file named ..x.
 
 	key, err := signature.ParsePublicKey("cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=")
 	if err != nil {
@@ -171,9 +174,9 @@ func TestGoNixAgainstGoldens(t *testing.T) {
 			badSig++
 		}
 	}
-	check("narinfo: read", len(infos), badParse, 0)
-	check("narinfo: print", len(infos), badPrint, 12)
-	check("narinfo/signature: verify", len(infos), badSig, 0)
+	check("narinfo: read", len(infos), 64, badParse, 0)
+	check("narinfo: print", len(infos), 64, badPrint, 12)
+	check("narinfo/signature: verify", len(infos), 64, badSig, 0)
 
 	// The two hash packages are compared by TestSourcePathsMatchNix in eval too.
 	h, err := nixhash.ParseAny("sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=", nil)

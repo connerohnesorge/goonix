@@ -17,7 +17,7 @@ file trees, and 64 narinfo files from cache.nixos.org. `TestGoNixPackages` allow
 | `nixbase32`, `nixhash` | library | Right in the 171 cases of `TestSourcePathsMatchNix` |
 | `storepath` | library, for the digest and name of a path | The same cases. Nix's rules for names are in `store/path.go` |
 | `derivation` | library, for its types | Reads and writes all 253 files as they are. It writes a quote or backslash in a builder's argument without its escape, so goonix reads and writes `.drv` files itself |
-| `nar` | library, for the header type | 56 of 57 trees are right: it refuses a file named `..x`. Its reader takes padding that is not zero, and an archive that stops early. goonix reads and writes archives itself |
+| `nar` | library, for the header type | 56 of 57 trees are right: it refuses a file named `..x`. Its reader takes padding after a word that is not zero, and an archive that stops early. goonix reads and writes archives itself |
 | `narinfo` | not used | Reads all 64 files and adds an empty `References` line to 12 of them when it prints them. goonix has its own parser, which also checks what a cache could forge |
 | `narinfo/signature` | library | Verifies all 64 files |
 | `sqlite` | never | Needs cgo |

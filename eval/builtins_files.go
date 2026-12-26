@@ -122,7 +122,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err != nil {
 		return nil, err
 	}
-	expr, err := parser.ParseSource(p, text)
+	expr, err := parser.ParseSource(p, text, ev.syntax()...)
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +640,7 @@ func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest strin
 		if err != nil {
 			return atPos(fileError(err, "opening file '%s'", src), pos)
 		}
-		return os.WriteFile(dest, content, mode.Perm())
+		return os.WriteFile(dest, content, mode.Perm()|0o400)
 	case !mode.IsDir():
 		return evalErr(pos, "file '%s' has an unsupported type", src)
 	}

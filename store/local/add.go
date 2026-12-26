@@ -50,18 +50,7 @@ func (s *Store) AddToStore(source, name string) (logicalPath string, err error) 
 		return "", err
 	}
 	return logicalPath, s.add(logicalPath, nil, func(phys string) error {
-		if err := place.Tree(source, phys); err != nil {
-			return err
-		}
-		// The path was computed from an earlier read of the source.
-		copied, err := s.pathConfig().StorePathForFilesystemPath(phys, name)
-		if err != nil {
-			return err
-		}
-		if copied != logicalPath {
-			return errors.Join(fmt.Errorf("'%s' changed while it was being added to the store", source), RemoveStoreTree(phys))
-		}
-		return nil
+		return place.Source(s.pathConfig(), source, name, logicalPath, phys)
 	})
 }
 

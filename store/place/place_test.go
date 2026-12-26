@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store"
@@ -94,5 +95,46 @@ func TestFailedWriteKeepsObject(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Errorf("%d entries (%v), want 1", len(entries), err)
+	}
+}
+
+// A source that changes after its path was computed does not end up there, and
+// what is there already stays.
+func TestSourceThatChanges(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	write := func(body string) {
+		t.Helper()
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "f"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one")
+	logical, err := store.Config{}.StorePathForFilesystemPath(src, "src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "x")
+	refused := func() {
+		t.Helper()
+		if err := Source(store.Config{}, src, "src", logical, target); err == nil || !strings.Contains(err.Error(), "'"+src+"' changed while") {
+			t.Errorf("%v", err)
+		}
+	}
+	write("two")
+	refused()
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Errorf("there is a copy: %v", err)
+	}
+	write("one")
+	if err := Source(store.Config{}, src, "src", logical, target); err != nil {
+		t.Fatal(err)
+	}
+	write("two")
+	refused()
+	if body, err := os.ReadFile(filepath.Join(target, "f")); err != nil || string(body) != "one" {
+		t.Errorf("%q, %v", body, err)
 	}
 }
