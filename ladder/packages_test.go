@@ -80,10 +80,9 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 	root := testutil.ModuleRoot(t)
 	nixpkgs := testutil.NixpkgsPath(t)
 	c := &packageComparison{
-		t:    t,
-		bin:  buildGoonix(t, root, t.TempDir()),
-		env:  append(os.Environ(), "HOME="+t.TempDir(), "NIX_PATH="),
-		seen: map[string]bool{},
+		t:   t,
+		bin: buildGoonix(t, root, t.TempDir()),
+		env: append(os.Environ(), "HOME="+t.TempDir(), "NIX_PATH="),
 	}
 	known := knownMismatches(t, filepath.Join(root, "testdata", "parity", "known-mismatches.txt"))
 	// Neighbours share much of their evaluation, so a part gets whole batches.
@@ -100,7 +99,7 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 	packages := packageSource{"", nixpkgsExpr(nixpkgs, "{ }"), packageBatch}
 	names := mine(packages, c.list("("+listPackages+") ("+packages.expr+")"))
 	c.compareAll(packages, names)
-	compared := len(c.results)
+	compared, failed := len(c.results), len(c.failed)
 
 	allowed := packageSource{"allowed:", nixpkgsExpr(nixpkgs, `{
 	  allowUnfree = true; allowBroken = true; allowUnsupportedSystem = true; allowInsecurePredicate = _: true;
@@ -138,11 +137,11 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 			t.Errorf("%s\n  nix    %s\n  goonix %s", r.name, r.nix, r.goonix)
 		}
 	}
-	t.Logf("part %s: %d of %d answers match, %d were compared under another name", sel, match, len(c.results), c.repeated)
+	t.Logf("part %s: %d of %d answers match", sel, match, len(c.results))
 	sort.Strings(c.failed)
 	t.Logf("Nix fails on %d: %q", len(c.failed), c.failed)
-	if len(c.failed) > len(names)/50 || compared+c.repeated < len(names)*9/10 {
-		t.Errorf("only %d of %d packages were compared", compared+c.repeated, len(names))
+	if failed > len(names)/50 || compared+failed != len(names) {
+		t.Errorf("%d of %d packages were compared, and Nix fails on %d", compared, len(names), failed)
 	}
 }
 
@@ -165,15 +164,13 @@ func knownMismatches(t *testing.T, path string) map[string]bool {
 type packageResult struct{ name, nix, goonix string }
 
 type packageComparison struct {
-	t        *testing.T
-	bin      string
-	env      []string
-	mu       sync.Mutex
-	results  []packageResult
-	seen     map[string]bool // derivations compared, by Nix's path
-	repeated int             // packages left out because of seen
-	refused  [][]string      // Nix refuses these
-	failed   []string        // Nix fails on these with an error tryEval does not catch
+	t       *testing.T
+	bin     string
+	env     []string
+	mu      sync.Mutex
+	results []packageResult
+	refused [][]string // Nix refuses these
+	failed  []string   // Nix fails on these with an error tryEval does not catch
 }
 
 func (c *packageComparison) nix(expr string) ([]byte, error) {
@@ -266,30 +263,16 @@ func (c *packageComparison) compare(src packageSource, paths [][]string) {
 		return
 	}
 
-	var todo [][]string
-	var todoWant []string
-	c.mu.Lock()
-	for i, path := range paths {
-		switch {
-		case strings.HasPrefix(want[i], "/"):
-			// The same derivation under another name is skipped, since
-			// python3Packages and python312Packages are one set.
-			key := src.label + want[i]
-			if c.seen[key] {
-				c.repeated++
-				continue
+	if src.label == "" {
+		c.mu.Lock()
+		for i, path := range paths {
+			if want[i] == refused {
+				c.refused = append(c.refused, path)
 			}
-			c.seen[key] = true
-		case want[i] == refused && src.label == "":
-			c.refused = append(c.refused, path)
 		}
-		todo = append(todo, path)
-		todoWant = append(todoWant, want[i])
+		c.mu.Unlock()
 	}
-	c.mu.Unlock()
-	if len(todo) > 0 {
-		c.compareGoonix(src, todo, todoWant)
-	}
+	c.compareGoonix(src, paths, want)
 }
 
 func (c *packageComparison) compareGoonix(src packageSource, paths [][]string, want []string) {

@@ -4,7 +4,9 @@
 
 package parser
 
-// indStringPart is one piece of a ” string before stripIndentation (Nix parser-state.hh).
+import "strings"
+
+// indStringPart is one piece of an indented string before stripIndentation (Nix parser-state.hh).
 type indStringPart struct {
 	pos       Pos
 	text      string
@@ -12,17 +14,10 @@ type indStringPart struct {
 	interp    Expr
 }
 
-func stringLitExpr(pos Pos, s string) Expr {
-	if s == "" {
-		return &String{P: pos, Parts: []StringPart{{Pos: pos, Text: ""}}}
-	}
-	return &String{P: pos, Parts: []StringPart{{Pos: pos, Text: s}}}
-}
-
 // stripIndentation implements Nix ParserState::stripIndentation (2.24.9).
 func stripIndentation(pos Pos, parts []indStringPart) Expr {
 	if len(parts) == 0 {
-		return stringLitExpr(pos, "")
+		return &String{P: pos}
 	}
 
 	atStartOfLine := true
@@ -59,7 +54,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		}
 	}
 
-	var out []Expr
+	out := &ConcatStrings{P: pos, ForceString: true}
 	atStartOfLine = true
 	curDropped := 0
 
@@ -91,7 +86,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		}
 		s := string(s2)
 		if last {
-			if p := lastIndexByte(s, '\n'); p >= 0 {
+			if p := strings.LastIndexByte(s, '\n'); p >= 0 {
 				tail := s[p+1:]
 				allSpace := true
 				for i := 0; i < len(tail); i++ {
@@ -106,7 +101,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 			}
 		}
 		if s != "" {
-			out = append(out, stringLitExpr(partPos, s))
+			out.add(partPos, &String{P: partPos, Text: s})
 		}
 	}
 
@@ -114,30 +109,21 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		if p.interp != nil {
 			atStartOfLine = false
 			curDropped = 0
-			out = append(out, p.interp)
+			out.add(p.pos, p.interp)
 			continue
 		}
 		flushString(p.pos, p.text, i == len(parts)-1)
 	}
 
-	if len(out) == 0 {
-		return stringLitExpr(pos, "")
+	if len(out.Parts) == 0 {
+		return &String{P: pos}
 	}
 	// Nix returns a lone literal string as is; anything else, including a
 	// lone ${x}, is coerced to a string.
-	if len(out) == 1 {
-		if _, ok := out[0].(*String); ok {
-			return out[0]
+	if len(out.Parts) == 1 {
+		if s, ok := out.Parts[0].(*String); ok {
+			return s
 		}
 	}
-	return &ConcatStrings{P: pos, Parts: out, ForceString: true}
-}
-
-func lastIndexByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c {
-			return i
-		}
-	}
-	return -1
+	return out
 }

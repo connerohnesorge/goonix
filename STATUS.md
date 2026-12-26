@@ -27,6 +27,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
+| Language | 152 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
@@ -37,9 +38,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: `let { … }`, carriage returns in source, leftmost-longest regular
-  expressions, `tryEval` giving the error text as its value, deep recursion in
-  `deepSeq` and printing, and numbers accepted where Nix wants a string.
+- Language: leftmost-longest regular expressions, `tryEval` giving the error text
+  as its value, deep recursion in `deepSeq` and printing, numbers accepted where
+  Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
 - `goonix eval --json` prints goonix's own representation. Wrap the expression in
   `builtins.toJSON`.
 - Builds run one at a time. A builder's output goes to stdout. The build group id
@@ -71,3 +72,7 @@ The nightly run compares every package's `.drv` path with Nix, apart from the
 package sets for other platforms, the Python versions that nixpkgs does not
 recurse into, and the NixOS tests. It also fuzzes the parser, the `.drv` reader
 and the archive reader for ten minutes each.
+
+The `lint`, `race` and nightly jobs and the coverage floor are not in
+`.github/workflows` yet. Until they are, they are run by hand. All packages were
+last compared on 2026-12-26.

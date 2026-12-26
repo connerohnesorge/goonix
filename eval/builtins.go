@@ -202,6 +202,9 @@ func (ev *Evaluator) importModule(path string) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
 	prev := ev.curFile
 	ev.curFile = path
 	defer func() { ev.curFile = prev }()
@@ -343,6 +346,9 @@ func builtinFilter(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		if b {
 			out = append(out, el)
 		}
+	}
+	if len(out) == len(elems) {
+		return List(elems...), nil // the list itself, as in Nix
 	}
 	return List(out...), nil
 }
@@ -638,58 +644,10 @@ func builtinDeepSeq(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	if err := ev.deepForce(args[0], make(map[any]bool)); err != nil {
+	if err := ev.ForceDeep(args[0]); err != nil {
 		return nil, err
 	}
 	return args[1], nil
-}
-
-// listID identifies a list by its elements' memory.
-type listID struct {
-	first **Value
-	n     int
-}
-
-// deepForce forces v and all it contains. As in Nix, seen holds the sets and
-// lists already reached, so that a value containing itself ends. Attributes are
-// forced in symbol order, so that a set with two bad attributes always gives the
-// same error.
-func (ev *Evaluator) deepForce(v *Value, seen map[any]bool) error {
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return err
-	}
-	switch fv.Kind {
-	case VKList:
-		if len(fv.List) == 0 {
-			return nil
-		}
-		id := listID{&fv.List[0], len(fv.List)}
-		if seen[id] {
-			return nil
-		}
-		seen[id] = true
-		for _, el := range fv.List {
-			if err := ev.deepForce(el, seen); err != nil {
-				return err
-			}
-		}
-	case VKAttrs:
-		if seen[fv.Attrs] {
-			return nil
-		}
-		seen[fv.Attrs] = true
-		for _, sym := range slices.Sorted(maps.Keys(fv.Attrs.Binds)) {
-			val, err := ev.attrsBindingForce(fv.Attrs.Binds[sym])
-			if err != nil {
-				return err
-			}
-			if err := ev.deepForce(val, seen); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1140,15 +1098,8 @@ func (ev *Evaluator) jsonAttrsCoerce(fv *Value) (any, []StringContextElem, bool,
 		if err != nil {
 			return nil, nil, true, err
 		}
-		result, err = ev.forceValue(result)
-		if err != nil {
-			return nil, nil, true, err
-		}
-		if result.Kind == VKPath {
-			s, ctx, err := ev.jsonCopiedPath(result.Path)
-			return s, ctx, true, err
-		}
-		sv, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, Pos: parser.Pos{}, CopyPaths: true})
+		// Unlike outPath, a path from __toString is not copied.
+		sv, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, Pos: parser.Pos{}})
 		if err != nil {
 			return nil, nil, true, err
 		}
@@ -1177,11 +1128,11 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	p, err := ev.forceString(args[0])
+	sv, err := ev.coerceToString(args[0], CoerceContext{Mode: CoerceStrict, Pos: pos})
 	if err != nil {
 		return nil, err
 	}
-	p = path.Clean(filepath.ToSlash(p))
+	p := path.Clean(filepath.ToSlash(sv.String))
 	storeDir := ev.Effects.StoreDir()
 	// As in Nix, symlinks are followed unless p is a store object itself.
 	if path.Dir(p) != storeDir {
@@ -1196,7 +1147,10 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if _, err := (store.Config{StoreDir: storeDir}).ParseAbsolute(object); err != nil {
 		return nil, evalErr(pos, "path '%s' is not a valid store path: %s", object, err.Error())
 	}
-	return StrWithContext(p, []StringContextElem{{StorePath: object}}, pos), nil
+	var ctx contextUnion
+	ctx.add(sv.Ctx)
+	ctx.add([]StringContextElem{{StorePath: object}})
+	return StrWithContext(p, ctx.elems, pos), nil
 }
 
 func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2026,7 +1980,15 @@ func builtinConcatLists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, sub...)
+		switch {
+		case len(sub) == 0:
+		case out == nil:
+			// Clipped, so that appending copies it. If nothing follows, the
+			// result is the list itself, as in Nix.
+			out = slices.Clip(sub)
+		default:
+			out = append(out, sub...)
+		}
 	}
 	return List(out...), nil
 }
@@ -2744,11 +2706,19 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if b.Pos == nil || (b.Pos.File == "" && b.Pos.Line == 0 && b.Pos.Col == 0) {
 		return Null(), nil
 	}
+	return ev.posValue(*b.Pos), nil
+}
+
+// posValue is p as __curPos and unsafeGetAttrPos give it: null outside a file.
+func (ev *Evaluator) posValue(p parser.Pos) *Value {
+	if p.File == "" || strings.HasPrefix(p.File, "«") {
+		return Null()
+	}
 	out := Attrs(false)
-	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(b.Pos.File, pos)}
-	out.Attrs.Binds[ev.Intern.Intern("line")] = &AttrBinding{Value: Int(int64(b.Pos.Line))}
-	out.Attrs.Binds[ev.Intern.Intern("column")] = &AttrBinding{Value: Int(int64(b.Pos.Col))}
-	return out, nil
+	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(p.File, p)}
+	out.Attrs.Binds[ev.Intern.Intern("line")] = &AttrBinding{Value: Int(int64(p.Line))}
+	out.Attrs.Binds[ev.Intern.Intern("column")] = &AttrBinding{Value: Int(int64(p.Col))}
+	return out
 }
 
 func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

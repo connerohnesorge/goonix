@@ -20,7 +20,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/data"
@@ -72,6 +72,11 @@ type Evaluator struct {
 	NixPath  *NixPath
 	StoreCfg storeConfig
 
+	// MaxCallDepth is how deep calls nest before it is an error, as Nix's
+	// max-call-depth setting.
+	MaxCallDepth int
+	callDepth    int
+
 	curFile     string
 	importCache map[string]*Value
 
@@ -112,11 +117,12 @@ type storeConfig struct {
 func NewEvaluator() *Evaluator {
 	intern := data.NewInterner()
 	e := &Evaluator{
-		Intern:      intern,
-		Effects:     defaultEffects(),
-		Builtins:    make(map[string]*Builtin),
-		NixPath:     NewNixPathFromEnv(),
-		importCache: make(map[string]*Value),
+		Intern:       intern,
+		MaxCallDepth: 10000,
+		Effects:      defaultEffects(),
+		Builtins:     make(map[string]*Builtin),
+		NixPath:      NewNixPathFromEnv(),
+		importCache:  make(map[string]*Value),
 	}
 	e.registerBuiltins()
 	if os.Getenv("GOONIX_TRACE_FORCE") != "" {
@@ -181,6 +187,9 @@ func (ev *Evaluator) requireExperimental(pos parser.Pos, feature string) error {
 
 // Eval evaluates expr in a fresh environment and forces the result.
 func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
 	v, err := ev.evalExpr(expr, NewEnv())
 	if err != nil {
 		return nil, err
@@ -195,6 +204,9 @@ func (ev *Evaluator) SetCurFile(path string) {
 
 // EvalWithBuiltins evaluates expr with `builtins` in scope.
 func (ev *Evaluator) EvalWithBuiltins(expr parser.Expr) (*Value, error) {
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
 	env := NewEnv()
 	env.bind(ev.Intern.Intern("builtins"), ev.BuiltinAttrSet())
 	v, err := ev.evalExpr(expr, env)
@@ -227,25 +239,15 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	}
 	switch e := expr.(type) {
 	case *parser.Integer:
-		i, err := strconv.ParseInt(e.Text, 0, 64)
-		if err != nil {
-			return nil, evalErr(e.P, "invalid integer: %v", err)
-		}
-		return Int(i), nil
+		return Int(e.Value), nil
 	case *parser.Float:
-		f, err := strconv.ParseFloat(e.Text, 64)
-		if err != nil {
-			return nil, evalErr(e.P, "invalid float: %v", err)
-		}
-		return Float(f), nil
+		return Float(e.Value), nil
 	case *parser.Var:
 		return ev.evalVar(e, env)
 	case *parser.String:
-		return ev.evalString(e, env)
-	case *parser.Path:
-		return ev.evalPath(e, env)
-	case *parser.URI:
 		return Str(e.Text, e.P), nil
+	case *parser.Path:
+		return Path(e.Text), nil
 	case *parser.List:
 		out := make([]*Value, len(e.Elems))
 		for i, el := range e.Elems {
@@ -263,8 +265,16 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 		return v, err
 	case *parser.HasAttr:
 		return ev.evalHasAttr(e, env)
-	case *parser.UnaryOp:
-		return ev.evalUnary(e, env)
+	case *parser.Not:
+		v, err := ev.evalExpr(e.Expr, env)
+		if err != nil {
+			return nil, err
+		}
+		b, err := ev.forceBool(ev, v, env)
+		if err != nil {
+			return nil, err
+		}
+		return Bool(!b), nil
 	case *parser.BinaryOp:
 		return ev.evalBinary(e, env)
 	case *parser.If:
@@ -312,12 +322,10 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 				Env:       env,
 			},
 		}, nil
-	case *parser.Parens:
-		return ev.evalExpr(e.Expr, env)
 	case *parser.ConcatStrings:
 		return ev.evalConcatStrings(e, env)
 	case *parser.CurPos:
-		return Str(fmt.Sprintf("%s:%d:%d", e.P.File, e.P.Line, e.P.Col), e.P), nil
+		return ev.posValue(e.P), nil
 	default:
 		// stub-scan: exempt — parser types are exhaustive; this line is the honest fallthrough if a new type appears.
 		return nil, evalErr(expr.Pos(), "unsupported expression %T", expr) // stub-scan: exempt
@@ -335,43 +343,6 @@ func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
 		return bind.Value, nil
 	}
 	return nil, evalErr(v.P, "undefined variable %q", v.Name)
-}
-
-func (ev *Evaluator) evalString(s *parser.String, env *Env) (*Value, error) {
-	var b strings.Builder
-	var ctx contextUnion
-	cc := CoerceContext{Mode: CoerceStrict, Pos: s.P, CopyPaths: true}
-	for _, part := range s.Parts {
-		if part.Interp == nil {
-			b.WriteString(part.Text)
-			continue
-		}
-		v, err := ev.evalExpr(part.Interp, env)
-		if err != nil {
-			return nil, err
-		}
-		sv, err := ev.coerceToString(v, cc)
-		if err != nil {
-			return nil, err
-		}
-		b.WriteString(sv.String)
-		ctx.add(sv.Ctx)
-	}
-	return StrWithContext(b.String(), ctx.elems, s.P), nil
-}
-
-func (ev *Evaluator) evalPath(p *parser.Path, env *Env) (*Value, error) {
-	text := p.Text
-	// Any relative path literal, with or without a leading ./ (such as
-	// apparmor/includes.nix), is relative to the file it appears in.
-	// Nix canonicalises path literals: /a/../b is /b and /. is /.
-	switch {
-	case strings.HasPrefix(text, "/"):
-		text = filepath.Clean(text)
-	case !strings.HasPrefix(text, "~/") && ev.curFile != "":
-		text = filepath.Join(filepath.Dir(ev.curFile), text)
-	}
-	return Path(text), nil
 }
 
 func (ev *Evaluator) evalAttrSet(a *parser.AttrSet, env *Env, fromLet bool) (*Value, error) {
@@ -542,11 +513,6 @@ func (ev *Evaluator) bindLetInherit(inh parser.Inherit, outer, env *Env) error {
 }
 
 func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
-	if len(c.Args) >= 1 {
-		if orv, ok := c.Args[0].(*parser.Var); ok && orv.Name == "or" {
-			return ev.evalOrFallback(c.Fun, c.Args[1:], env, c.P)
-		}
-	}
 	fun, err := ev.evalExpr(c.Fun, env)
 	if err != nil {
 		return nil, err
@@ -566,28 +532,6 @@ func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
 		return ev.applyCallableN(ff, args, c.P)
 	}
 	return nil, evalErr(c.P, "attempt to call non-function")
-}
-
-// evalOrFallback implements `e1 or e2` (cursed invoke): if e1 is null, e2; else e1 without forcing thunks.
-func (ev *Evaluator) evalOrFallback(base parser.Expr, rest []parser.Expr, env *Env, pos parser.Pos) (*Value, error) {
-	baseVal, err := ev.evalExpr(base, env)
-	if err != nil {
-		return nil, err
-	}
-	if baseVal != nil && baseVal.Kind == VKDeferred {
-		return baseVal, nil
-	}
-	fb, err := ev.forceWHNF(baseVal, pos)
-	if err != nil {
-		return nil, err
-	}
-	if fb != nil && fb.Kind == VKNull {
-		if len(rest) == 0 {
-			return Null(), nil
-		}
-		return ev.evalExpr(rest[0], env)
-	}
-	return fb, nil
 }
 
 func (ev *Evaluator) applyLambda(l *LambdaValue, args []*Value, pos parser.Pos) (*Value, error) {
@@ -799,42 +743,6 @@ func (ev *Evaluator) evalHasAttr(h *parser.HasAttr, env *Env) (*Value, error) {
 	return Bool(true), nil
 }
 
-func (ev *Evaluator) evalUnary(u *parser.UnaryOp, env *Env) (*Value, error) {
-	v, err := ev.evalExpr(u.Expr, env)
-	if err != nil {
-		return nil, err
-	}
-	fv, err := ev.mustWHNF(v, u.P)
-	if err != nil {
-		return nil, err
-	}
-	switch u.Op {
-	case "-":
-		switch fv.Kind {
-		case VKInt:
-			return Int(-fv.Int), nil
-		case VKFloat:
-			// Negating zero is zero. IEEE negation would produce -0.0,
-			// and Nix's toJSON of (-0.0) is 0.0. NaN keeps its sign bit:
-			// toString (-nan) stays nan, and negating -nan stays -nan.
-			if fv.Float == 0 {
-				return Float(0), nil
-			}
-			if math.IsNaN(fv.Float) {
-				return Float(fv.Float), nil
-			}
-			return Float(-fv.Float), nil
-		}
-	case "!":
-		b, err := ev.valueToBool(fv)
-		if err != nil {
-			return nil, err
-		}
-		return Bool(!b), nil
-	}
-	return nil, evalErr(u.P, "invalid unary operator %q", u.Op)
-}
-
 func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
 	switch b.Op {
 	case "||":
@@ -909,7 +817,22 @@ func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		return ev.concatValues(l, r, b.P)
+		ls, err := forceList(ev, b.P, l)
+		if err != nil {
+			return nil, err
+		}
+		rs, err := forceList(ev, b.P, r)
+		if err != nil {
+			return nil, err
+		}
+		// As in Nix, ++ with an empty list is the other list itself.
+		switch {
+		case len(ls) == 0:
+			return List(rs...), nil
+		case len(rs) == 0:
+			return List(ls...), nil
+		}
+		return List(slices.Concat(ls, rs)...), nil
 	case "//":
 		return ev.evalOpUpdate(b, env)
 	case "==", "!=":
@@ -933,64 +856,61 @@ func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
 	return nil, evalErr(b.P, "unknown operator %q", b.Op)
 }
 
-// evalConcatStrings is Nix's ExprConcatStrings::eval. Unless ForceString is
-// set, the first operand's type decides: an integer or float starts a sum
-// (an int sum becomes float once a float appears) and anything else starts a
-// string or path concatenation.
+// evalConcatStrings is Nix's ExprConcatStrings::eval, for a + b and for
+// strings and paths with interpolations. Unless ForceString is set, the first
+// part's type decides: an integer or a float starts a sum, a path gives a
+// path, and anything else gives a string.
 func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Value, error) {
-	if len(c.Parts) == 0 {
-		return Str("", c.P), nil
-	}
-	vals := make([]*Value, len(c.Parts))
-	for i, p := range c.Parts {
-		v, err := ev.evalExpr(p, env)
+	kind := VKString
+	var n int64
+	var f float64
+	var text strings.Builder
+	var ctx contextUnion
+	for i, part := range c.Parts {
+		v, err := ev.evalExpr(part, env)
 		if err != nil {
 			return nil, err
 		}
-		fv, err := ev.forceValue(v)
-		if err != nil {
+		if v, err = ev.forceValue(v); err != nil {
 			return nil, err
 		}
-		vals[i] = fv
-	}
-	if !c.ForceString && (vals[0].Kind == VKInt || vals[0].Kind == VKFloat) {
-		isFloat := vals[0].Kind == VKFloat
-		n, f := vals[0].Int, vals[0].Float
-		for i, fv := range vals[1:] {
-			pos := c.Parts[i+1].Pos()
-			switch {
-			case fv.Kind == VKInt && !isFloat:
-				n += fv.Int
-			case fv.Kind == VKFloat && !isFloat:
-				isFloat, f = true, float64(n)+fv.Float
-			case fv.Kind == VKInt:
-				f += float64(fv.Int)
-			case fv.Kind == VKFloat:
-				f += fv.Float
-			case isFloat:
-				return nil, evalErr(pos, "cannot add %s to a float", nixShowType(fv))
-			default:
-				return nil, evalErr(pos, "cannot add %s to an integer", nixShowType(fv))
+		if i == 0 && !c.ForceString {
+			kind = v.Kind
+		}
+		switch {
+		case kind == VKInt && v.Kind == VKInt:
+			n += v.Int
+		case kind == VKInt && v.Kind == VKFloat:
+			kind, f = VKFloat, float64(n)+v.Float
+		case kind == VKInt:
+			return nil, evalErr(c.At[i], "cannot add %s to an integer", nixShowType(v))
+		case kind == VKFloat && v.Kind == VKInt:
+			f += float64(v.Int)
+		case kind == VKFloat && v.Kind == VKFloat:
+			f += v.Float
+		case kind == VKFloat:
+			return nil, evalErr(c.At[i], "cannot add %s to a float", nixShowType(v))
+		default:
+			sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: c.At[i], CopyPaths: kind == VKString})
+			if err != nil {
+				return nil, err
 			}
+			text.WriteString(sv.String)
+			ctx.add(sv.Ctx)
 		}
-		if isFloat {
-			return Float(f), nil
-		}
+	}
+	switch kind {
+	case VKInt:
 		return Int(n), nil
-	}
-	acc := vals[0]
-	if c.ForceString && len(vals) == 1 {
-		cc := CoerceContext{Mode: CoerceStrict, Pos: c.P, CopyPaths: true}
-		return ev.coerceToString(acc, cc)
-	}
-	var err error
-	for i := 1; i < len(vals); i++ {
-		acc, err = ev.concatCoercedStrings(acc, vals[i], c.P)
-		if err != nil {
-			return nil, err
+	case VKFloat:
+		return Float(f), nil
+	case VKPath:
+		if hasNixStringContext(ctx.elems) {
+			return nil, evalErr(c.P, "a string that refers to a store path cannot be appended to a path")
 		}
+		return Path(filepath.Clean(text.String())), nil
 	}
-	return acc, nil
+	return StrWithContext(text.String(), ctx.elems, c.P), nil
 }
 
 func (ev *Evaluator) evalOpUpdate(b *parser.BinaryOp, env *Env) (*Value, error) {
@@ -1025,9 +945,7 @@ func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 			return v
 		}
 	case *parser.String:
-		if len(x.Parts) == 1 && x.Parts[0].Interp == nil {
-			return Str(x.Parts[0].Text, x.P)
-		}
+		return Str(x.Text, x.P)
 	}
 	return Deferred(ev.newThunk(e, env, e.Pos()))
 }
@@ -1184,25 +1102,6 @@ func (ev *Evaluator) forceStringCopied(v *Value, pos parser.Pos) (string, error)
 		return "", err
 	}
 	return sv.String, nil
-}
-
-func (ev *Evaluator) concatValues(a, b *Value, pos parser.Pos) (*Value, error) {
-	fa, err := ev.forceValue(a)
-	if err != nil {
-		return nil, err
-	}
-	fb, err := ev.forceValue(b)
-	if err != nil {
-		return nil, err
-	}
-	if fa.Kind == VKList && fb.Kind == VKList {
-		out := append(append([]*Value{}, fa.List...), fb.List...)
-		return List(out...), nil
-	}
-	if fa.Kind == VKString || fb.Kind == VKString || fa.Kind == VKPath || fb.Kind == VKPath {
-		return ev.concatCoercedStrings(fa, fb, pos)
-	}
-	return nil, evalErr(pos, "cannot concatenate values")
 }
 
 // mergeAttrBindMaps returns lhs // rhs attribute bindings without forcing values.

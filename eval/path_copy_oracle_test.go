@@ -64,6 +64,17 @@ func TestPathCopyMatchesNix(t *testing.T) {
 		`toString [ p (p + "/f") ]`,
 		`builtins.toJSON { inherit p; f = p + "/f"; }`,
 		`builtins.toJSON (p + "/missing")`,
+		`"" + { outPath = p; }`,
+		`"a" + { __toString = s: p + "/f"; }`,
+		`{ outPath = p; } + p`,
+		`(derivation { name = "x"; system = "x"; builder = "b"; c = "" + { outPath = p; }; }).drvPath`,
+		`"${p + "/f/below-a-file"}"`,
+		`{ __toString = s: p + "/f"; }`,
+		`{ __toString = s: p + "/missing"; }`,
+		`{ outPath = p + "/f"; }`,
+		`(derivation { name = "x"; system = "x"; builder = "b"; __structuredAttrs = true; a = { outPath = p; }; b = { __toString = s: "${p + "/f"}"; }; c = { __toString = s: p + "/f"; }; d = { outPath = { outPath = [ 1 p ]; }; }; }).drvPath`,
+		`builtins.getContext (builtins.storePath "${p}")`,
+		`builtins.getContext (builtins.storePath "${derivation { name = "x"; system = "x"; builder = p; }}")`,
 		`builtins.concatStringsSep "," [ (p + "/f") "x" ]`,
 		`builtins.substring 0 1000 (p + "/f")`,
 		`builtins.stringLength (p + "/f")`,
@@ -129,6 +140,17 @@ func TestDeepSeqOfCyclicValue(t *testing.T) {
 	} {
 		compareWithNix(t, lay, expr)
 	}
+}
+
+// TestCurPosMatchesNix: darwin.linux-builder has pos = __curPos.
+func TestCurPosMatchesNix(t *testing.T) {
+	lay := oracle.MustLayout(t)
+	file := filepath.Join(t.TempDir(), "pos.nix")
+	if err := os.WriteFile(file, []byte("let x = { pos = __curPos; }; in\n[ x.pos (with { __curPos = 1; }; __curPos) ]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	compareWithNix(t, lay, "import "+file)
+	compareWithNix(t, lay, "__curPos")
 }
 
 // TestToXMLEscapesLikeNix: the grub configuration has lines in an attribute.
