@@ -124,8 +124,3 @@ func (c Config) RewriteDefaultStoreDir(p string) string {
 	}
 	return p
 }
-
-// EncodeDigest renders digest as nixbase32 (used in store path file names).
-func EncodeDigest(digest []byte) string {
-	return nixbase32.EncodeToString(digest)
-}

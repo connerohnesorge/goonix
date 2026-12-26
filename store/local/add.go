@@ -5,6 +5,7 @@
 package local
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -99,7 +100,10 @@ func (s *Store) add(logicalPath string, refs []string, write func(phys string) e
 // directory beside the store object, and only moves it into place when its
 // hash is info.NarHash and its size is info.NarSize. What info.Path refers to
 // must be valid. Memory use does not grow with the NAR size.
-func (s *Store) ImportPath(info PathInfo, r io.Reader) error {
+//
+// After reading r it locks the path. When someone else has that lock, it calls
+// waiting, if that is not nil, and gives up when ctx is done.
+func (s *Store) ImportPath(ctx context.Context, info PathInfo, r io.Reader, waiting func()) error {
 	phys := PhysicalPath(s.Root, info.Path)
 	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
 		return err
@@ -143,7 +147,7 @@ func (s *Store) ImportPath(info PathInfo, r io.Reader) error {
 		}
 	}
 	// Another process may have fetched the same path and be using it already.
-	unlock, err := s.LockPaths(info.Path)
+	unlock, err := s.LockPathsContext(ctx, waiting, info.Path)
 	if err != nil {
 		return err
 	}

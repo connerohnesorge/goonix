@@ -89,7 +89,7 @@ type sandboxFailure struct {
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
 func (b *Builder) runSandboxed(ctx context.Context, s *buildSpawn, root string) error {
-	binds, err := b.sandboxBinds(s)
+	binds, err := b.sandboxBinds(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -302,8 +302,8 @@ func writeSandboxFiles(root string, privateNet, hostDev bool) error {
 // sandboxBinds lists the host files that the builder sees: what the settings
 // name, the inputs, the devices, and for a build with network access the files
 // that name lookups and TLS need. They are in the order to mount them in.
-func (b *Builder) sandboxBinds(s *buildSpawn) ([]sandboxBind, error) {
-	binds, err := b.sandboxPaths()
+func (b *Builder) sandboxBinds(ctx context.Context, s *buildSpawn) ([]sandboxBind, error) {
+	binds, err := b.sandboxPaths(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ var warnHostShell sync.Once
 // with the closures of the store paths in them. Without the first setting
 // /bin/sh is the shell that Nix's release has, and the host's shell if that one
 // cannot be found or downloaded.
-func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
+func (b *Builder) sandboxPaths(ctx context.Context) (map[string]sandboxBind, error) {
 	settings, err := loadNixSettings()
 	if err != nil {
 		return nil, err
@@ -377,7 +377,7 @@ func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
 	paths, set := settings["sandbox-paths"]
 	if !set {
 		shell := sandboxShells[runtime.GOARCH]
-		if b.haveStorePath(shell) {
+		if b.haveStorePath(ctx, shell) {
 			paths = "/bin/sh=" + shell
 		} else {
 			warnHostShell.Do(func() {
@@ -406,7 +406,7 @@ func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
 		}
 		bind.Source = b.inputFile(bind.Source)
 		binds[target] = bind
-		closure, err := b.anyClosure(obj)
+		closure, err := b.anyClosure(ctx, obj)
 		if err != nil {
 			return nil, err
 		}
@@ -419,7 +419,7 @@ func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
 
 // anyClosure is the closure of the store path obj, which need not be in this
 // store. Nix knows about the ones that are only on the host.
-func (b *Builder) anyClosure(obj string) ([]string, error) {
+func (b *Builder) anyClosure(ctx context.Context, obj string) ([]string, error) {
 	valid, err := b.Store.HasPath(obj)
 	if err != nil {
 		return nil, err
@@ -430,7 +430,7 @@ func (b *Builder) anyClosure(obj string) ([]string, error) {
 		if out, err := exec.Command("nix-store", "--query", "--requisites", obj).Output(); err == nil {
 			return strings.Fields(string(out)), nil
 		}
-		valid = b.trySubstitutePath(obj)
+		valid = b.trySubstitutePath(ctx, obj)
 	}
 	if !valid {
 		return []string{obj}, nil
@@ -451,12 +451,12 @@ func (b *Builder) inputFile(p string) string {
 
 // haveStorePath reports whether p can be read, in this store or on the host,
 // and downloads its store path if not.
-func (b *Builder) haveStorePath(p string) bool {
+func (b *Builder) haveStorePath(ctx context.Context, p string) bool {
 	if _, err := os.Stat(b.inputFile(p)); err == nil {
 		return true
 	}
 	obj, ok := storeObject(p)
-	return ok && b.trySubstitutePath(obj)
+	return ok && b.trySubstitutePath(ctx, obj)
 }
 
 // hostShellBinds are /bin/sh and the libraries it is linked with.

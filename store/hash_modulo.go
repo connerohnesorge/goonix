@@ -77,18 +77,6 @@ func (c *ModuloCache) Lookup(drvPath string) (*gonixdrv.Derivation, bool) {
 	return d, ok
 }
 
-// RangeRegistered calls f for each derivation in the cache until f returns false.
-func (c *ModuloCache) RangeRegistered(f func(drvPath string, d *gonixdrv.Derivation) bool) {
-	if c == nil || c.byPath == nil {
-		return
-	}
-	for p, d := range c.byPath {
-		if !f(p, d) {
-			return
-		}
-	}
-}
-
 // When maskOutputs is true, output paths and matching env vars are blanked (static output hashes).
 // Input derivations are replaced with hex keys from pathDerivationModulo (maskOutputs=false on deps).
 func (c *ModuloCache) HashDerivationModulo(d *gonixdrv.Derivation, maskOutputs bool) (ModuloResult, error) {
