@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+	"github.com/nix-community/go-nix/pkg/nixbase32"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
@@ -346,9 +347,12 @@ func (b *Builder) writeReferenceGraphs(d *gonixdrv.Derivation, tmpDir string) er
 		if !referenceGraphFile.MatchString(pair[0]) {
 			return fmt.Errorf("invalid file name '%s' in 'exportReferencesGraph'", pair[0])
 		}
-		root, ok := storeObject(pair[1])
-		if !ok {
+		if _, ok := storeObject(pair[1]); !ok {
 			return inputRejected("'exportReferencesGraph' contains a non-store path '%s'", pair[1])
+		}
+		root, err := parseStoreObject(pair[1])
+		if err != nil {
+			return err
 		}
 		paths, err := b.exportReferences(graph, []string{root}, inputs)
 		if err != nil {
@@ -410,4 +414,24 @@ func storeObject(p string) (string, bool) {
 	}
 	name, _, _ := strings.Cut(rest, "/")
 	return store.DefaultStoreDir + "/" + name, name != ""
+}
+
+// parseStoreObject is storeObject, and refuses what cannot be a store path.
+func parseStoreObject(p string) (string, error) {
+	obj, ok := storeObject(p)
+	if !ok {
+		return "", fmt.Errorf("path '%s' is not in the Nix store", p)
+	}
+	base := path.Base(obj)
+	const hashLen = 32
+	if len(base) < hashLen+1 {
+		return "", fmt.Errorf("'%s' is too short to be a valid store path", base)
+	}
+	if i := strings.IndexFunc(base[:hashLen], func(c rune) bool { return !strings.ContainsRune(nixbase32.Alphabet, c) }); i >= 0 {
+		return "", fmt.Errorf("store path '%s' contains illegal base-32 character '%s'", base, base[i:i+1])
+	}
+	if err := store.CheckName(base[hashLen+1:]); err != nil {
+		return "", fmt.Errorf("path '%s' is not a valid store path: %w", base, err)
+	}
+	return obj, nil
 }

@@ -204,8 +204,7 @@ func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 			return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
 		}
 		if fail.NoBuilder {
-			fmt.Fprintf(log, "error: %s\n", fail.Message)
-			return builderFailure("failed with exit code 1")
+			return noBuilder(log, fail.Message)
 		}
 		return errors.New(fail.Message)
 	}
@@ -247,18 +246,6 @@ func hostRoot() bool {
 		}
 	}
 	return false
-}
-
-// builderExitError words the end of a builder the way Nix does.
-func builderExitError(err error) error {
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		return err
-	}
-	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return builderFailure(fmt.Sprintf("failed due to signal %d (%s)", ws.Signal(), signalText(ws.Signal())))
-	}
-	return builderFailure(fmt.Sprintf("failed with exit code %d", exit.ExitCode()))
 }
 
 // writeSandboxFiles creates the directories and plain files of the builder's
@@ -559,11 +546,4 @@ func makeRaw(fd int) error {
 	term.Cflag &^= unix.CSIZE | unix.PARENB
 	term.Cflag |= unix.CS8
 	return unix.IoctlSetTermios(fd, unix.TCSETS, term)
-}
-
-// signalText is what the C library calls sig. Go has the same words in lower
-// case.
-func signalText(sig syscall.Signal) string {
-	s := sig.String()
-	return strings.ToUpper(s[:1]) + s[1:]
 }

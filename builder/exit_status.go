@@ -7,6 +7,10 @@ package builder
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"syscall"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
@@ -64,4 +68,30 @@ func describeBuilderFailure(drvPath string, d *gonixdrv.Derivation, err error) e
 // the failure of its builder.
 func inputRejected(format string, args ...any) error {
 	return &statusError{statusBuilderFailed, fmt.Errorf(format, args...)}
+}
+
+// builderExitError words the end of a builder the way Nix does.
+func builderExitError(err error) error {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return err
+	}
+	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return builderFailure(fmt.Sprintf("failed due to signal %d (%s)", ws.Signal(), signalText(ws.Signal())))
+	}
+	return builderFailure(fmt.Sprintf("failed with exit code %d", exit.ExitCode()))
+}
+
+// signalText is what the C library calls sig. Go has the same words in lower
+// case, but for real-time signals.
+func signalText(sig syscall.Signal) string {
+	s := sig.String()
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// noBuilder reports on log why a builder does not start. Nix finds out in the
+// process that would have been the builder, so for Nix that one has failed.
+func noBuilder(log io.Writer, message string) error {
+	fmt.Fprintf(log, "error: %s\n", message)
+	return builderFailure("failed with exit code 1")
 }

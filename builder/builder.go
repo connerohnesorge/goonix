@@ -693,7 +693,10 @@ func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *gonixdr
 	if err := restore(); err != nil {
 		return err
 	}
-	return runErr
+	if runErr != nil && cmd.ProcessState == nil {
+		return noBuilder(log, runErr.Error())
+	}
+	return builderExitError(runErr)
 }
 
 // stashValidOutputs moves the outputs that are already valid out of the way
