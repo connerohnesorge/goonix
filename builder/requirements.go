@@ -102,11 +102,16 @@ func extraPlatforms() []string {
 }
 
 // cpuLevels are the platforms of the x86-64 microarchitecture levels that the
-// first CPU in cpuinfo reaches.
+// first CPU in cpuinfo reaches. The libcpuid of Nix 2.24.9 knows AVX-512 only
+// on Intel's, and so an AMD CPU never has level 4.
 func cpuLevels(cpuinfo string) []string {
-	_, flags, _ := strings.Cut(cpuinfo, "\nflags")
+	cpu, _, _ := strings.Cut(cpuinfo, "\n\n")
+	_, flags, _ := strings.Cut(cpu, "\nflags")
 	flags, _, _ = strings.Cut(flags, "\n")
 	have := strings.Fields(flags)
+	if !strings.Contains(cpu, "GenuineIntel") {
+		have = slices.DeleteFunc(have, func(f string) bool { return strings.HasPrefix(f, "avx512") })
+	}
 	var platforms []string
 	for i, need := range []string{
 		"cmov cx8 fpu fxsr mmx sse sse2",
