@@ -19,13 +19,25 @@ import (
 
 // downloadChecked is the body of a small answer, such as that of an API.
 func downloadChecked(rawURL string) ([]byte, error) {
+	return downloadWith(rawURL, nil)
+}
+
+// downloadWith is downloadChecked with a header for the server.
+func downloadWith(rawURL string, header http.Header) ([]byte, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
 	}
 	client := *fetch.Client(u.Hostname())
 	client.Timeout = 20 * time.Second
-	resp, err := client.Get(rawURL)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	for name, values := range header {
+		req.Header[name] = values
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("unable to download '%s': %s", rawURL, err.Error())
 	}
@@ -41,8 +53,8 @@ func downloadChecked(rawURL string) ([]byte, error) {
 }
 
 // fetchArchive gets the archive of the commit rev of the input in.
-func fetchArchive(in fetch.Attrs, rawURL, rev string) (*fetch.Tree, error) {
-	tree, err := fetch.Fetch(fetch.Attrs{"type": "tarball", "url": rawURL})
+func fetchArchive(in fetch.Attrs, rawURL, rev string, header http.Header) (*fetch.Tree, error) {
+	tree, err := fetch.Tarball(fetch.Attrs{"type": "tarball", "url": rawURL}, header)
 	if err != nil {
 		return nil, err
 	}
@@ -61,9 +73,13 @@ func fetchArchive(in fetch.Attrs, rawURL, rev string) (*fetch.Tree, error) {
 
 // forgeRepo is the repository of an input. It has the commit if the input names
 // one, and else the branch or tag to look for.
-type forgeRepo struct{ host, owner, repo, rev, ref string }
+type forgeRepo struct {
+	host, owner, repo, rev, ref string
+	// header has the access token for the host, if the settings have one.
+	header http.Header
+}
 
-func forgeInput(in fetch.Attrs, host string) (forgeRepo, error) {
+func forgeInput(in fetch.Attrs, host string, authorize func(token string) (name, value string)) (forgeRepo, error) {
 	r := forgeRepo{host: host, ref: "HEAD"}
 	for name, field := range map[string]*string{"host": &r.host, "owner": &r.owner, "repo": &r.repo, "ref": &r.ref} {
 		value, ok, err := in.Str(name)
@@ -74,13 +90,20 @@ func forgeInput(in fetch.Attrs, host string) (forgeRepo, error) {
 			*field = value
 		}
 	}
-	var err error
+	token, err := accessToken(r.host)
+	if err != nil {
+		return r, err
+	}
+	if token != "" {
+		r.header = http.Header{}
+		r.header.Set(authorize(token))
+	}
 	r.rev, err = in.Rev()
 	return r, err
 }
 
 func fetchGitHub(in fetch.Attrs) (*fetch.Tree, error) {
-	r, err := forgeInput(in, "github.com")
+	r, err := forgeInput(in, "github.com", githubHeader)
 	if err != nil {
 		return nil, err
 	}
@@ -88,12 +111,15 @@ func fetchGitHub(in fetch.Attrs) (*fetch.Tree, error) {
 	api := "https://" + r.host + "/api/v3/repos/" + name
 	archive := api + "/tarball/"
 	if r.host == "github.com" {
-		// Unlike the API, this address has no low limit on requests.
-		api = "https://api.github.com/repos/" + name
-		archive = "https://codeload.github.com/" + name + "/tar.gz/"
+		api = githubAPI + "/repos/" + name
+		archive = api + "/tarball/"
+		if r.header == nil {
+			// Unlike the API, this address has no low limit on requests.
+			archive = "https://codeload.github.com/" + name + "/tar.gz/"
+		}
 	}
 	if r.rev == "" {
-		body, err := downloadChecked(api + "/commits/" + r.ref)
+		body, err := downloadWith(api+"/commits/"+r.ref, r.header)
 		if err != nil {
 			return nil, err
 		}
@@ -105,17 +131,17 @@ func fetchGitHub(in fetch.Attrs) (*fetch.Tree, error) {
 		}
 		r.rev = commit.SHA
 	}
-	return fetchArchive(in, archive+r.rev, r.rev)
+	return fetchArchive(in, archive+r.rev, r.rev, r.header)
 }
 
 func fetchGitLab(in fetch.Attrs) (*fetch.Tree, error) {
-	r, err := forgeInput(in, "gitlab.com")
+	r, err := forgeInput(in, "gitlab.com", gitlabHeader)
 	if err != nil {
 		return nil, err
 	}
 	api := "https://" + r.host + "/api/v4/projects/" + url.PathEscape(r.owner+"/"+r.repo) + "/repository"
 	if r.rev == "" {
-		body, err := downloadChecked(api + "/commits?ref_name=" + url.QueryEscape(r.ref))
+		body, err := downloadWith(api+"/commits?ref_name="+url.QueryEscape(r.ref), r.header)
 		if err != nil {
 			return nil, err
 		}
@@ -127,11 +153,11 @@ func fetchGitLab(in fetch.Attrs) (*fetch.Tree, error) {
 		}
 		r.rev = commits[0].ID
 	}
-	return fetchArchive(in, api+"/archive.tar.gz?sha="+r.rev, r.rev)
+	return fetchArchive(in, api+"/archive.tar.gz?sha="+r.rev, r.rev, r.header)
 }
 
 func fetchSourceHut(in fetch.Attrs) (*fetch.Tree, error) {
-	r, err := forgeInput(in, "git.sr.ht")
+	r, err := forgeInput(in, "git.sr.ht", sourcehutHeader)
 	if err != nil {
 		return nil, err
 	}
@@ -139,19 +165,19 @@ func fetchSourceHut(in fetch.Attrs) (*fetch.Tree, error) {
 	if r.rev == "" {
 		// Nix resolves HEAD and tags through the dumb git protocol, not
 		// git.sr.ht/<owner>/<repo>/<rev>, which is always a 404.
-		if r.rev, err = sourcehutResolveRef(base, r.ref); err != nil {
+		if r.rev, err = sourcehutResolveRef(base, r.ref, r.header); err != nil {
 			return nil, err
 		}
 	}
-	return fetchArchive(in, base+"/archive/"+r.rev+".tar.gz", r.rev)
+	return fetchArchive(in, base+"/archive/"+r.rev+".tar.gz", r.rev, r.header)
 }
 
 var lsRemoteLine = regexp.MustCompile(`^(ref: *)?(\S+)(?:\t+(.*))?$`)
 
-func sourcehutResolveRef(base, ref string) (string, error) {
+func sourcehutResolveRef(base, ref string, header http.Header) (string, error) {
 	pattern := "refs/(heads|tags)/" + ref
 	if ref == "HEAD" {
-		body, err := downloadChecked(base + "/HEAD")
+		body, err := downloadWith(base+"/HEAD", header)
 		if err != nil {
 			return "", err
 		}
@@ -166,7 +192,7 @@ func sourcehutResolveRef(base, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body, err := downloadChecked(base + "/info/refs")
+	body, err := downloadWith(base+"/info/refs", header)
 	if err != nil {
 		return "", err
 	}

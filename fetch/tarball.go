@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -49,13 +50,17 @@ func CurlURLAttrs(raw string) (Attrs, error) {
 	return out, nil
 }
 
-func fetchTarball(in Attrs) (*Tree, error) {
+func fetchTarball(in Attrs) (*Tree, error) { return Tarball(in, nil) }
+
+// Tarball fetches the archive that in names, and sends the given header to its
+// server.
+func Tarball(in Attrs, header http.Header) (*Tree, error) {
 	tmp, err := os.MkdirTemp("", "goonix-tarball-")
 	if err != nil {
 		return nil, err
 	}
 	tree := &Tree{Attrs: in, tmp: tmp}
-	d, err := get(in["url"].(string), tmp)
+	d, err := get(in["url"].(string), tmp, header)
 	if err != nil {
 		tree.Close()
 		return nil, fmt.Errorf("Failed to open archive (Source threw exception: error: %s)", strings.TrimSpace(err.Error()))

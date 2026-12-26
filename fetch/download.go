@@ -44,11 +44,12 @@ func (e transientError) Unwrap() error { return e.err }
 
 // Download writes the file at a file, http or https URL to dir.
 func Download(raw, dir string) (string, error) {
-	d, err := get(raw, dir)
+	d, err := get(raw, dir, nil)
 	return d.path, err
 }
 
-func get(raw, dir string) (download, error) {
+// get downloads a file. An http server also gets the given header.
+func get(raw, dir string, header http.Header) (download, error) {
 	u, err := parseURL(raw)
 	if err != nil {
 		return download{}, err
@@ -74,7 +75,7 @@ func get(raw, dir string) (download, error) {
 	}
 	delay := retryDelay
 	for i := 1; ; i++ {
-		d, err := getOnce(raw, dir)
+		d, err := getOnce(raw, dir, header)
 		var transient transientError
 		if err == nil || i >= attempts || !errors.As(err, &transient) {
 			return d, err
@@ -85,7 +86,7 @@ func get(raw, dir string) (download, error) {
 	}
 }
 
-func getOnce(raw, dir string) (download, error) {
+func getOnce(raw, dir string, header http.Header) (download, error) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	stalled := time.AfterFunc(stallTimeout, func() {
@@ -102,6 +103,9 @@ func getOnce(raw, dir string) (download, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return download{}, err
+	}
+	for name, values := range header {
+		req.Header[name] = values
 	}
 	req.Header.Set("User-Agent", "goonix")
 	// Some servers compress all the same: see below.
@@ -225,7 +229,7 @@ func fetchFile(in Attrs) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := get(in["url"].(string), tmp)
+	d, err := get(in["url"].(string), tmp, nil)
 	if err != nil {
 		os.RemoveAll(tmp)
 		return nil, err
