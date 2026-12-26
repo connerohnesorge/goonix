@@ -64,9 +64,11 @@ func cmdEval(args []string) error {
 			fmt.Print(s)
 		default:
 			if strict {
-				return usagef("--strict needs --json or --xml")
+				if err := ev.ForceDeep(v); err != nil {
+					return err
+				}
 			}
-			fmt.Println(v.DisplayString(ev, ev.Intern))
+			fmt.Println(ev.PrintValue(v))
 		}
 		return nil
 	})

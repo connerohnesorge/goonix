@@ -227,13 +227,20 @@ func List(elems ...*Value) *Value {
 // Deferred is the value of thunk t: its result once it has been forced,
 // otherwise one wrapper per thunk, so attribute lookups do not allocate.
 func Deferred(t *Thunk) *Value {
-	if t.memo != nil && !t.locked {
+	// cellOf tells short lists apart by their thunk.
+	if t.memo != nil && !t.locked && !t.memo.isShortList() {
 		return t.memo
 	}
 	if t.self == nil {
 		t.self = &Value{Kind: VKDeferred, Deferred: t}
 	}
 	return t.self
+}
+
+// isShortList reports whether v is a list whose elements Nix keeps in the value
+// itself, so that a copy of the value is another list.
+func (v *Value) isShortList() bool {
+	return v.Kind == VKList && len(v.List) <= 2
 }
 
 func Attrs(recursive bool) *Value {

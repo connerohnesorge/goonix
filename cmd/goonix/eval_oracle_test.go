@@ -68,7 +68,7 @@ func evalFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for link, target := range map[string]string{"link.nix": "sub/link2.nix", "sub/link2.nix": "../sub/real/f.nix", "linkdir": "one", "deep": "sub/real", "loop.nix": "loop.nix"} {
+	for link, target := range map[string]string{"link.nix": "sub/link2.nix", "sub/link2.nix": "../sub/real/f.nix", "linkdir": "one", "deep": "sub/real", "loop.nix": "loop.nix", "dangling": "nothing"} {
 		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -132,6 +132,19 @@ var evalCases = [][]string{
 	{"-Ione", "-E", "import <which.nix>"}, // -I -o -n -e
 	{"-I./one", "-E", "import <which.nix>"},
 	{"-I", "here=", "-E", "<here>"},
+	{"-I", "p=linkdir", "-E", "[ <p> <p/which.nix> (import <p/which.nix>) ]", "--strict"},
+	{"-I", "p=linkdir/which.nix", "<p>"},
+	{"-I", "p=one/which.nix/", "-E", "<p>"},
+	{"-I", "p=missing/../one", "-E", "<p>"},
+	{"-I", "p=deep/../one", "-E", "<p>"},
+	{"-I", "p=deep", "-E", `__findFile __nixPath "p/../real"`},
+	{"-I", "p=deep", "-E", `__findFile __nixPath "p/../one"`},
+	{"-I", "p=one", "-E", `__findFile __nixPath "p/which.nix/"`},
+	{"-I", "p=one", "-E", `__findFile __nixPath "p/"`},
+	{"-I", "p=one", "-E", "<pq>"},
+	{"-I", "p=dangling", "-E", "<p>"},
+	{"-I", ".", "-E", "<dangling>"},
+	{"-I", ".", "-E", "<loop.nix>"},
 
 	// Symlinks. Relative paths start from where a file really is.
 	{"link.nix", "-A", "here"},
@@ -179,6 +192,8 @@ var evalCases = [][]string{
 	{"-E", "{ __functor = self: { x }: x + self.n; n = 1; }", "--arg", "x", "5"},
 	{"-E", "x: x", "--arg", "x", "5"},
 	{"-E", "x", "--arg", "x", "5"},
+	{"-E", "1", "--arg", "x", "undefined"},
+	{"-E", "let a = undefined; in 1"},
 
 	// Flags.
 	{"-A", "--arg", "-E", `{ "--arg" = 1; }`},
@@ -216,6 +231,13 @@ var evalCases = [][]string{
 	{"-E", `{ a = throw "deep"; }`, "--strict"},
 
 	// A set inside itself. With --xml Nix prints without end.
+	{"-E", "let x = { a = x; }; in x"},
+	{"-E", "let x = { a = x; }; in x", "--strict"},
+	{"-E", "let x = [ x ]; in x", "--strict"},
+	{"-E", "rec { x = [ x ]; }", "-A", "x", "--strict"},
+	{"-E", "rec { x = [ x ]; }", "-A", "x.0", "--strict"},
+	{"-E", "rec { x = [ x ]; }", "-A", "x"},
+	{"-E", "let x = { a = [ y ]; }; y = { b = x; c = y; }; in { inherit x y; }", "--strict"},
 	{"-E", "let x = { a = x; }; in x", "--json", "--strict"},
 	{"-E", "let x = [ x ]; in x", "--json", "--strict"},
 }
@@ -249,6 +271,16 @@ var printCases = []string{
 	"builtins.map",
 	"builtins.map (x: x)",
 	`{ f = x: x; m = map; p = map (x: x); }`,
+	`let l = [ 1 ]; in builtins.seq l [ l { a = l; b = if true then l else l; } l ]`,
+	`let l = [ 1 ]; s = { c = l; d = l; }; in builtins.seq s.c s`,
+	`let l = map (x: x) [ 1 ]; in builtins.seq l [ l { a = l; } l ]`,
+	`with { l = [ 1 ]; }; { a = l; b = l; }`,
+	`let s.l = [ 1 ]; in { a = s.l; b = s.l; }`,
+	`let f = { l ? [ 1 ] }: { a = l; b = l; }; in f { }`,
+	`let p = [ 1 ]; in { a = [ p ] ++ [ p ]; b = builtins.head [ p ]; }`,
+	`let l = [ 1 ]; in [ (if true then l else l) l { inherit l; } ]`,
+	`let l = [ 1 ]; f = x: x; g = x: [ x x ]; in [ (f l) (f l) (g l) l ]`,
+	`let l = [ 1 2 3 ]; in builtins.seq l [ l { a = l; b = if true then l else l; } l ]`,
 	`let s = { a = 1; }; l = [ 1 ]; in { a = s; b = s; c = l; d = l; e = [ ]; f = [ ]; g = { }; h = { }; }`,
 	`let d = derivation { name = "n"; system = "s"; builder = "b"; }; in d`,
 	`let d = derivation { name = "n"; system = "s"; builder = "b"; outputs = [ "lib" "dev" ]; }; in { inherit d; again = d; dev = d.dev; }`,
@@ -297,6 +329,7 @@ var printCases = []string{
 
 // evalVariants are the ways to print a value.
 var evalVariants = [][]string{
+	{}, {"--strict"},
 	{"--json"}, {"--json", "--strict"},
 	{"--xml"}, {"--xml", "--strict"}, {"--xml", "--no-location"}, {"--xml", "--strict", "--no-location"},
 }
@@ -324,7 +357,7 @@ func TestEvalCommandMatchesNix(t *testing.T) {
 	for _, args := range evalCases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
-			compareEval(t, bin, dir, append([]string{"--xml"}, args...))
+			compareEval(t, bin, dir, args)
 		})
 	}
 }

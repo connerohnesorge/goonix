@@ -70,10 +70,8 @@ func (p *valuePrinter) print(v *Value) {
 	case VKPath:
 		p.out.WriteString(v.Path)
 	case VKList:
-		// Nix keeps the elements of a short list in the value itself, so
-		// that a copy of the value is another list.
 		key := cell
-		if len(v.List) > 2 {
+		if !v.isShortList() {
 			key = listKey{&v.List[0], len(v.List)}
 		}
 		if len(v.List) > 0 && p.repeated(key) {
@@ -110,10 +108,11 @@ func (p *valuePrinter) print(v *Value) {
 	}
 }
 
-// unforced is the value of a binding, evaluated or not.
+// unforced is the value of a binding, evaluated or not. Unlike Deferred, it
+// keeps an evaluated thunk, which cellOf tells values apart by.
 func (b *AttrBinding) unforced() *Value {
 	if b.Thunk != nil {
-		return Deferred(b.Thunk)
+		return &Value{Kind: VKDeferred, Deferred: b.Thunk}
 	}
 	return b.Value
 }
