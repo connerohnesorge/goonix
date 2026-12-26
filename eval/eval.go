@@ -108,6 +108,7 @@ type Evaluator struct {
 	foreignRefs map[string][]string
 
 	copyPathTrace []CopyPathTraceEvent
+	kept          map[string]string      // store paths that are in the cache, see placeFetched
 	copiedPaths   map[string]string      // copyPathToStore's results by source path
 	dirInfo       map[string]fs.FileInfo // the directories that lstat has seen
 	regexes       map[string]*regex

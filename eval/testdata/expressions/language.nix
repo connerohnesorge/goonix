@@ -686,3 +686,40 @@ builtins.fromTOML "[[p]]\nn = 1\n[[p.q]]\nm = 1\n[[p.q]]\nm = 2\n[[p]]\nn = 2\n[
 (builtins.fromTOML "v = 1e-400").v
 (builtins.fromTOML "v = 5e-324").v
 (builtins.fromTOML "v = 0xDEAD_beef").v
+({ a }: 1) { a = 1; "b c" = 1; }
+({ a }: 1) { a = 1; "" = 1; }
+({ a }: 1) { a = 1; "if" = 1; }
+({ a }: 1) { a = 1; "é" = 1; }
+({ a }: 1) { a = 1; "a-b" = 1; }
+({ a }: 1) { a = 1; "1a" = 1; }
+<nix/fetchurl.nix>
+[ <nix/fetchurl.nix> <nix/nope.nix> <nix/x/../fetchurl.nix> <nix/../../x> ]
+toString <nix/fetchurl.nix>
+builtins.toString [ <nix/nope.nix> ]
+map builtins.pathExists [ <nix/fetchurl.nix> <nix/nope.nix> <nix/.> ]
+builtins.dirOf <nix/fetchurl.nix>
+builtins.dirOf (builtins.dirOf <nix/fetchurl.nix>)
+<nix/fetchurl.nix> + "x"
+<nix/fetchurl.nix> + <nix/fetchurl.nix>
+"${<nix/fetchurl.nix>}"
+"${<nix/nope.nix>}"
+builtins.readFile <nix/nope.nix>
+builtins.readFile <nix/.>
+builtins.readDir <nix/fetchurl.nix>
+builtins.hashFile "sha256" <nix/fetchurl.nix>
+builtins.path { path = <nix/fetchurl.nix>; }
+builtins.path { path = <nix/fetchurl.nix>; recursive = false; }
+builtins.toXML <nix/fetchurl.nix>
+builtins.toJSON <nix/fetchurl.nix>
+builtins.toPath <nix/fetchurl.nix>
+builtins.storePath <nix/fetchurl.nix>
+builtins.baseNameOf <nix/fetchurl.nix>
+builtins.findFile [ ] "nix/fetchurl.nix"
+builtins.readFileType <nix/fetchurl.nix>
+<nix/fetchurl.nix> == /fetchurl.nix
+<nix/fetchurl.nix> < /a
+<nix/fetchurl.nix> 1
+import <nix/nope.nix>
+import <nix/fetchurl.nix> { }
+builtins.scopedImport { } <nix/fetchurl.nix> { }
+builtins.unsafeGetAttrPos "name" (import <nix/fetchurl.nix> { url = "http://a/b"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })

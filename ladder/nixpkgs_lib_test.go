@@ -16,23 +16,35 @@ import (
 	"github.com/connerohnesorge/goonix/internal/testutil"
 )
 
-// asNixInstantiate runs goonix with the options of nix-instantiate --eval.
+// asNixInstantiate runs goonix with the options of nix-instantiate --eval. It
+// writes to a store of its own, so where a script asks for a store path to look
+// at the files, the path says where they really are, and back.
 const asNixInstantiate = `#!/usr/bin/env bash
-args=()
+set -o pipefail
+args=() write= json=
 while [ $# -gt 0 ]; do
   case $1 in
-    --eval|--eval-only|--show-trace|--read-write-mode) ;;
+    --eval|--eval-only|--show-trace) ;;
     --timeout) shift ;;
     --expr) args+=(-E) ;;
+    --read-write-mode) write=1; args+=("$1") ;;
+    --json) json=1; args+=("$1") ;;
     *) args+=("$1") ;;
   esac
   shift
 done
-exec "$GOONIX" eval "${args[@]}"
+store=$GOONIX_CHROOT_PHYS/store/
+args=("${args[@]//"$store"//nix/store/}")
+if [ "$write" ] && [ "$json" ]; then
+  "$GOONIX" eval "${args[@]}" | sed "s|^\"/nix/store/|\"$store|"
+else
+  exec "$GOONIX" eval "${args[@]}"
+fi
 `
 
-// TestNixpkgsLibTests runs the tests that nixpkgs has for its lib, with goonix in
-// place of nix-instantiate. The expected results and errors are in nixpkgs.
+// TestNixpkgsLibTests runs the tests that nixpkgs has for its lib, those of
+// lib/tests/test-with-nix.nix, with goonix in place of nix-instantiate. The
+// expected results and errors are in nixpkgs.
 func TestNixpkgsLibTests(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("bash scripts for Linux")
@@ -44,27 +56,46 @@ func TestNixpkgsLibTests(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(shims, "nix-instantiate"), []byte(asNixInstantiate), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "GOONIX="+bin, "HOME="+t.TempDir(), "NIX_PATH=nixpkgs="+nixpkgs,
-		"PATH="+shims+string(os.PathListSeparator)+os.Getenv("PATH"))
-	dir := filepath.Join(nixpkgs, "lib", "tests")
+	lib := filepath.Join(nixpkgs, "lib")
 	run := func(t *testing.T, name string, args ...string) string {
 		cmd := exec.Command(name, args...)
-		cmd.Env = env
+		cmd.Env = append(os.Environ(),
+			"PATH="+shims+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"GOONIX="+bin,
+			"GOONIX_CHROOT_PHYS="+t.TempDir(), // an empty store
+			"HOME="+t.TempDir(),
+			"NIX_PATH=nixpkgs="+nixpkgs,
+			"TEST_LIB="+lib,
+			// A new Git refuses submodules in a local directory, as the tests have them.
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=protocol.file.allow", "GIT_CONFIG_VALUE_0=always",
+		)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
 		}
 		return strings.TrimSpace(string(out))
 	}
-	// These give a list of the tests that fail.
-	for _, file := range []string{"misc.nix", "systems.nix"} {
-		t.Run(file, func(t *testing.T) {
-			if out := run(t, bin, "eval", "--strict", "--json", filepath.Join(dir, file)); out != "[]" {
-				t.Errorf("failing tests: %s", out)
+	for _, c := range []struct{ name, want, expr string }{
+		{"misc", "[]", "import <nixpkgs/lib/tests/misc.nix>"}, // the tests that fail
+		{"systems", "[]", "import <nixpkgs/lib/tests/systems.nix>"},
+		{"fetchers", "[]", "import <nixpkgs/lib/tests/fetchers.nix>"},
+		{"check-eval", "null", "import <nixpkgs/lib/tests/check-eval.nix>"},
+		{"path", `"Unit tests successful"`, "import <nixpkgs/lib/path/tests/unit.nix> { libpath = <nixpkgs/lib>; }"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if out := run(t, bin, "eval", "--strict", "--json", "-E", c.expr); out != c.want {
+				t.Errorf("%s gives %s, want %s", c.expr, out, c.want)
 			}
 		})
 	}
-	for _, script := range []string{"modules.sh", "filesystem.sh", "network.sh", "sources.sh"} {
-		t.Run(script, func(t *testing.T) { t.Log(run(t, "bash", filepath.Join(dir, script))) })
+	for _, script := range []string{
+		"tests/modules.sh", "tests/filesystem.sh", "tests/network.sh", "tests/sources.sh",
+		"fileset/tests.sh", "path/tests/prop.sh",
+	} {
+		t.Run(script, func(t *testing.T) {
+			t.Parallel()
+			t.Log(run(t, "bash", filepath.Join(lib, script)))
+		})
 	}
 }

@@ -2,45 +2,34 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+// Package nixfiles has the files that Nix finds under <nix/...>.
 package nixfiles
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
-	"os"
-	"path/filepath"
+	"strings"
+	"testing/fstest"
 )
 
 //go:embed all:data
 var files embed.FS
 
-// MaterializedDir extracts embedded <nix/…> support files to a temp directory.
-func MaterializedDir() (string, error) {
-	root, err := fs.Sub(files, "data")
-	if err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp("", "goonix-embedded-nix-")
-	if err != nil {
-		return "", err
-	}
-	err = fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+// FS holds the files. In Nix each of them starts with an empty line, which counts
+// for its hash and for positions in it.
+var FS = func() fs.FS {
+	out := fstest.MapFS{}
+	entries, err := files.ReadDir("data")
+	for _, e := range entries {
+		var data []byte
+		if data, err = files.ReadFile("data/" + e.Name()); err != nil {
+			break
 		}
-		data, err := fs.ReadFile(root, path)
-		if err != nil {
-			return err
-		}
-		dest := filepath.Join(dir, path)
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(dest, data, 0o644)
-	})
-	if err != nil {
-		os.RemoveAll(dir)
-		return "", err
+		out[strings.TrimSpace(e.Name())] = &fstest.MapFile{Data: append([]byte("\n"), bytes.TrimPrefix(data, []byte("\n"))...), Mode: 0o444}
 	}
-	return dir, nil
-}
+	if err != nil {
+		panic(err) // the files are part of the program
+	}
+	return out
+}()

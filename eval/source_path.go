@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/connerohnesorge/goonix/internal/nixfiles"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -28,6 +29,9 @@ const (
 // hostPath is where the file p is on this machine. A path in the store is
 // looked up in the store being written, then in the host's own.
 func (ev *Evaluator) hostPath(p string) string {
+	if kept := ev.keptPath(p); kept != p {
+		return kept
+	}
 	if phys := ev.physicalStorePath(p); phys != p {
 		if _, err := os.Lstat(phys); err == nil {
 			return phys
@@ -41,7 +45,13 @@ func (ev *Evaluator) lstat(p string) (fs.FileInfo, error) {
 	if info := ev.dirInfo[p]; info != nil {
 		return info, nil
 	}
-	info, err := os.Lstat(ev.hostPath(p))
+	var info fs.FileInfo
+	var err error
+	if name, ok := corepkgsFile(p); ok {
+		info, err = fs.Stat(nixfiles.FS, name)
+	} else {
+		info, err = os.Lstat(ev.hostPath(p))
+	}
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return nil, nil
 	}
@@ -133,7 +143,7 @@ func (ev *Evaluator) resolveExprPath(p string) (string, error) {
 			return "", err
 		}
 		if info == nil {
-			return "", fmt.Errorf("path '%s' does not exist", at)
+			return "", fmt.Errorf("path '%s' does not exist", showPath(at))
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
 			if info.IsDir() {

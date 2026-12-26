@@ -9,6 +9,7 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 	"maps"
 	"slices"
+	"strings"
 )
 
 func builtinAttrNames(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -87,7 +88,7 @@ func (ev *Evaluator) position(p parser.Pos) *Value {
 		return lazy(p, func(*Evaluator) (*Value, error) { return Int(int64(n)), nil })
 	}
 	return ev.set(map[string]*Value{
-		"file":   Str(at.File, p),
+		"file":   Str(strings.TrimSuffix(strings.TrimPrefix(at.File, "<nix"), ">"), p),
 		"line":   number(at.Line),
 		"column": number(at.Col),
 	})

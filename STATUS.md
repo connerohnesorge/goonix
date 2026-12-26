@@ -50,7 +50,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 - Language: the attributes that `fromTOML` gives have another age than in Nix,
   which can show in which of two errors comes first. The texts of `fromTOML`
-  errors differ. It accepts `[b]` after `[[b.c]]`, as TOML does and Nix does not.
+  errors differ, and it accepts `[b]` after `[[b.c]]`, as TOML does and Nix does not.
 - `builtins.break x 1` evaluates `x` first. Nix says that it cannot call a thunk.
 - `builtins.path` with `recursive = false` works for an empty file. Nix fails with
   "bad optional access".
@@ -76,9 +76,9 @@ on macOS, and newer versions of Nix or nixpkgs.
   goonix keeps them, so such an archive has another hash. An xz file with the
   x86 filter, and a download that the server compressed with brotli, are errors.
 - `getFlake` gives a flake no inputs but `self`, and does not read `flake.lock`.
-  It does not refuse unknown attributes in `flake.nix`. In `goonix eval`, which
-  does not write to the store, `toString ./.` in a flake is a path in goonix's
-  cache.
+  It does not refuse unknown attributes in `flake.nix`.
+- `goonix eval` does not write to the store. What it fetches stays in goonix's
+  cache, under `trees`, and nothing removes it from there.
 - goonix does not read the configuration of a Mercurial repository that it
   fetches (`.hg/hgrc`), since that can name programs to run. Nix reads it.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.

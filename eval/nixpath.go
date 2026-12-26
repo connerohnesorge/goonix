@@ -19,9 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-
-	"github.com/connerohnesorge/goonix/internal/nixfiles"
 )
 
 // NixPath resolves <name> paths using NIX_PATH and -I entries.
@@ -150,21 +147,8 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {
-		if dir := corepkgsDir(); dir != "" {
-			return filepath.Join(dir, rest), nil // whether it exists or not
-		}
+		// The root is its own parent. The file may not exist.
+		return filepath.Join(corepkgs, filepath.Join(string(filepath.Separator), rest)), nil
 	}
 	return "", thrownErr(0, fmt.Sprintf("file '%s' was not found in the Nix search path (add it using $NIX_PATH or -I)", name))
-}
-
-var corepkgsOnce sync.Once
-var corepkgsPath string
-
-// corepkgsDir is where the embedded <nix/...> files (fetchurl.nix and
-// friends) are written on first use.
-func corepkgsDir() string {
-	corepkgsOnce.Do(func() {
-		corepkgsPath, _ = nixfiles.MaterializedDir()
-	})
-	return corepkgsPath
 }

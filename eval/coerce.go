@@ -139,7 +139,7 @@ func (ev *Evaluator) coerceListToString(elems []*Value, cc CoerceContext) (*Valu
 // path that is not copied has no context.
 func (ev *Evaluator) coercePathToString(fv *Value, pos parser.Pos, copyPaths bool) (*Value, error) {
 	if !copyPaths {
-		return Str(fv.Path(), pos), nil
+		return Str(plainPath(fv.Path()), pos), nil
 	}
 	return ev.copyPathToStore(fv.Path(), pos)
 }
@@ -157,7 +157,12 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 			return nil, atPos(err, pos)
 		}
 		ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
-		v, err := ev.materializeTreeSource(ev.hostPath(source), sourceName(p))
+		host, done, err := ev.onDisk(source)
+		if err != nil {
+			return nil, atPos(err, pos)
+		}
+		defer done()
+		v, err := ev.materializeTreeSource(host, sourceName(p))
 		if err != nil {
 			return nil, evalErr(pos, "%s", err.Error())
 		}
@@ -172,7 +177,7 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 
 // sourceName is the name that the file p has in the store.
 func sourceName(p string) string {
-	if name := filepath.Base(p); !os.IsPathSeparator(name[0]) {
+	if name := filepath.Base(plainPath(p)); !os.IsPathSeparator(name[0]) {
 		return name
 	}
 	return "source" // the root directory
@@ -189,7 +194,7 @@ func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
 		return "", err
 	}
 	if info == nil {
-		return "", fmt.Errorf("path '%s' does not exist", resolved)
+		return "", fmt.Errorf("path '%s' does not exist", showPath(resolved))
 	}
 	return resolved, nil
 }

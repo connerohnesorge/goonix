@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -225,12 +226,18 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 	case unstable.Bool:
 		return Bool(string(n.Data) == "true"), nil
 	case unstable.Integer:
+		if !tomlInteger.Match(n.Data) {
+			return nil, fmt.Errorf("invalid number %s", n.Data)
+		}
 		i, err := parseTOMLInt(string(n.Data))
 		if err != nil {
 			return nil, err
 		}
 		return Int(i), nil
 	case unstable.Float:
+		if !tomlFloat.Match(n.Data) {
+			return nil, fmt.Errorf("invalid number %s", n.Data)
+		}
 		raw := strings.ToLower(strings.ReplaceAll(string(n.Data), "_", ""))
 		switch raw {
 		case "nan", "+nan":
@@ -286,6 +293,12 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 		return nil, fmt.Errorf("TOML value %s", n.Kind)
 	}
 }
+
+// The parser takes more than TOML allows, such as 01 and 1__0.
+var (
+	tomlInteger = regexp.MustCompile(`^([+-]?(0|[1-9](_?[0-9])*)|0x[0-9a-fA-F](_?[0-9a-fA-F])*|0o[0-7](_?[0-7])*|0b[01](_?[01])*)$`)
+	tomlFloat   = regexp.MustCompile(`^[+-]?(inf|nan|(0|[1-9](_?[0-9])*)(\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?)$`)
+)
 
 // parseTOMLInt reads an integer. One that does not fit becomes the nearest that
 // does, as in Nix, but of a binary one the last 64 bits count.

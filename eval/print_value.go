@@ -99,7 +99,7 @@ func (p *valuePrinter) print(v *Value, depth int) {
 	case VKString:
 		p.string(v.Text())
 	case VKPath:
-		p.out.WriteString(v.Path())
+		p.out.WriteString(showPath(v.Path()))
 	case VKList:
 		p.list(v, depth)
 	case VKAttrs:

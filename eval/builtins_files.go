@@ -122,7 +122,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err != nil {
 		return nil, err
 	}
-	expr, err := parser.ParseSource(p, text, ev.syntax()...)
+	expr, err := parser.ParseSource(showPath(p), text, ev.syntax()...)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,10 @@ func builtinPathExists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 
 // readFile reads a path without symlinks.
 func (ev *Evaluator) readFile(p string) (string, error) {
-	content, err := ev.Effects.ReadFile(p)
+	if name, ok := corepkgsFile(p); ok {
+		return readCorepkgs(name)
+	}
+	content, err := ev.Effects.ReadFile(ev.keptPath(p))
 	if errors.Is(err, syscall.EISDIR) { // only opening it was possible
 		return "", fileError(err, "reading from file '%s'", p)
 	}
@@ -209,9 +212,15 @@ func builtinReadDir(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	entries, err := ev.Effects.ReadDir(p)
+	var entries []fs.DirEntry
+	if name, ok := corepkgsFile(p); ok {
+		entries, err = readCorepkgsDir(name)
+	} else {
+		entries, err = ev.Effects.ReadDir(ev.keptPath(p))
+		err = fileError(err, "reading directory %s", p)
+	}
 	if err != nil {
-		return nil, atPos(fileError(err, "reading directory %s", p), pos)
+		return nil, atPos(err, pos)
 	}
 	out := make(map[string]*Value, len(entries))
 	for _, e := range entries {
@@ -238,7 +247,7 @@ func builtinReadFileType(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		return nil, atPos(err, pos)
 	}
 	if info == nil {
-		return nil, evalErr(pos, "path '%s' does not exist", p)
+		return nil, evalErr(pos, "path '%s' does not exist", showPath(p))
 	}
 	return Str(fileType(info.Mode()), pos), nil
 }
@@ -329,6 +338,9 @@ func builtinDirOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 		return nil, err
 	}
 	if v.Kind == VKPath {
+		if name, ok := corepkgsFile(v.Path()); ok && name == "." {
+			return v, nil // the root
+		}
 		return Path(filepath.Dir(v.Path())), nil
 	}
 	if v, err = ev.coerceToString(v, CoerceContext{Pos: pos}); err != nil {
@@ -353,7 +365,7 @@ func builtinToPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err != nil {
 		return nil, err
 	}
-	return StrWithContext(p, ctx, pos), nil
+	return StrWithContext(plainPath(p), ctx, pos), nil
 }
 
 func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -385,7 +397,7 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 		}
 	}
 	if !strings.HasPrefix(p, storeDir+"/") {
-		return nil, evalErr(pos, "path '%s' is not in the Nix store", p)
+		return nil, evalErr(pos, "path '%s' is not in the Nix store", plainPath(p))
 	}
 	object := topStorePath(storeDir, p)
 	if _, err := ev.storeConfig().ParseAbsolute(object); err != nil {
@@ -582,7 +594,12 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 		}
 		from = filtered
 	} else {
-		from = ev.hostPath(from)
+		host, done, err := ev.onDisk(from)
+		if err != nil {
+			return nil, atPos(err, pos)
+		}
+		defer done()
+		from = host
 	}
 	if src.hash != nil && verifyTreeHash(from, src.hash.Format(nixhash.SRI, true)) != nil {
 		return nil, sourceMismatch(src, pos)
