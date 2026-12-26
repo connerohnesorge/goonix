@@ -5,6 +5,8 @@
 package builder
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +18,7 @@ import (
 // to NAME is under "extra-NAME".
 type nixSettings map[string]string
 
-func loadNixSettings() nixSettings {
+func loadNixSettings() (nixSettings, error) {
 	s := nixSettings{}
 	confDir := os.Getenv("NIX_CONF_DIR")
 	if confDir == "" {
@@ -24,10 +26,11 @@ func loadNixSettings() nixSettings {
 	}
 	files := append(userConfFiles(), filepath.Join(confDir, "nix.conf"))
 	for _, f := range slices.Backward(files) {
-		s.applyFile(f)
+		if err := s.applyFile(f, false); err != nil {
+			return nil, err
+		}
 	}
-	s.apply(os.Getenv("NIX_CONFIG"), "")
-	return s
+	return s, s.apply(os.Getenv("NIX_CONFIG"), "NIX_CONFIG")
 }
 
 // userConfFiles is most important first.
@@ -57,27 +60,41 @@ var settingAliases = map[string]string{
 	"build-sandbox-paths": "sandbox-paths",
 }
 
-// applyFile applies a configuration file. One that cannot be read is no error.
-func (s nixSettings) applyFile(path string) {
-	if body, err := os.ReadFile(path); err == nil {
-		s.apply(string(body), path)
+// applyFile applies a configuration file. As in Nix, one that cannot be read is
+// no error, unless it must exist and does not.
+func (s nixSettings) applyFile(path string, mustExist bool) error {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		if mustExist && errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
+	return s.apply(string(body), path)
 }
 
-func (s nixSettings) apply(text, path string) {
+func (s nixSettings) apply(text, path string) error {
 	for _, line := range strings.Split(text, "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		words := strings.Fields(line)
-		if len(words) == 2 && (words[0] == "include" || words[0] == "!include") {
+		if len(words) == 0 {
+			continue
+		}
+		if words[0] == "include" || words[0] == "!include" {
+			if len(words) != 2 {
+				return fmt.Errorf("syntax error in configuration line '%s' in '%s'", line, path)
+			}
 			file := words[1]
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(filepath.Dir(path), file)
 			}
-			s.applyFile(file)
+			if err := s.applyFile(file, words[0] == "include"); err != nil {
+				return fmt.Errorf("file '%s' included from '%s': %w", file, path, err)
+			}
 			continue
 		}
 		if len(words) < 2 || words[1] != "=" {
-			continue
+			return fmt.Errorf("syntax error in configuration line '%s' in '%s'", line, path)
 		}
 		name, extra := strings.CutPrefix(words[0], "extra-")
 		if current, ok := settingAliases[name]; ok {
@@ -91,4 +108,5 @@ func (s nixSettings) apply(text, path string) {
 		s[name] = value
 		delete(s, "extra-"+name)
 	}
+	return nil
 }

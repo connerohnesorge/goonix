@@ -877,12 +877,16 @@ func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, out
 // replaces output placeholders.
 func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
 	structured := d.Env["__json"] != ""
+	cores, err := builderCores()
+	if err != nil {
+		return nil, err
+	}
 	// The derivation's own variables win over these.
 	env := map[string]string{
 		"PATH":            "/path-not-set",
 		"HOME":            "/homeless-shelter",
 		"NIX_STORE":       b.Store.Config().LogicalStoreDir(),
-		"NIX_BUILD_CORES": builderCores(),
+		"NIX_BUILD_CORES": cores,
 	}
 	if structured {
 		if err := b.writeStructuredAttrsFiles(d, outPaths, tmpDir); err != nil {
@@ -963,15 +967,15 @@ func stringsAttr(d *gonixdrv.Derivation, name string) (list []string, ok bool, e
 
 // builderCores is the cores setting, which is the number of CPUs by default. 0
 // is passed on: GNU make takes -j0 for every CPU.
-func builderCores() string {
-	if v := loadNixSettings()["cores"]; v != "" {
-		return v
+func builderCores() (string, error) {
+	settings, err := loadNixSettings()
+	if err != nil {
+		return "", err
 	}
-	n := runtime.NumCPU()
-	if n < 1 {
-		n = 1
+	if v := settings["cores"]; v != "" {
+		return v, nil
 	}
-	return strconv.Itoa(n)
+	return strconv.Itoa(runtime.NumCPU()), nil
 }
 
 func passAsFileName(name string) string {

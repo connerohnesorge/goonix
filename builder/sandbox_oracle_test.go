@@ -41,6 +41,10 @@ func TestSandboxLooksLikeNix(t *testing.T) {
 	if err := os.WriteFile(source, []byte("source\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	latin := filepath.Join(t.TempDir(), "latin")
+	if err := os.WriteFile(latin, []byte("caf\xe9"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// Nix gets this variable from the test, and not these certificates.
 	t.Setenv("LANG", "from the caller")
 	t.Setenv("NIX_SSL_CERT_FILE", "")
@@ -54,6 +58,7 @@ func TestSandboxLooksLikeNix(t *testing.T) {
 		"pass as file":                       `passAsFile = [ "big" "place" ]; big = "text"; place = builtins.placeholder "out";`,
 		"structured attributes":              `__structuredAttrs = true; out = builtins.placeholder "out"; list = [ 1 "two" ];`,
 		"path of a file is another variable": `passAsFile = "foo"; foo = "x"; fooPath = "mine";`,
+		"not UTF-8":                          `latin = builtins.readFile ` + latin + `; args = [ (builtins.readFile ` + latin + `) ];`,
 		"32 bit":                             `system = "i686-linux";`,
 		"undeclared output":                  `input = two.a;`,
 		"fixed output": `impureEnvVars = [ "LANG" "GOONIX_TEST_UNSET" ];
@@ -140,6 +145,7 @@ func TestSandboxPathsMatchNix(t *testing.T) {
 		"optional":          "sandbox-paths = /x=DIR/none? /y=DIR/a?",
 		"store path":        "build-sandbox-paths = /bin/ash=" + shell,
 		"none":              "sandbox-paths =",
+		"terminals":         "extra-sandbox-paths = /dev/pts /dev/ptmx",
 		"included":          "!include missing.conf\ninclude DIR/more.conf",
 	} {
 		t.Run(name, func(t *testing.T) {

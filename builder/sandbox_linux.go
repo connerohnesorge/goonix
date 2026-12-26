@@ -7,6 +7,7 @@
 package builder
 
 import (
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,25 +49,26 @@ const sandboxEnter = "enter"
 // save the coverage counters of the new process.
 var sandboxStage = sandboxEnter
 
-// sandboxSpec is what the process that enters the sandbox has to know.
+// sandboxSpec is what the process that enters the sandbox has to know. It is
+// passed on as gob, because variables and arguments need not be UTF-8.
 type sandboxSpec struct {
-	Root       string        `json:"root"`
-	Binds      []sandboxBind `json:"binds"`
-	PrivateNet bool          `json:"privateNet"`
-	// HostDev is set when the user chose to show the host's /dev.
-	HostDev bool     `json:"hostDev"`
-	System  string   `json:"system"`
-	Builder string   `json:"builder"`
-	Args    []string `json:"args"`
-	Env     []string `json:"env"`
+	Root       string
+	Binds      []sandboxBind
+	PrivateNet bool
+	// OwnTerminals gives the builder a /dev/pts of its own.
+	OwnTerminals bool
+	// HostRoot is set when the builder is root for the kernel.
+	HostRoot bool
+	System   string
+	Builder  string
+	Args     []string
+	Env      []string
 }
 
 // sandboxBind makes Source appear at Target.
 type sandboxBind struct {
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	ReadOnly bool   `json:"readOnly"`
-	Optional bool   `json:"optional"`
+	Source, Target     string
+	ReadOnly, Optional bool
 }
 
 // sandboxFailure is written to file descriptor 4 when the builder cannot
@@ -83,22 +85,27 @@ type sandboxFailure struct {
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
 func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
-	binds, hostDev, err := b.sandboxBinds(s)
+	binds, err := b.sandboxBinds(s)
 	if err != nil {
 		return err
 	}
+	has := func(target string) bool {
+		return slices.ContainsFunc(binds, func(b sandboxBind) bool { return b.Target == target })
+	}
+	hostDev := has("/dev")
 	if err := writeSandboxFiles(root, s.privateNet, hostDev); err != nil {
 		return err
 	}
 	spec := sandboxSpec{
-		Root:       root,
-		Binds:      binds,
-		PrivateNet: s.privateNet,
-		HostDev:    hostDev,
-		System:     s.system,
-		Builder:    s.builder,
-		Args:       append([]string{filepath.Base(s.builder)}, s.args...),
-		Env:        s.env,
+		Root:         root,
+		Binds:        binds,
+		PrivateNet:   s.privateNet,
+		OwnTerminals: !hostDev && !has("/dev/pts") && !has("/dev/ptmx"),
+		HostRoot:     hostRoot(),
+		System:       s.system,
+		Builder:      s.builder,
+		Args:         append([]string{filepath.Base(s.builder)}, s.args...),
+		Env:          s.env,
 	}
 	return startSandbox(&spec, b.log())
 }
@@ -176,7 +183,7 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 		// When the log cannot be written, the builder must still not wait.
 		_, _ = io.Copy(io.Discard, output)
 	}()
-	encodeErr := json.NewEncoder(specW).Encode(spec)
+	encodeErr := gob.NewEncoder(specW).Encode(spec)
 	specW.Close()
 	report, readErr := io.ReadAll(failR)
 	err = cmd.Wait()
@@ -210,6 +217,25 @@ func noNamespaces(err error) bool {
 func maySetGroups() bool {
 	v, err := os.ReadFile("/proc/self/setgroups")
 	return err != nil || strings.TrimSpace(string(v)) != "deny"
+}
+
+// hostRoot reports whether this user is root outside of the user namespace that
+// goonix may run in.
+func hostRoot() bool {
+	ids, err := os.ReadFile("/proc/self/uid_map")
+	if err != nil {
+		return os.Getuid() == 0
+	}
+	for _, line := range strings.Split(string(ids), "\n") {
+		var inside, outside, count int64
+		if _, err := fmt.Sscan(line, &inside, &outside, &count); err != nil {
+			continue
+		}
+		if uid := int64(os.Getuid()); uid >= inside && uid < inside+count {
+			return outside+uid-inside == 0
+		}
+	}
+	return false
 }
 
 // builderExitError words the end of a builder the way Nix does.
@@ -278,10 +304,10 @@ func writeSandboxFiles(root string, privateNet, hostDev bool) error {
 // sandboxBinds lists the host files that the builder sees: what the settings
 // name, the inputs, the devices, and for a build with network access the files
 // that name lookups and TLS need. They are in the order to mount them in.
-func (b *Builder) sandboxBinds(s *buildSpawn) (list []sandboxBind, hostDev bool, err error) {
+func (b *Builder) sandboxBinds(s *buildSpawn) ([]sandboxBind, error) {
 	binds, err := b.sandboxPaths()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	binds[sandboxBuildDir] = sandboxBind{Source: s.tmpDir}
 	for _, phys := range s.inputs {
@@ -292,7 +318,7 @@ func (b *Builder) sandboxBinds(s *buildSpawn) (list []sandboxBind, hostDev bool,
 		delete(binds, p)
 	}
 	var host []string
-	if _, hostDev = binds["/dev"]; !hostDev {
+	if _, hostDev := binds["/dev"]; !hostDev {
 		host = []string{"/dev/full", "/dev/null", "/dev/random", "/dev/tty", "/dev/urandom", "/dev/zero"}
 		if hasKVM() {
 			host = append(host, "/dev/kvm")
@@ -316,6 +342,7 @@ func (b *Builder) sandboxBinds(s *buildSpawn) (list []sandboxBind, hostDev bool,
 		}
 	}
 	// A directory comes before what is in it.
+	list := make([]sandboxBind, 0, len(binds))
 	for _, target := range slices.Sorted(maps.Keys(binds)) {
 		bind := binds[target]
 		if bind.Source == "/proc" {
@@ -324,7 +351,7 @@ func (b *Builder) sandboxBinds(s *buildSpawn) (list []sandboxBind, hostDev bool,
 		bind.Target = target
 		list = append(list, bind)
 	}
-	return list, hostDev, nil
+	return list, nil
 }
 
 func hasKVM() bool { return unix.Access("/dev/kvm", unix.R_OK|unix.W_OK) == nil }
@@ -344,7 +371,10 @@ var warnHostShell sync.Once
 // /bin/sh is the shell that Nix's release has, and the host's shell if that one
 // cannot be found or downloaded.
 func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
-	settings := loadNixSettings()
+	settings, err := loadNixSettings()
+	if err != nil {
+		return nil, err
+	}
 	binds := map[string]sandboxBind{}
 	paths, set := settings["sandbox-paths"]
 	if !set {
@@ -355,7 +385,6 @@ func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
 			warnHostShell.Do(func() {
 				fmt.Fprintf(os.Stderr, "warning: builders get the host's /bin/sh, because '%s' is not available\n", shell)
 			})
-			var err error
 			if binds, err = hostShellBinds(); err != nil {
 				return nil, err
 			}

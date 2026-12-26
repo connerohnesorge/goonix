@@ -7,6 +7,7 @@
 package builder
 
 import (
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ var beforeBuilder = func() {}
 // builder. It returns only when that fails.
 func enterSandbox(in *os.File) sandboxFailure {
 	var spec sandboxSpec
-	if err := json.NewDecoder(in).Decode(&spec); err != nil {
+	if err := gob.NewDecoder(in).Decode(&spec); err != nil {
 		return sandboxFailure{Message: err.Error()}
 	}
 	syscall.Umask(0o022)
@@ -141,13 +142,15 @@ func mountSandbox(spec *sandboxSpec) error {
 	if err := needed("mounting /proc", unix.Mount("none", filepath.Join(root, "proc"), "proc", 0, "")); err != nil {
 		return err
 	}
-	if err := protectKernel(root); err != nil {
-		return err
+	if spec.HostRoot {
+		if err := protectKernel(root); err != nil {
+			return err
+		}
 	}
 	if err := unix.Mount("none", filepath.Join(root, "dev/shm"), "tmpfs", 0, "size=50%"); err != nil {
 		return fmt.Errorf("mounting /dev/shm: %w", err)
 	}
-	if !spec.HostDev {
+	if spec.OwnTerminals {
 		if err := mountTerminals(root); err != nil {
 			return err
 		}
@@ -157,7 +160,8 @@ func mountSandbox(spec *sandboxSpec) error {
 
 // protectKernel makes the kernel's settings read-only. When root runs goonix
 // the builder is root for the kernel, and could change them for the whole
-// machine. Nix runs such builders as another user.
+// machine. Nix runs such builders as another user. The price is that a builder
+// cannot mount /proc again in namespaces of its own.
 func protectKernel(root string) error {
 	for _, name := range []string{"sys", "sysrq-trigger", "irq", "bus", "fs"} {
 		p := filepath.Join(root, "proc", name)
