@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -141,6 +142,10 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		}
 	}
 	sort.Strings(names)
+	substitute, err := substitutesAllowed(drvPath, d)
+	if err != nil {
+		return err
+	}
 	done := true
 	for _, name := range names {
 		p, ok := outPaths[name]
@@ -151,10 +156,7 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		if err != nil {
 			return err
 		}
-		if valid {
-			continue
-		}
-		if b.trySubstitutePath(p) {
+		if valid || substitute && b.trySubstitutePath(p) {
 			continue
 		}
 		done = false
@@ -199,7 +201,12 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	if err != nil {
 		return err
 	}
-	if len(missing) == 0 || b.trySubstituteOutputs(missing) {
+	if len(missing) == 0 {
+		return nil
+	}
+	if substitute, err := substitutesAllowed(drvPath, d); err != nil {
+		return err
+	} else if substitute && b.trySubstituteOutputs(missing) {
 		return nil
 	}
 	// From here on only this process may write the outputs. Another one may
@@ -223,11 +230,14 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 			return fmt.Errorf("input source '%s' is not in the store: %w", src, err)
 		}
 	}
-	if d.Builder == builtinUnpack {
-		return b.buildBuiltinUnpack(drvPath, d, outPaths)
+	if err := b.checkRequirements(drvPath, d); err != nil {
+		return err
 	}
-	if isFixedOutput(d) {
-		return b.buildFixedOutput(drvPath, d, outPaths)
+	switch {
+	case d.Builder == builtinUnpack:
+		return b.buildBuiltinUnpack(drvPath, d, outPaths)
+	case d.Builder == "builtin:fetchurl" && isFixedOutput(d):
+		return b.buildFetchurl(drvPath, d, outPaths)
 	}
 	return b.runBuilder(drvPath, d, outPaths)
 }
@@ -280,37 +290,15 @@ func isFixedOutput(d *gonixdrv.Derivation) bool {
 	return ok && o != nil && o.HashAlgorithm != ""
 }
 
-func (b *Builder) buildFixedOutput(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
-	outPath := outPaths["out"]
-	phys := local.PhysicalPath(b.Store.Root, outPath)
-	if d.Builder == "builtin:fetchurl" {
-		if err := local.RemoveStoreTree(phys); err != nil {
-			return err
-		}
-		if err := b.fetchFixedOutputURL(drvPath, d, phys); err != nil {
-			return err
-		}
-	} else {
-		ok, err := b.Store.HasPath(outPath)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return b.runBuilder(drvPath, d, outPaths)
-		}
-	}
-	if err := checkFixedOutput(drvPath, d, outPath, phys); err != nil {
-		_ = local.RemoveStoreTree(phys)
+func (b *Builder) buildFetchurl(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+	physOuts := map[string]string{"out": local.PhysicalPath(b.Store.Root, outPaths["out"])}
+	if err := local.RemoveStoreTree(physOuts["out"]); err != nil {
 		return err
 	}
-	refs, err := b.Store.ScanPathReferences(outPath)
-	if err != nil {
+	if err := b.fetchFixedOutputURL(drvPath, d, physOuts["out"]); err != nil {
 		return err
 	}
-	if err := b.Store.RecordDerivationOutput(drvPath, "out", outPath); err != nil {
-		return err
-	}
-	return b.registerBuilt(outPath, phys, refs)
+	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, physOuts)
 }
 
 // checkFixedOutput compares the file or tree at phys with the hash that d
@@ -589,17 +577,6 @@ func fileURLPath(u *url.URL) string {
 	return filepath.FromSlash(p)
 }
 
-func (b *Builder) registerBuilt(logicalPath, phys string, refs []string) error {
-	narHash, narSize, err := local.NarHashAndSize(phys)
-	if err != nil {
-		narHash, narSize, err = local.FlatNarHashAndSize(phys)
-		if err != nil {
-			return err
-		}
-	}
-	return b.Store.RegisterValidPath(logicalPath, narHash, narSize, refs)
-}
-
 func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	if nativeBuilds {
 		return b.runNativeBuilder(drvPath, d, outPaths)
@@ -637,7 +614,7 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 		if !b.Config.AllowRelocated {
 			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (set AllowRelocated for tests only, or enable user namespaces for bind mount)", err)
 		} else {
-			err = b.buildRelocated(d, outPaths, physOuts, missing, tmpDir)
+			err = b.buildRelocated(drvPath, d, outPaths, physOuts, missing, tmpDir)
 		}
 	}
 	if err != nil {
@@ -666,7 +643,7 @@ func (b *Builder) buildInSandbox(drvPath string, d *gonixdrv.Derivation, outPath
 	for _, a := range d.Arguments {
 		s.args = append(s.args, rewrite(a))
 	}
-	if s.env, err = b.prepareBuild(d, outPaths, tmpDir, sandboxBuildDir, rewrite); err != nil {
+	if s.env, err = b.prepareBuild(drvPath, d, outPaths, tmpDir, sandboxBuildDir, rewrite); err != nil {
 		return err
 	}
 	// Outputs are renamed into place, so the sandbox is in the store too.
@@ -728,13 +705,13 @@ func checkBuiltOutput(drvPath, name, logical, phys string) error {
 
 // buildRelocated runs the builder of d without a sandbox, against the physical
 // store. Tests use it where there are no user namespaces.
-func (b *Builder) buildRelocated(d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string) error {
+func (b *Builder) buildRelocated(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string) error {
 	rewrite := func(s string) string { return b.rewriteValuePhys(s, d, outPaths, physOuts) }
 	args := make([]string, 0, len(d.Arguments))
 	for _, a := range d.Arguments {
 		args = append(args, rewrite(a))
 	}
-	env, err := b.prepareBuild(d, outPaths, tmpDir, tmpDir, rewrite)
+	env, err := b.prepareBuild(drvPath, d, outPaths, tmpDir, tmpDir, rewrite)
 	if err != nil {
 		return err
 	}
@@ -809,73 +786,92 @@ func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]strin
 	return restore, nil
 }
 
-// registerRunOutputs scans, checks and registers the outputs in missing,
-// which are at physOuts. The other outputs in outPaths were valid
+// registerRunOutputs scans, checks and registers the outputs in missing, which
+// are at physOuts, or removes them. The other outputs in outPaths were valid
 // before the build.
 func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) error {
-	// An output can refer to the inputs and to the outputs. The store holds
-	// other paths too, and a build does not know about them.
-	known, err := b.inputClosure(d)
+	infos, err := b.scanOutputs(d, outPaths, missing, physOuts)
+	var order []string
+	if err == nil {
+		order, err = b.checkOutputs(drvPath, d, outPaths, physOuts, infos)
+	}
 	if err != nil {
 		removePhysOutputs(physOuts)
 		return err
 	}
-	also := make([]string, 0, len(outPaths))
-	for _, logicalOut := range outPaths {
-		also = append(also, logicalOut)
-		known[logicalOut] = struct{}{}
-	}
-	infos := make(map[string]builtOutput, len(missing))
-	for outName, logicalOut := range missing {
-		physOut := physOuts[outName]
-		if err := local.MakeReadOnly(physOut); err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		refs, err := b.Store.ScanPathReferencesAmong(logicalOut, also)
-		if err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		_, narSize, err := local.NarHashAndSize(physOut)
-		if err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		refs = slices.DeleteFunc(refs, func(p string) bool {
-			_, ok := known[p]
-			return !ok
-		})
-		infos[outName] = builtOutput{refs: refs, narSize: narSize}
-	}
-	if err := b.finishStructuredOutputs(drvPath, d, outPaths, infos); err != nil {
-		removePhysOutputs(physOuts)
-		return err
-	}
-	if isFixedOutput(d) {
-		if err := checkFixedOutput(drvPath, d, outPaths["out"], physOuts["out"]); err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-	}
-	for outName, logicalOut := range missing {
-		physOut := physOuts[outName]
-		info := infos[outName]
+	// A path is only registered when all that it refers to is, so an
+	// interruption leaves no output without its references.
+	for _, outName := range order {
+		logicalOut, info := outPaths[outName], infos[outName]
 		if err := b.Store.RecordDerivationOutput(drvPath, outName, logicalOut); err != nil {
 			return err
 		}
-		if err := b.registerBuilt(logicalOut, physOut, info.refs); err != nil {
+		info.Deriver = drvPath
+		if isFixedOutput(d) {
+			if info.CA, err = fixedContentAddress(d); err != nil {
+				return err
+			}
+		}
+		if err := b.Store.RegisterPath(local.PathInfo{Path: logicalOut, PathMeta: info}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// fixedContentAddress is the content address of the output of d, which has a
+// fixed hash.
+func fixedContentAddress(d *gonixdrv.Derivation) (string, error) {
+	out := d.Outputs["out"]
+	hash, err := hex.DecodeString(out.Hash)
+	if err != nil {
+		return "", err
+	}
+	method := out.HashAlgorithm
+	if !strings.HasPrefix(method, "text:") {
+		method = "fixed:" + method
+	}
+	return method + ":" + nixbase32.EncodeToString(hash), nil
+}
+
+// scanOutputs gives the outputs in missing their final metadata and reads them.
+func (b *Builder) scanOutputs(d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) (map[string]local.PathMeta, error) {
+	// An output can refer to the inputs and to the outputs. The store holds
+	// other paths too, and a build does not know about them.
+	known, err := b.inputClosure(d)
+	if err != nil {
+		return nil, err
+	}
+	also := slices.Collect(maps.Values(outPaths))
+	for _, p := range also {
+		known[p] = struct{}{}
+	}
+	infos := make(map[string]local.PathMeta, len(missing))
+	for outName, logicalOut := range missing {
+		if err := local.MakeReadOnly(physOuts[outName]); err != nil {
+			return nil, err
+		}
+		var info local.PathMeta
+		if info.Refs, err = b.Store.ScanPathReferencesAmong(logicalOut, also); err != nil {
+			return nil, err
+		}
+		info.Refs = slices.DeleteFunc(info.Refs, func(p string) bool {
+			_, ok := known[p]
+			return !ok
+		})
+		if info.NarHash, info.NarSize, err = local.NarHashAndSize(physOuts[outName]); err != nil {
+			return nil, err
+		}
+		infos[outName] = info
+	}
+	return infos, nil
+}
+
 // prepareBuild writes the files that the builder of d finds in its build
 // directory, and returns its environment, in Nix's order. tmpDir is that
 // directory on the host and buildDir where the builder sees it. rewrite
 // replaces output placeholders.
-func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
+func (b *Builder) prepareBuild(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
 	structured := d.Env["__json"] != ""
 	cores, err := builderCores()
 	if err != nil {
@@ -907,6 +903,9 @@ func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]strin
 			}
 			env[k+"Path"] = filepath.Join(buildDir, file)
 		}
+		if err := b.writeReferenceGraphs(d, tmpDir); err != nil {
+			return nil, err
+		}
 	}
 	// And these win over the derivation's.
 	for _, k := range []string{"NIX_BUILD_TOP", "TMPDIR", "TEMPDIR", "TMP", "TEMP", "PWD"} {
@@ -914,7 +913,7 @@ func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]strin
 	}
 	if isFixedOutput(d) {
 		env["NIX_OUTPUT_CHECKED"] = "1"
-		names, _, err := stringsAttr(d, "impureEnvVars")
+		names, _, err := stringsAttr(drvPath, d, "impureEnvVars")
 		if err != nil {
 			return nil, err
 		}
@@ -937,7 +936,7 @@ func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]strin
 
 // stringsAttr is the list of strings that d has for name. Without structured
 // attributes it is the words of the variable.
-func stringsAttr(d *gonixdrv.Derivation, name string) (list []string, ok bool, err error) {
+func stringsAttr(drvPath string, d *gonixdrv.Derivation, name string) (list []string, ok bool, err error) {
 	if d.Env["__json"] == "" {
 		v, ok := d.Env[name]
 		return strings.Fields(v), ok, nil
@@ -950,7 +949,7 @@ func stringsAttr(d *gonixdrv.Derivation, name string) (list []string, ok bool, e
 	if !ok {
 		return nil, false, nil
 	}
-	bad := fmt.Errorf("attribute '%s' must be a list of strings", name)
+	bad := fmt.Errorf("attribute '%s' of derivation '%s' must be a list of strings", name, path.Base(drvPath))
 	items, isList := v.([]any)
 	if !isList {
 		return nil, true, bad
