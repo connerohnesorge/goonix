@@ -8,12 +8,18 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
+	"path"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/substituter"
 )
 
 // realiser makes derivation outputs valid the way Nix's goals do: a wanted
@@ -27,14 +33,20 @@ import (
 type realiser struct {
 	b *Builder
 	// lookups limits how much is read from the store at once: each query needs
-	// a database connection. substitution limits how many paths are asked of
-	// the substituter at once, like Nix's max-substitution-jobs. The substituter
-	// has its own limits for the downloads of their closures.
-	lookups, substitution chan struct{}
-	// ready limits how many derivations hold or wait for the locks of their
-	// outputs. It has room for more than max-jobs, because another goonix can
-	// hold a lock for as long as it builds.
-	ready chan struct{}
+	// a database connection. downloads limits how many paths are substituted at
+	// once, like Nix's max-substitution-jobs. It does not limit the questions
+	// whether the cache has a path.
+	lookups, downloads chan struct{}
+	// turns limits how many derivations build, and how many hold or wait for
+	// the locks of their outputs. There are more of those, because another
+	// goonix can hold a lock for as long as it builds.
+	turns *turns
+	// sandbox is locked while the first build that needs one fetches what every
+	// sandbox has.
+	sandbox struct {
+		goalLock
+		ready bool
+	}
 
 	mu    sync.Mutex
 	goals map[string]*goal
@@ -44,7 +56,8 @@ type realiser struct {
 // realised. Derivations have no cycles, so holding it while waiting for the
 // inputs is safe.
 type goal struct {
-	mu    sync.Mutex
+	goalLock
+	place place
 	valid map[string]bool // outputs that are known to be valid
 	built bool
 }
@@ -59,13 +72,13 @@ func (b *Builder) newRealiser() (*realiser, error) {
 		return nil, err
 	}
 	// checkRequirements reports a limit of 0.
-	b.slots = make(chan struct{}, min(max(1, builds), 1<<16))
+	builds = min(max(1, builds), 1<<16)
 	return &realiser{
-		b:            b,
-		lookups:      make(chan struct{}, 16),
-		substitution: make(chan struct{}, 16),
-		ready:        make(chan struct{}, cap(b.slots)+32),
-		goals:        map[string]*goal{},
+		b:         b,
+		lookups:   make(chan struct{}, 16),
+		downloads: make(chan struct{}, 16),
+		turns:     newTurns(builds+32, builds),
+		goals:     map[string]*goal{},
 	}, nil
 }
 
@@ -73,15 +86,12 @@ func (b *Builder) newRealiser() (*realiser, error) {
 func (r *realiser) run(targets []Target) error {
 	ctx, stop := context.WithCancelCause(context.Background())
 	defer stop(nil)
-	var wg sync.WaitGroup
+	r.turns.wake()
+	defer r.turns.sleep()
 	for _, t := range targets {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = r.realise(ctx, stop, t.DrvPath, t.Outputs)
-		}()
+		r.turns.target(&r.goal(t.DrvPath).place)
 	}
-	wg.Wait()
+	r.turns.all(len(targets), func(i int) { _ = r.realise(ctx, stop, targets[i].DrvPath, targets[i].Outputs) })
 	return context.Cause(ctx)
 }
 
@@ -90,7 +100,7 @@ func (r *realiser) goal(drvPath string) *goal {
 	defer r.mu.Unlock()
 	g := r.goals[drvPath]
 	if g == nil {
-		g = &goal{valid: map[string]bool{}}
+		g = &goal{place: place{key: goalKey(drvPath)}, valid: map[string]bool{}}
 		r.goals[drvPath] = g
 	}
 	return g
@@ -145,13 +155,13 @@ func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc
 		names = slices.Sorted(maps.Keys(outPaths))
 	}
 	g := r.goal(drvPath)
-	g.mu.Lock()
+	r.turns.lock(&g.goalLock)
 	defer func() {
 		// Who waits for the goal must find that it failed, and why.
 		if err != nil {
 			stop(err)
 		}
-		g.mu.Unlock()
+		r.turns.unlock(&g.goalLock)
 	}()
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
@@ -165,23 +175,25 @@ func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc
 	}
 	g.built = true
 
-	var wg sync.WaitGroup
-	for _, inp := range slices.Sorted(maps.Keys(d.InputDerivations)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = r.realise(ctx, stop, inp, d.InputDerivations[inp])
-		}()
+	inputs := slices.Collect(maps.Keys(d.InputDerivations))
+	places := make([]*place, len(inputs))
+	for i, in := range inputs {
+		places[i] = &r.goal(in).place
 	}
-	wg.Wait()
+	r.turns.needs(&g.place, places)
+	r.turns.all(len(inputs), func(i int) { _ = r.realise(ctx, stop, inputs[i], d.InputDerivations[inputs[i]]) })
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 
-	err = within(ctx, r.ready, func() error { return b.buildOne(ctx, drvPath, d, outPaths) })
+	if err := r.fetchSandboxPaths(ctx, drvPath, d); err != nil {
+		return err
+	}
+	err = r.turns.take(ctx, &r.turns.ready, &g.place, func() error { return r.build(ctx, g, drvPath, d, outPaths) })
 	if err != nil {
 		return fmt.Errorf("build %s: %w", drvPath, err)
 	}
+	r.turns.finish(&g.place)
 	for _, name := range names {
 		valid, err := r.valid(ctx, outPaths[name])
 		if err != nil {
@@ -195,6 +207,12 @@ func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc
 	return nil
 }
 
+// goalKey orders derivations by name, like Nix.
+func goalKey(drvPath string) string {
+	_, name, _ := strings.Cut(path.Base(drvPath), "-")
+	return name + "$" + drvPath
+}
+
 // valid reports whether the store has p.
 func (r *realiser) valid(ctx context.Context, p string) (ok bool, err error) {
 	err = within(ctx, r.lookups, func() (err error) {
@@ -202,30 +220,6 @@ func (r *realiser) valid(ctx context.Context, p string) (ok bool, err error) {
 		return err
 	})
 	return ok, err
-}
-
-// lockPaths is LockPaths of the store, but gives up when ctx is done.
-func (b *Builder) lockPaths(ctx context.Context, paths ...string) (unlock func(), err error) {
-	type result struct {
-		unlock func()
-		err    error
-	}
-	locked := make(chan result, 1)
-	go func() {
-		unlock, err := b.Store.LockPaths(paths...)
-		locked <- result{unlock, err}
-	}()
-	select {
-	case got := <-locked:
-		return got.unlock, got.err
-	case <-ctx.Done():
-		go func() {
-			if got := <-locked; got.err == nil {
-				got.unlock()
-			}
-		}()
-		return nil, context.Cause(ctx)
-	}
 }
 
 // available reports whether the outputs in names are valid, substituting them
@@ -250,12 +244,26 @@ func (r *realiser) available(ctx context.Context, g *goal, drvPath string, d *go
 				return false, err
 			}
 			if allowed {
-				err := within(ctx, r.substitution, func() error {
-					valid = b.trySubstitutePath(ctx, p)
-					return context.Cause(ctx)
+				downloading := false
+				r.turns.mayWait(slowCache, func(waiting func()) {
+					found := substituter.WithFound(ctx, func() {
+						waiting()
+						select {
+						case r.downloads <- struct{}{}:
+							downloading = true
+						case <-ctx.Done():
+						}
+					})
+					valid = b.trySubstitutePath(found, p)
 				})
-				if err != nil {
-					return false, err
+				if downloading {
+					<-r.downloads
+				}
+				if ctx.Err() != nil {
+					return false, context.Cause(ctx)
+				}
+				if valid {
+					r.turns.finish(&g.place)
 				}
 			}
 		}
@@ -265,4 +273,79 @@ func (r *realiser) available(ctx context.Context, g *goal, drvPath string, d *go
 		g.valid[name] = true
 	}
 	return true, nil
+}
+
+// slowCache is how long the builds wait for an answer of the cache, or for the
+// shell of the sandbox. A longer wait can change their order.
+const slowCache = 2 * time.Second
+
+// fetchSandboxPaths downloads what every sandbox has, if d is the first
+// derivation that needs one. A build that has the locks of its outputs must not
+// do it: one of those outputs can be in the closure.
+func (r *realiser) fetchSandboxPaths(ctx context.Context, drvPath string, d *gonixdrv.Derivation) error {
+	if r.b.Config.Substituter == nil || nativeBuilds || strings.HasPrefix(d.Builder, "builtin:") || r.b.checkRequirements(drvPath, d) != nil {
+		return nil
+	}
+	r.turns.lock(&r.sandbox.goalLock)
+	defer r.turns.unlock(&r.sandbox.goalLock)
+	if r.sandbox.ready {
+		return nil
+	}
+	missing, err := r.b.missingSandboxPaths()
+	if err != nil {
+		return err
+	}
+	r.turns.mayWait(slowCache, func(func()) {
+		for _, p := range missing {
+			r.b.trySubstitutePath(ctx, p)
+		}
+	})
+	r.sandbox.ready = true
+	return context.Cause(ctx)
+}
+
+// build builds d. Outputs that are already valid are left alone; when every
+// output is valid there is nothing to do.
+func (r *realiser) build(ctx context.Context, g *goal, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+	b := r.b
+	missing, err := b.missingOutputs(outPaths)
+	if err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	// From here on only this process may write the outputs. Another one may
+	// have built them while this one waited.
+	locked := make([]string, 0, len(outPaths))
+	for _, p := range outPaths {
+		locked = append(locked, p)
+	}
+	var unlock func()
+	r.turns.mayWait(0, func(waiting func()) { unlock, err = b.Store.LockPathsContext(ctx, waiting, locked...) })
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if missing, err = b.missingOutputs(outPaths); err != nil || len(missing) == 0 {
+		return err
+	}
+	err = r.turns.take(ctx, &r.turns.builds, &g.place, func() error {
+		// The sandbox leaves out what is not there, and a builder can miss a
+		// file and still succeed.
+		for _, src := range d.InputSources {
+			if _, err := os.Lstat(local.PhysicalPath(b.Store.Root, src)); err != nil {
+				return fmt.Errorf("input source '%s' is not in the store: %w", src, err)
+			}
+		}
+		if err := b.checkRequirements(drvPath, d); err != nil {
+			return err
+		}
+		// The next build starts when this one has.
+		started := sync.OnceFunc(r.turns.sleep)
+		defer r.turns.wake()
+		defer started()
+		return b.run(ctx, drvPath, d, outPaths, started)
+	})
+	return describeBuilderFailure(drvPath, d, err)
 }

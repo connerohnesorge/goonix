@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -300,5 +301,65 @@ func TestFailureStopsSubstitution(t *testing.T) {
 	}}, 2, true)
 	if !strings.Contains(got.err, "exit code 7") || got.status != 100 {
 		t.Errorf("status %d, error %q", got.status, got.err)
+	}
+}
+
+// lockingSubstituter takes the lock of each path, like the real one, and then has
+// nothing.
+type lockingSubstituter struct{ asked chan string }
+
+func (l lockingSubstituter) TrySubstitute(ctx context.Context, st *local.Store, p string) (bool, error) {
+	unlock, err := st.LockPathsContext(ctx, nil, p)
+	if err != nil {
+		return false, err
+	}
+	unlock()
+	l.asked <- p
+	return false, nil
+}
+
+// A build does not wait for the lock of its own output when the sandbox paths
+// name that.
+func TestSandboxPathIsOutput(t *testing.T) {
+	if !userMountNSAvailable() {
+		t.Skip("no user namespaces")
+	}
+	t.Setenv("NIX_CONF_DIR", t.TempDir())
+	const expr = `builtins.derivationStrict { name = "own"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo > $out" ]; }`
+	probe := goonixBuiltPaths(t, t.TempDir(), expr, nil)
+	for out := range probe.info {
+		t.Setenv("NIX_CONFIG", "extra-sandbox-paths = /own="+out+"?")
+		asked := make(chan string, 10)
+		root := t.TempDir()
+		done := make(chan builtPaths, 1)
+		go func() { done <- goonixBuiltPaths(t, root, expr, lockingSubstituter{asked}) }()
+		select {
+		case got := <-done:
+			if got.err != "" {
+				t.Error(got.err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("the build waits for itself")
+		}
+		// Once as an output, and once as a sandbox path.
+		count := 0
+		for close(asked); len(asked) > 0; {
+			if <-asked == out {
+				count++
+			}
+		}
+		if count != 2 {
+			t.Errorf("the substituter was asked %d times for the output", count)
+		}
+	}
+}
+
+// The comparison with nixpkgs runs once a week, so without this a change that
+// breaks its code would be noticed late.
+func TestNixpkgsParityCompiles(t *testing.T) {
+	cmd := exec.Command("go", "vet", "-tags", "nixpkgsparity", ".")
+	cmd.Env = append(os.Environ(), "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

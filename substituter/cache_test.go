@@ -588,3 +588,28 @@ func TestCacheURLWithoutScheme(t *testing.T) {
 		t.Errorf("%v, %v", ok, err)
 	}
 }
+
+// The caller learns that the cache has a path before anything else is asked for,
+// and not at all for a path that the cache lacks.
+func TestWithFound(t *testing.T) {
+	c := newFakeCache(t)
+	dep := c.add(t, "dep", "dep", nil, nil)
+	top := c.add(t, "top", "top", []string{base(dep)}, nil)
+	client, st := c.client(), openStore(t)
+	found := 0
+	ctx := substituter.WithFound(context.Background(), func() {
+		found++
+		if infos, nars := c.requests(".narinfo"), c.requests("nar/"); infos != 1 || nars != 0 {
+			t.Errorf("found after %d narinfo files and %d downloads", infos, nars)
+		}
+	})
+	if ok, err := client.TrySubstitute(ctx, st, top); err != nil || !ok {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	if ok, err := client.TrySubstitute(ctx, st, "/nix/store/00000000000000000000000000000000-p"); err != nil || ok {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	if found != 1 {
+		t.Errorf("found %d times, want once", found)
+	}
+}

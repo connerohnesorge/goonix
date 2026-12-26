@@ -89,7 +89,7 @@ type sandboxFailure struct {
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
 func (b *Builder) runSandboxed(ctx context.Context, s *buildSpawn, root string) error {
-	binds, err := b.sandboxBinds(ctx, s)
+	binds, err := b.sandboxBinds(s)
 	if err != nil {
 		return err
 	}
@@ -113,13 +113,13 @@ func (b *Builder) runSandboxed(ctx context.Context, s *buildSpawn, root string) 
 	}
 	log := b.log()
 	defer log.flush()
-	return startSandbox(ctx, &spec, log)
+	return startSandbox(ctx, &spec, log, s.started)
 }
 
 // startSandbox runs this program again in new namespaces, where it becomes the
-// builder, and copies what the builder writes to log. When ctx is done it kills
-// the builder.
-func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
+// builder, and copies what the builder writes to log. It calls started when the
+// builder runs. When ctx is done it kills the builder.
+func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer, started func()) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -193,6 +193,8 @@ func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 	encodeErr := gob.NewEncoder(specW).Encode(spec)
 	specW.Close()
 	report, readErr := io.ReadAll(failR)
+	// The sandbox closes its end when it becomes the builder.
+	started()
 	err = cmd.Wait()
 	<-copied
 	if len(report) > 0 {
@@ -302,8 +304,8 @@ func writeSandboxFiles(root string, privateNet, hostDev bool) error {
 // sandboxBinds lists the host files that the builder sees: what the settings
 // name, the inputs, the devices, and for a build with network access the files
 // that name lookups and TLS need. They are in the order to mount them in.
-func (b *Builder) sandboxBinds(ctx context.Context, s *buildSpawn) ([]sandboxBind, error) {
-	binds, err := b.sandboxPaths(ctx)
+func (b *Builder) sandboxBinds(s *buildSpawn) ([]sandboxBind, error) {
+	binds, err := b.sandboxPaths()
 	if err != nil {
 		return nil, err
 	}
@@ -367,8 +369,8 @@ var warnHostShell sync.Once
 // sandboxPaths is the sandbox-paths and extra-sandbox-paths settings by target,
 // with the closures of the store paths in them. Without the first setting
 // /bin/sh is the shell that Nix's release has, and the host's shell if that one
-// cannot be found or downloaded.
-func (b *Builder) sandboxPaths(ctx context.Context) (map[string]sandboxBind, error) {
+// is not there. missingSandboxPaths are to be downloaded before.
+func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
 	settings, err := loadNixSettings()
 	if err != nil {
 		return nil, err
@@ -377,7 +379,7 @@ func (b *Builder) sandboxPaths(ctx context.Context) (map[string]sandboxBind, err
 	paths, set := settings["sandbox-paths"]
 	if !set {
 		shell := sandboxShells[runtime.GOARCH]
-		if b.haveStorePath(ctx, shell) {
+		if b.haveFile(shell) {
 			paths = "/bin/sh=" + shell
 		} else {
 			warnHostShell.Do(func() {
@@ -406,7 +408,7 @@ func (b *Builder) sandboxPaths(ctx context.Context) (map[string]sandboxBind, err
 		}
 		bind.Source = b.inputFile(bind.Source)
 		binds[target] = bind
-		closure, err := b.anyClosure(ctx, obj)
+		closure, err := b.anyClosure(obj)
 		if err != nil {
 			return nil, err
 		}
@@ -417,25 +419,82 @@ func (b *Builder) sandboxPaths(ctx context.Context) (map[string]sandboxBind, err
 	return binds, nil
 }
 
+// missingSandboxPaths are the store paths among the sandbox paths that neither
+// this store nor Nix knows.
+func (b *Builder) missingSandboxPaths() ([]string, error) {
+	settings, err := loadNixSettings()
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	paths, set := settings["sandbox-paths"]
+	if shell := sandboxShells[runtime.GOARCH]; !set && !b.haveFile(shell) {
+		if obj, ok := storeObject(shell); ok {
+			missing = append(missing, obj)
+		}
+	}
+	for _, entry := range strings.Fields(paths + " " + settings["extra-sandbox-paths"]) {
+		target, source, ok := strings.Cut(strings.TrimSuffix(entry, "?"), "=")
+		if !ok {
+			source = target
+		}
+		obj, inStore := storeObject(source)
+		if !inStore || slices.Contains(missing, obj) || isSandboxShell(obj) && b.haveFile(source) {
+			continue
+		}
+		if valid, err := b.Store.HasPath(obj); err != nil {
+			return nil, err
+		} else if !valid && hostClosure(obj) == nil {
+			missing = append(missing, obj)
+		}
+	}
+	return missing, nil
+}
+
 // anyClosure is the closure of the store path obj, which need not be in this
-// store. Nix knows about the ones that are only on the host.
-func (b *Builder) anyClosure(ctx context.Context, obj string) ([]string, error) {
+// store.
+func (b *Builder) anyClosure(obj string) ([]string, error) {
 	valid, err := b.Store.HasPath(obj)
 	if err != nil {
 		return nil, err
 	}
-	if !valid && !slices.ContainsFunc(slices.Collect(maps.Values(sandboxShells)), func(shell string) bool {
-		return strings.HasPrefix(shell, obj+"/") // static, so it has no references
-	}) {
-		if out, err := exec.Command("nix-store", "--query", "--requisites", obj).Output(); err == nil {
-			return strings.Fields(string(out)), nil
+	if valid {
+		return b.newPathGraph().closure([]string{obj})
+	}
+	if !isSandboxShell(obj) {
+		if closure := hostClosure(obj); closure != nil {
+			return closure, nil
 		}
-		valid = b.trySubstitutePath(ctx, obj)
 	}
-	if !valid {
-		return []string{obj}, nil
+	return []string{obj}, nil
+}
+
+var hostClosures sync.Map // from store path to []string
+
+// hostClosure is the closure of a store path that Nix has on this machine, or
+// nil.
+func hostClosure(obj string) []string {
+	if known, ok := hostClosures.Load(obj); ok {
+		return known.([]string)
 	}
-	return b.newPathGraph().closure([]string{obj})
+	out, err := exec.Command("nix-store", "--query", "--requisites", obj).Output()
+	if err != nil {
+		return nil
+	}
+	closure := strings.Fields(string(out))
+	hostClosures.Store(obj, closure)
+	return closure
+}
+
+// isSandboxShell reports whether obj holds one of sandboxShells. Those are
+// static, so they have no references.
+func isSandboxShell(obj string) bool {
+	for _, shell := range sandboxShells {
+		if strings.HasPrefix(shell, obj+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // inputFile is where p is on the host: in this store if it is valid there, and
@@ -449,14 +508,10 @@ func (b *Builder) inputFile(p string) string {
 	return p
 }
 
-// haveStorePath reports whether p can be read, in this store or on the host,
-// and downloads its store path if not.
-func (b *Builder) haveStorePath(ctx context.Context, p string) bool {
-	if _, err := os.Stat(b.inputFile(p)); err == nil {
-		return true
-	}
-	obj, ok := storeObject(p)
-	return ok && b.trySubstitutePath(ctx, obj)
+// haveFile reports whether p is there, in this store or on the host.
+func (b *Builder) haveFile(p string) bool {
+	_, err := os.Stat(b.inputFile(p))
+	return err == nil
 }
 
 // hostShellBinds are /bin/sh and the libraries it is linked with.

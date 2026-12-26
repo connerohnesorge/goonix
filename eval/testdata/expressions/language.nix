@@ -531,3 +531,41 @@ rec { a = x: x; b = a; __overrides.a = 5; }
 rec { __overrides = o; o = { a = 7; }; a = 1; b = a; }
 let a = 1; in rec { inherit a; b = a; __overrides.a = 5; }
 rec { inherit (s) a; s.a = 1; b = a; __overrides.a = 5; }
+# Nix goes through sets and scopes in the order in which their names came up first.
+{ b = throw "b"; a = throw "a"; }
+{ b = throw "b"; a = throw "a"; } == { b = 1; a = 2; }
+{ a = throw "a"; b = throw "b"; } == { b = 1; a = 2; }
+a: { b = throw "b"; a = throw "a"; }
+builtins.deepSeq { name = throw "n"; meta = throw "m"; } 1
+builtins.deepSeq { zz = throw "z"; map = throw "m"; } 1
+let f = x: x; g = f; in [ f ] == [ g ]
+let g = f; f = x: x; in [ f ] == [ g ]
+let h = g; g = f; f = x: x; in [ [ f ] == [ g ] [ g ] == [ h ] [ f ] == [ h ] ]
+let f = x: x; g = f; h = g; in [ [ f ] == [ g ] [ g ] == [ h ] [ f ] == [ h ] ]
+rec { f = x: x; g = f; r = [ f ] == [ g ]; }.r
+({ f, g ? f }: [ f ] == [ g ]) { f = x: x; }
+({ g ? f, f }: [ f ] == [ g ]) { f = x: x; }
+({ zz, yy }: 1) { }
+({ yy, zz }: 1) { }
+(zz: ({ yy, zz }: 1) { }) 1
+({ x ? 1 }: 1) { q2 = 1; q1 = 2; }
+builtins.fromJSON "{\"zb\": 1, \"za\": 2}" == { za = throw "za"; zb = throw "zb"; }
+builtins.fromJSON "{\"zb\": {\"za\": 1}, \"za\": 2}" == { za = throw "za"; zb = throw "zb"; }
+removeAttrs { } [ "zb" "za" ] == { } && { za = throw "za"; zb = throw "zb"; } == { zb = 1; za = 1; }
+builtins.mapAttrs (n: v: throw n) { zb = 1; za = 2; } == { za = 1; zb = 2; }
+builtins.intersectAttrs { zb = 1; za = 1; } { za = throw "za"; zb = throw "zb"; } == { za = 1; zb = 1; }
+builtins.listToAttrs [ { name = "zb"; value = throw "zb"; } { name = "za"; value = throw "za"; } ] == { za = 1; zb = 1; }
+builtins.groupBy (x: x) [ "zb" "za" ] == { za = throw "za"; zb = throw "zb"; }
+builtins.zipAttrsWith (n: v: throw n) [ { zb = 1; } { za = 1; } ] == { za = 1; zb = 1; }
+builtins.toXML { zb = throw "zb"; za = throw "za"; }
+builtins.toJSON { zb = throw "zb"; za = throw "za"; }
+assert { zb = 1; za = 1; } == { zb = 2; za = 2; }; 1
+{ b = throw "A"; c = 1; } == { b = 1; name = 1; }
+{ kk = 1; x = throw "A"; } == { x = 1; key = throw "B"; }
+{ x = throw "A"; kk = 1; } == { x = 1; key = 2; }
+builtins.mapAttrs (n: v: throw n) (builtins.groupBy (n: "p" + toString n) [ 5 3 1 6 2 4 ])
+builtins.mapAttrs (n: v: throw n) (builtins.readDir DIR)
+let outputOf = x: x; toFile = outputOf; in [ outputOf ] == [ toFile ]
+let toFile = x: x; outputOf = toFile; in [ outputOf ] == [ toFile ]
+let a = { name = { inherit a; zz = throw "N"; }; zz = throw "K"; }; in a
+let u = with { }; ((p5 > p4) p3); in { p5 = throw "p5"; p4 = throw "p4"; p3 = throw "p3"; }

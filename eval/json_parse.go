@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -36,14 +37,14 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 	type container struct {
 		list *Value // or nil in a set
 		set  *Value
-		key  string
+		key  data.Symbol
 	}
 	var around []*container
 	key := func(c *container) error {
 		if lex.token != jsonString {
 			return lex.unexpected(jsonString, "object key")
 		}
-		c.key = lex.str
+		c.key = ev.Intern.Intern(lex.str) // before the names in its value
 		if lex.next(); lex.token != jsonColon {
 			return lex.unexpected(jsonColon, "object separator")
 		}
@@ -111,7 +112,7 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 				}
 				v = c.list
 			} else {
-				c.set.Attrs.Binds[ev.Intern.Intern(c.key)] = &AttrBinding{Value: v}
+				c.set.Attrs.Binds[c.key] = &AttrBinding{Value: v}
 				if lex.token == jsonComma {
 					lex.next()
 					if err := key(c); err != nil {

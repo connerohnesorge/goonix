@@ -143,6 +143,7 @@ func NewEvaluator() *Evaluator {
 		regexes:      make(map[string]*regex),
 	}
 	e.registerBuiltins()
+	e.internNixSymbols()
 	if os.Getenv("GOONIX_TRACE_FORCE") != "" {
 		e.forceTrace = true
 	}
@@ -524,23 +525,6 @@ func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 		}
 	}
 	return thunkOf(e, env)
-}
-
-// maybeThunkIn is maybeThunk where the innermost frame of env is still being
-// filled. Those of its variables that are not there yet need a thunk, unlike
-// all others: whether two names stand for the same value in memory shows in ==.
-func (ev *Evaluator) maybeThunkIn(e parser.Expr, env *Env, defines func(string) bool) *Value {
-	x, ok := e.(*parser.Var)
-	if !ok {
-		return ev.maybeThunk(e, env)
-	}
-	if b, ok := env.local(ev.Intern.Intern(x.Name)); ok {
-		return b.unforced()
-	}
-	if defines(x.Name) {
-		return thunkOf(e, env)
-	}
-	return ev.maybeThunk(e, env)
 }
 
 func thunkOf(e parser.Expr, env *Env) *Value {
