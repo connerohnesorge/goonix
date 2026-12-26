@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -51,10 +53,12 @@ type sandboxSpec struct {
 	Root       string        `json:"root"`
 	Binds      []sandboxBind `json:"binds"`
 	PrivateNet bool          `json:"privateNet"`
-	System     string        `json:"system"`
-	Builder    string        `json:"builder"`
-	Args       []string      `json:"args"`
-	Env        []string      `json:"env"`
+	// HostDev is set when the user chose to show the host's /dev.
+	HostDev bool     `json:"hostDev"`
+	System  string   `json:"system"`
+	Builder string   `json:"builder"`
+	Args    []string `json:"args"`
+	Env     []string `json:"env"`
 }
 
 // sandboxBind makes Source appear at Target.
@@ -68,9 +72,9 @@ type sandboxBind struct {
 // sandboxFailure is written to file descriptor 4 when the builder cannot
 // start. The descriptor closes without it when the builder starts.
 type sandboxFailure struct {
-	// Exec is set when the sandbox is ready and the builder is to blame.
-	Exec    bool   `json:"exec"`
-	Message string `json:"message"`
+	// NoNamespaces is set when this system does not let goonix make a sandbox.
+	NoNamespaces bool   `json:"noNamespaces"`
+	Message      string `json:"message"`
 }
 
 // runSandboxed runs the builder in its own user, mount, process, network, IPC
@@ -79,17 +83,18 @@ type sandboxFailure struct {
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
 func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
-	if err := writeSandboxFiles(root, s.privateNet); err != nil {
+	binds, hostDev, err := b.sandboxBinds(s)
+	if err != nil {
 		return err
 	}
-	binds, err := b.sandboxBinds(s)
-	if err != nil {
+	if err := writeSandboxFiles(root, s.privateNet, hostDev); err != nil {
 		return err
 	}
 	spec := sandboxSpec{
 		Root:       root,
 		Binds:      binds,
 		PrivateNet: s.privateNet,
+		HostDev:    hostDev,
 		System:     s.system,
 		Builder:    s.builder,
 		Args:       append([]string{filepath.Base(s.builder)}, s.args...),
@@ -144,7 +149,7 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 	if spec.PrivateNet {
 		attr.Cloneflags |= unix.CLONE_NEWNET
 	}
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 && maySetGroups() {
 		// Only root can drop its supplementary groups.
 		attr.GidMappingsEnableSetgroups = true
 		attr.Credential = &syscall.Credential{Uid: sandboxUID, Gid: sandboxGID}
@@ -155,7 +160,10 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("%w: %w", errMountFallback, err)
+		if noNamespaces(err) {
+			return fmt.Errorf("%w: %w", errMountFallback, err)
+		}
+		return err
 	}
 	specR.Close()
 	failW.Close()
@@ -165,6 +173,8 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 		defer close(copied)
 		// A terminal reports the end of its output as an error.
 		_, _ = io.Copy(log, output)
+		// When the log cannot be written, the builder must still not wait.
+		_, _ = io.Copy(io.Discard, output)
 	}()
 	encodeErr := json.NewEncoder(specW).Encode(spec)
 	specW.Close()
@@ -176,12 +186,30 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 		if err := json.Unmarshal(report, &fail); err != nil {
 			return err
 		}
-		if fail.Exec {
-			return errors.New(fail.Message)
+		if fail.NoNamespaces {
+			return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
 		}
-		return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
+		return errors.New(fail.Message)
 	}
 	return errors.Join(encodeErr, readErr, builderExitError(err))
+}
+
+// noNamespaces reports whether err is how a system says that this user cannot
+// have namespaces: they are not there, not allowed, or used up.
+func noNamespaces(err error) bool {
+	for _, errno := range []unix.Errno{unix.EPERM, unix.EACCES, unix.EINVAL, unix.ENOSYS, unix.ENOSPC, unix.EUSERS} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
+}
+
+// maySetGroups is false for the root of a user namespace that an ordinary user
+// made.
+func maySetGroups() bool {
+	v, err := os.ReadFile("/proc/self/setgroups")
+	return err != nil || strings.TrimSpace(string(v)) != "deny"
 }
 
 // builderExitError words the end of a builder the way Nix does.
@@ -198,34 +226,33 @@ func builderExitError(err error) error {
 
 // writeSandboxFiles creates the directories and plain files of the builder's
 // file system below root, which must be an empty directory.
-func writeSandboxFiles(root string, privateNet bool) error {
-	for _, d := range []struct {
-		name string
-		mode os.FileMode
-	}{
-		{"tmp", 0o777 | os.ModeSticky},
-		{"etc", 0o755},
-		{"proc", 0o755},
-		{"dev", 0o755},
-		{"dev/shm", 0o755},
-		{"dev/pts", 0o755},
-		{strings.TrimPrefix(store.DefaultStoreDir, "/"), 0o775 | os.ModeSticky},
-	} {
-		p := filepath.Join(root, d.name)
+func writeSandboxFiles(root string, privateNet, hostDev bool) error {
+	dirs := map[string]os.FileMode{
+		"tmp":  0o777 | os.ModeSticky,
+		"etc":  0o755,
+		"proc": 0o755,
+		"dev":  0o755,
+		strings.TrimPrefix(store.DefaultStoreDir, "/"): 0o775 | os.ModeSticky,
+	}
+	links := map[string]string{}
+	if !hostDev {
+		dirs["dev/shm"], dirs["dev/pts"] = 0o755, 0o755
+		links["dev/fd"] = "/proc/self/fd"
+		links["dev/stdin"] = "/proc/self/fd/0"
+		links["dev/stdout"] = "/proc/self/fd/1"
+		links["dev/stderr"] = "/proc/self/fd/2"
+	}
+	for name, mode := range dirs {
+		p := filepath.Join(root, name)
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			return err
 		}
-		if err := os.Chmod(p, d.mode); err != nil {
+		if err := os.Chmod(p, mode); err != nil {
 			return err
 		}
 	}
-	for _, l := range [][2]string{
-		{"/proc/self/fd", "dev/fd"},
-		{"/proc/self/fd/0", "dev/stdin"},
-		{"/proc/self/fd/1", "dev/stdout"},
-		{"/proc/self/fd/2", "dev/stderr"},
-	} {
-		if err := os.Symlink(l[0], filepath.Join(root, l[1])); err != nil {
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
 			return err
 		}
 	}
@@ -248,51 +275,56 @@ func writeSandboxFiles(root string, privateNet bool) error {
 	return nil
 }
 
-// sandboxBinds lists the host files that the builder sees: the inputs, the
-// shell, the devices, and for a build with network access the files that name
-// lookups and TLS need.
-func (b *Builder) sandboxBinds(s *buildSpawn) ([]sandboxBind, error) {
-	binds := []sandboxBind{{Source: s.tmpDir, Target: sandboxBuildDir}}
-	shell, err := b.sandboxPaths()
+// sandboxBinds lists the host files that the builder sees: what the settings
+// name, the inputs, the devices, and for a build with network access the files
+// that name lookups and TLS need. They are in the order to mount them in.
+func (b *Builder) sandboxBinds(s *buildSpawn) (list []sandboxBind, hostDev bool, err error) {
+	binds, err := b.sandboxPaths()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	binds = append(binds, shell...)
+	binds[sandboxBuildDir] = sandboxBind{Source: s.tmpDir}
 	for _, phys := range s.inputs {
-		binds = append(binds, sandboxBind{Source: phys, Target: store.DefaultStoreDir + "/" + filepath.Base(phys), ReadOnly: true})
+		binds[store.DefaultStoreDir+"/"+filepath.Base(phys)] = sandboxBind{Source: phys, ReadOnly: true}
 	}
-	host := []string{"/dev/full", "/dev/null", "/dev/random", "/dev/tty", "/dev/urandom", "/dev/zero"}
-	if hasKVM() {
-		host = append(host, "/dev/kvm")
+	// The builder makes these.
+	for _, p := range s.outPaths {
+		delete(binds, p)
+	}
+	var host []string
+	if _, hostDev = binds["/dev"]; !hostDev {
+		host = []string{"/dev/full", "/dev/null", "/dev/random", "/dev/tty", "/dev/urandom", "/dev/zero"}
+		if hasKVM() {
+			host = append(host, "/dev/kvm")
+		}
 	}
 	if !s.privateNet {
 		host = append(host, "/etc/resolv.conf", "/etc/services", "/etc/hosts")
+		if ca := hostCAFile(); ca != "" {
+			const target = "/etc/ssl/certs/ca-certificates.crt"
+			if _, ok := binds[target]; !ok {
+				binds[target] = sandboxBind{Source: ca, ReadOnly: true}
+			}
+		}
 	}
 	for _, p := range host {
-		real, err := filepath.EvalSymlinks(p)
-		if err != nil {
+		if _, ok := binds[p]; ok {
 			continue
 		}
-		binds = append(binds, sandboxBind{Source: real, Target: p, ReadOnly: strings.HasPrefix(p, "/etc/")})
-	}
-	if !s.privateNet {
-		if ca := hostCAFile(); ca != "" {
-			binds = append(binds, sandboxBind{Source: ca, Target: "/etc/ssl/certs/ca-certificates.crt", ReadOnly: true})
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			binds[p] = sandboxBind{Source: real, ReadOnly: strings.HasPrefix(p, "/etc/")}
 		}
 	}
-	// The outputs, and what comes first, win over later binds.
-	taken := map[string]bool{}
-	for _, p := range s.outPaths {
-		taken[p] = true
-	}
-	kept := binds[:0]
-	for _, bind := range binds {
-		if !taken[bind.Target] {
-			taken[bind.Target] = true
-			kept = append(kept, bind)
+	// A directory comes before what is in it.
+	for _, target := range slices.Sorted(maps.Keys(binds)) {
+		bind := binds[target]
+		if bind.Source == "/proc" {
+			continue // the builder gets its own
 		}
+		bind.Target = target
+		list = append(list, bind)
 	}
-	return kept, nil
+	return list, hostDev, nil
 }
 
 func hasKVM() bool { return unix.Access("/dev/kvm", unix.R_OK|unix.W_OK) == nil }
@@ -307,50 +339,76 @@ var sandboxShells = map[string]string{
 
 var warnHostShell sync.Once
 
-// sandboxPaths is the sandbox-paths and extra-sandbox-paths settings, with the
-// closures of the store paths in them. Without the first setting /bin/sh is
-// the shell that Nix's release has, and the host's shell if that one cannot be
-// found or downloaded.
-func (b *Builder) sandboxPaths() ([]sandboxBind, error) {
-	var binds []sandboxBind
-	paths, set := builderNixSetting("sandbox-paths")
+// sandboxPaths is the sandbox-paths and extra-sandbox-paths settings by target,
+// with the closures of the store paths in them. Without the first setting
+// /bin/sh is the shell that Nix's release has, and the host's shell if that one
+// cannot be found or downloaded.
+func (b *Builder) sandboxPaths() (map[string]sandboxBind, error) {
+	settings := loadNixSettings()
+	binds := map[string]sandboxBind{}
+	paths, set := settings["sandbox-paths"]
 	if !set {
-		def, ok := sandboxShells[runtime.GOARCH]
-		if ok {
-			ok = b.haveStorePath(def)
-		}
-		if ok {
-			paths = "/bin/sh=" + def
+		shell := sandboxShells[runtime.GOARCH]
+		if b.haveStorePath(shell) {
+			paths = "/bin/sh=" + shell
 		} else {
 			warnHostShell.Do(func() {
-				fmt.Fprintf(os.Stderr, "warning: builders get the host's /bin/sh, because '%s' is not available\n", def)
+				fmt.Fprintf(os.Stderr, "warning: builders get the host's /bin/sh, because '%s' is not available\n", shell)
 			})
-			shell, err := hostShellBinds()
-			if err != nil {
+			var err error
+			if binds, err = hostShellBinds(); err != nil {
 				return nil, err
 			}
-			binds = shell
 		}
 	}
-	extra, _ := builderNixSetting("extra-sandbox-paths")
-	for _, entry := range strings.Fields(paths + " " + extra) {
+	entries := strings.Fields(paths + " " + settings["extra-sandbox-paths"])
+	slices.Sort(entries) // Nix has them in a set. The last one for a target wins.
+	for _, entry := range entries {
 		entry, optional := strings.CutSuffix(entry, "?")
 		target, source, ok := strings.Cut(entry, "=")
 		if !ok {
 			source = target
 		}
-		if obj, inStore := storeObject(source); inStore {
-			closure, err := b.exportReferenceClosure([]string{obj})
-			if err != nil {
-				return nil, err
-			}
-			for _, p := range closure {
-				binds = append(binds, sandboxBind{Source: b.inputFile(p), Target: p, ReadOnly: true, Optional: optional})
-			}
+		_, inStore := storeObject(source)
+		binds[target] = sandboxBind{Source: source, ReadOnly: inStore, Optional: optional}
+	}
+	for target, bind := range maps.Clone(binds) {
+		obj, inStore := storeObject(bind.Source)
+		if !inStore {
+			continue
 		}
-		binds = append(binds, sandboxBind{Source: b.inputFile(source), Target: target, Optional: optional})
+		bind.Source = b.inputFile(bind.Source)
+		binds[target] = bind
+		closure, err := b.anyClosure(obj)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range closure {
+			binds[p] = sandboxBind{Source: b.inputFile(p), ReadOnly: true}
+		}
 	}
 	return binds, nil
+}
+
+// anyClosure is the closure of the store path obj, which need not be in this
+// store. Nix knows about the ones that are only on the host.
+func (b *Builder) anyClosure(obj string) ([]string, error) {
+	valid, err := b.Store.HasPath(obj)
+	if err != nil {
+		return nil, err
+	}
+	if !valid && !slices.ContainsFunc(slices.Collect(maps.Values(sandboxShells)), func(shell string) bool {
+		return strings.HasPrefix(shell, obj+"/") // static, so it has no references
+	}) {
+		if out, err := exec.Command("nix-store", "--query", "--requisites", obj).Output(); err == nil {
+			return strings.Fields(string(out)), nil
+		}
+		valid = b.trySubstitutePath(obj)
+	}
+	if !valid {
+		return []string{obj}, nil
+	}
+	return b.exportReferenceClosure([]string{obj})
 }
 
 // storeObject is the store path that p is or is inside of.
@@ -385,12 +443,12 @@ func (b *Builder) haveStorePath(p string) bool {
 }
 
 // hostShellBinds are /bin/sh and the libraries it is linked with.
-func hostShellBinds() ([]sandboxBind, error) {
+func hostShellBinds() (map[string]sandboxBind, error) {
 	shell, err := filepath.EvalSymlinks("/bin/sh")
 	if err != nil {
 		return nil, err
 	}
-	binds := []sandboxBind{{Source: shell, Target: "/bin/sh", ReadOnly: true}}
+	binds := map[string]sandboxBind{"/bin/sh": {Source: shell, ReadOnly: true}}
 	// ldd fails for a static shell, which needs nothing else.
 	out, err := exec.Command("ldd", shell).Output()
 	if err != nil {
@@ -404,7 +462,7 @@ func hostShellBinds() ([]sandboxBind, error) {
 		if err != nil {
 			return nil, err
 		}
-		binds = append(binds, sandboxBind{Source: real, Target: field, ReadOnly: true})
+		binds[field] = sandboxBind{Source: real, ReadOnly: true}
 	}
 	return binds, nil
 }

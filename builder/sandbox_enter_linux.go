@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 func init() {
@@ -50,6 +52,7 @@ func enterSandbox(in *os.File) sandboxFailure {
 	syscall.Umask(0o022)
 	for _, step := range []func() error{
 		func() error { return setupHost(spec.PrivateNet) },
+		func() error { return privateRoot(spec.Root) },
 		func() error { return mountSandbox(&spec) },
 		func() error { return pivotInto(spec.Root) },
 		func() error { return os.Chdir(sandboxBuildDir) },
@@ -57,19 +60,36 @@ func enterSandbox(in *os.File) sandboxFailure {
 		func() error { return limitBuilder(spec.System) },
 	} {
 		if err := step(); err != nil {
-			return sandboxFailure{Message: err.Error()}
+			return sandboxFailure{NoNamespaces: errors.As(err, &refusedError{}), Message: err.Error()}
 		}
 	}
 	beforeBuilder()
 	err := syscall.Exec(spec.Builder, spec.Args, spec.Env)
-	return sandboxFailure{Exec: true, Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
+	return sandboxFailure{Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
+}
+
+// refusedError is the refusal of something that every sandbox needs. Systems
+// can let a user make namespaces and then not let them do anything in there.
+type refusedError struct{ err error }
+
+func (e refusedError) Error() string { return e.err.Error() }
+
+func needed(what string, err error) error {
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("%s: %w", what, err)
+	if noNamespaces(err) {
+		return refusedError{err}
+	}
+	return err
 }
 
 // setupHost gives the builder the host name of every Nix build, and a loopback
 // interface if it has its own network.
 func setupHost(privateNet bool) error {
-	if err := unix.Sethostname([]byte("localhost")); err != nil {
-		return fmt.Errorf("cannot set host name: %w", err)
+	if err := needed("cannot set host name", unix.Sethostname([]byte("localhost"))); err != nil {
+		return err
 	}
 	if err := unix.Setdomainname([]byte("(none)")); err != nil { // the kernel's default
 		return fmt.Errorf("cannot set domain name: %w", err)
@@ -94,33 +114,64 @@ func setupHost(privateNet bool) error {
 	return nil
 }
 
+// privateRoot makes root a mount point, for pivot_root, and the store in it
+// too, so that the builder cannot replace that directory. None of it shows up
+// on the host.
+func privateRoot(root string) error {
+	if err := needed("unable to make '/' private", unix.Mount("", "/", "", unix.MS_PRIVATE|unix.MS_REC, "")); err != nil {
+		return err
+	}
+	for _, dir := range []string{root, filepath.Join(root, store.DefaultStoreDir)} {
+		if err := needed("unable to bind mount '"+dir+"'", unix.Mount(dir, dir, "", unix.MS_BIND, "")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // mountSandbox puts the host's files and the kernel's file systems below the
 // root directory.
 func mountSandbox(spec *sandboxSpec) error {
 	root := spec.Root
-	// Nothing that is mounted here may show up on the host.
-	if err := unix.Mount("", "/", "", unix.MS_PRIVATE|unix.MS_REC, ""); err != nil {
-		return fmt.Errorf("unable to make '/' private: %w", err)
-	}
-	// pivot_root wants a mount point.
-	if err := unix.Mount(root, root, "", unix.MS_BIND, ""); err != nil {
-		return fmt.Errorf("unable to bind mount '%s': %w", root, err)
-	}
 	for _, b := range spec.Binds {
 		if err := bindInto(root, b); err != nil {
 			return err
 		}
 	}
-	if err := unix.Mount("none", filepath.Join(root, "proc"), "proc", 0, ""); err != nil {
-		return fmt.Errorf("mounting /proc: %w", err)
+	if err := needed("mounting /proc", unix.Mount("none", filepath.Join(root, "proc"), "proc", 0, "")); err != nil {
+		return err
+	}
+	if err := protectKernel(root); err != nil {
+		return err
 	}
 	if err := unix.Mount("none", filepath.Join(root, "dev/shm"), "tmpfs", 0, "size=50%"); err != nil {
 		return fmt.Errorf("mounting /dev/shm: %w", err)
 	}
-	if err := mountTerminals(root); err != nil {
-		return err
+	if !spec.HostDev {
+		if err := mountTerminals(root); err != nil {
+			return err
+		}
 	}
 	return os.Chmod(filepath.Join(root, "etc"), 0o555)
+}
+
+// protectKernel makes the kernel's settings read-only. When root runs goonix
+// the builder is root for the kernel, and could change them for the whole
+// machine. Nix runs such builders as another user.
+func protectKernel(root string) error {
+	for _, name := range []string{"sys", "sysrq-trigger", "irq", "bus", "fs"} {
+		p := filepath.Join(root, "proc", name)
+		if _, err := os.Lstat(p); err != nil {
+			continue
+		}
+		if err := unix.Mount(p, p, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+			return fmt.Errorf("protecting /proc/%s: %w", name, err)
+		}
+		if err := remountRO(p); err != nil {
+			return fmt.Errorf("protecting /proc/%s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // mountTerminals gives the builder its own terminals, or the host's when the
@@ -156,7 +207,7 @@ func bindInto(root string, b sandboxBind) error {
 		if b.Optional && errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		return err
+		return fmt.Errorf("getting attributes of path '%s': %w", b.Source, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
@@ -173,9 +224,13 @@ func bindInto(root string, b sandboxBind) error {
 			return err
 		}
 	default:
-		if err := os.WriteFile(target, nil, 0o644); err != nil {
+		// It may be a file of the host, in a directory that is mounted
+		// already, so it is not truncated.
+		f, err := os.OpenFile(target, os.O_CREATE|os.O_RDONLY, 0o644)
+		if err != nil {
 			return err
 		}
+		f.Close()
 	}
 	if err := unix.Mount(b.Source, target, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
 		return fmt.Errorf("bind mount from '%s' to '%s' failed: %w", b.Source, target, err)

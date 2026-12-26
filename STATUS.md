@@ -44,6 +44,8 @@ on macOS, and newer versions of Nix or nixpkgs.
   `builtins.toJSON`.
 - Builds run one at a time.
 - There is no setting that turns the sandbox off.
+- Builders run as the user who runs goonix. Nix has build users when root runs
+  it. goonix makes the kernel's settings in `/proc` read-only instead.
 - Cache URLs with a query string do not work.
 - Mercurial fetches run `hg`, and are not compared with Nix. Git fetches run
   `git`.

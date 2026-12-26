@@ -12,10 +12,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
-	"github.com/connerohnesorge/goonix/store/local"
 )
 
 // coverStage is a sandbox stage. The directory for the counters follows it.
@@ -44,29 +40,12 @@ func TestMain(m *testing.M) {
 	becomeBuilder()
 }
 
-func TestBuilderWithoutOutput(t *testing.T) {
+// coverSandbox makes the test save the coverage of the sandbox setup. No
+// builder runs then.
+func coverSandbox(t *testing.T) {
+	t.Helper()
 	if f := flag.Lookup("test.gocoverdir"); f != nil && f.Value.String() != "" {
-		defer func(old string) { sandboxStage = old }(sandboxStage)
 		sandboxStage = coverStage + f.Value.String()
-	}
-	st, err := local.OpenStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	const out = "/nix/store/00000000000000000000000000000000-nothing"
-	d := &gonixdrv.Derivation{
-		Outputs:   map[string]*gonixdrv.Output{"out": {Path: out}},
-		Platform:  "x86_64-linux",
-		Builder:   "/bin/sh",
-		Arguments: []string{"-c", ":"},
-		Env:       map[string]string{"out": out},
-	}
-	err = (&Builder{Store: st}).runBuilder("/nix/store/11111111111111111111111111111111-nothing.drv", d, map[string]string{"out": out})
-	if err == nil || !strings.Contains(err.Error(), "failed to produce output path for output 'out' at '"+out+"'") {
-		t.Errorf("%v", err)
-	}
-	if left, err := os.ReadDir(st.Root + "/store"); err != nil || len(left) != 0 {
-		t.Errorf("left in the store: %v %v", left, err)
+		t.Cleanup(func() { sandboxStage = sandboxEnter })
 	}
 }

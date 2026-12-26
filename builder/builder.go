@@ -52,7 +52,7 @@ type Config struct {
 	Substituter Substituter
 	// AllowRelocated permits physical-path rewriting when a /nix/store bind mount
 	// is unavailable. Default false: builds fail unless the builder runs with logical
-	// store paths under /nix/store (see execBuildCommandMount).
+	// store paths under /nix/store (see runSandboxed).
 	AllowRelocated bool
 }
 
@@ -686,6 +686,15 @@ func (b *Builder) buildInSandbox(drvPath string, d *gonixdrv.Derivation, outPath
 	if err := b.runSandboxed(s, root); err != nil {
 		return err
 	}
+	// The builder owned these directories. Following a link would leave the
+	// sandbox.
+	for dir := filepath.Join(root, store.DefaultStoreDir); dir != root; dir = filepath.Dir(dir) {
+		if fi, err := os.Lstat(dir); err != nil {
+			return err
+		} else if !fi.IsDir() {
+			return fmt.Errorf("path '%s' is not a directory", dir)
+		}
+	}
 	for name, phys := range physOuts {
 		built := filepath.Join(root, outPaths[name])
 		if err := checkBuiltOutput(drvPath, name, outPaths[name], built); err != nil {
@@ -881,7 +890,9 @@ func (b *Builder) prepareBuild(d *gonixdrv.Derivation, outPaths map[string]strin
 		}
 	} else {
 		passAsFile := strings.Fields(d.Env["passAsFile"])
-		for k, v := range d.Env {
+		// In order, because one variable can be the path of another.
+		for _, k := range slices.Sorted(maps.Keys(d.Env)) {
+			v := d.Env[k]
 			if !slices.Contains(passAsFile, k) {
 				env[k] = v
 				continue
@@ -953,7 +964,7 @@ func stringsAttr(d *gonixdrv.Derivation, name string) (list []string, ok bool, e
 // builderCores is the cores setting, which is the number of CPUs by default. 0
 // is passed on: GNU make takes -j0 for every CPU.
 func builderCores() string {
-	if v, ok := builderNixSetting("cores"); ok && v != "" {
+	if v := loadNixSettings()["cores"]; v != "" {
 		return v
 	}
 	n := runtime.NumCPU()
@@ -961,52 +972,6 @@ func builderCores() string {
 		n = 1
 	}
 	return strconv.Itoa(n)
-}
-
-func builderNixSetting(key string) (string, bool) {
-	if v, ok := parseNixConfText(os.Getenv("NIX_CONFIG"))[key]; ok {
-		return v, true
-	}
-	dirs := os.Getenv("NIX_CONF_DIR")
-	if dirs != "" {
-		for _, dir := range strings.Split(dirs, ":") {
-			if dir == "" {
-				continue
-			}
-			if v, ok := parseNixConfFile(filepath.Join(dir, "nix.conf"))[key]; ok {
-				return v, true
-			}
-		}
-		return "", false
-	}
-	if v, ok := parseNixConfFile("/etc/nix/nix.conf")[key]; ok {
-		return v, true
-	}
-	return "", false
-}
-
-func parseNixConfFile(path string) map[string]string {
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return parseNixConfText(string(body))
-}
-
-func parseNixConfText(text string) map[string]string {
-	out := map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		out[strings.TrimSpace(k)] = strings.TrimSpace(v)
-	}
-	return out
 }
 
 func passAsFileName(name string) string {
