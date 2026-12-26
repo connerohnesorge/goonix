@@ -16,7 +16,7 @@ func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := &Path{P: pos, Text: text}
+	path := &Path{node: newNode(pos), Text: text}
 	if p.accept(tokPathEnd) {
 		return path, nil
 	}
@@ -25,7 +25,7 @@ func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
 		_, err := p.expect(tokDollarCurly)
 		return nil, err
 	}
-	e := &ConcatStrings{P: pos, Parts: []Expr{path}, At: []Pos{pos}}
+	e := &ConcatStrings{node: newNode(pos), Parts: []Expr{path}, At: []Pos{pos}}
 	if err := p.parseInterpolated(1, e); err != nil {
 		return nil, err
 	}
@@ -59,12 +59,12 @@ func (p *parser) absPath(t token) (string, error) {
 // parseStringParts parses what is between two quotes.
 func (p *parser) parseStringParts(pos Pos) (Expr, error) {
 	if p.is(tokStr) && p.peek(1) != tokDollarCurly {
-		return &String{P: pos, Text: p.advance().text}, nil
+		return &String{node: newNode(pos), Text: p.advance().text}, nil
 	}
 	if !p.is(tokStr) && !p.is(tokDollarCurly) {
-		return &String{P: pos}, nil
+		return &String{node: newNode(pos)}, nil
 	}
-	e := &ConcatStrings{P: pos, ForceString: true}
+	e := &ConcatStrings{node: newNode(pos), ForceString: true}
 	if err := p.parseInterpolated(0, e); err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (p *parser) parseInterpolated(n int, into *ConcatStrings) error {
 		at := p.here()
 		switch {
 		case p.is(tokStr):
-			into.add(at, &String{P: at, Text: p.advance().text})
+			into.add(at, &String{node: newNode(at), Text: p.advance().text})
 		case p.is(tokDollarCurly):
 			e, err := nested(p, n+min(len(into.Parts)-first, 1), p.parseInterpolation)
 			if err != nil {

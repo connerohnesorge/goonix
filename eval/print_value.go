@@ -78,7 +78,7 @@ func (p *valuePrinter) print(v *Value, depth int) {
 	defer p.ev.unnest()
 	if v.Kind == VKDeferred {
 		switch {
-		case v.num == blackhole:
+		case v.evaluating:
 			p.out.WriteString("«potential infinite recursion»")
 		case p.ambiguous:
 			p.out.WriteString("<CODE>")

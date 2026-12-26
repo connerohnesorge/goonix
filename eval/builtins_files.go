@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
@@ -78,7 +79,7 @@ func (ev *Evaluator) importFile(p string) (*Value, error) {
 	}
 	v, ok := ev.importCache[resolved]
 	if !ok {
-		if v, err = ev.evalFile(resolved, NewEnv(), ev.isGlobal); err != nil {
+		if v, err = ev.evalFile(resolved, nil, nil); err != nil {
 			return nil, err
 		}
 		ev.importCache[resolved] = v
@@ -100,20 +101,19 @@ func builtinScopedImport(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err != nil {
 		return nil, err
 	}
-	env := NewEnv()
-	for _, b := range scope.Attrs().All() {
-		env.bind(b.Sym, b.Value)
+	env := newEnv(nil, scope.Attrs().Len())
+	names := make([]uint32, scope.Attrs().Len())
+	for i, a := range scope.Attrs().All() {
+		names[i], *env.slot(i) = uint32(a.Sym), a.Value
 	}
 	if p, err = ev.resolveExprPath(p); err != nil {
 		return nil, atPos(err, pos)
 	}
-	return ev.evalFile(p, env, func(name string) bool {
-		return scope.Attrs().Get(ev.Intern(name)) != nil || ev.isGlobal(name)
-	})
+	return ev.evalFile(p, env, names)
 }
 
-// evalFile evaluates a file in env, which has the names that known reports.
-func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Value, error) {
+// evalFile evaluates a file in env, which has these names in its slots.
+func (ev *Evaluator) evalFile(p string, env *Env, names []uint32) (*Value, error) {
 	file, err := ev.resolveSymlinks(p, allSymlinks)
 	if err != nil {
 		return nil, err
@@ -126,8 +126,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err != nil {
 		return nil, err
 	}
-	ev.internNames(expr)
-	if err := parser.CheckVars(expr, known, ev.age); err != nil {
+	if err := ev.resolve(expr, names); err != nil {
 		return nil, err
 	}
 	v, err := ev.evalExpr(expr, env)
@@ -169,7 +168,8 @@ func (ev *Evaluator) readFile(p string) (string, error) {
 	if errors.Is(err, syscall.EISDIR) { // only opening it was possible
 		return "", fileError(err, "reading from file '%s'", p)
 	}
-	return string(content), fileError(err, "opening file '%s'", p)
+	text := unsafe.String(unsafe.SliceData(content), len(content)) // nothing changes content
+	return text, fileError(err, "opening file '%s'", p)
 }
 
 func builtinReadFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

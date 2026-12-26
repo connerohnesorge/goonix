@@ -320,11 +320,7 @@ func (ev *Evaluator) importDerivation(drvPath string, pos parser.Pos) (*Value, e
 	}
 	attrs["outputs"] = List(outputs...)
 
-	expr, err := parser.ParseSource("/imported-drv-to-derivation.nix", importedDrvNix)
-	if err != nil {
-		return nil, err
-	}
-	f, err := ev.evalExpr(expr, NewEnv())
+	f, err := ev.evalSource("/imported-drv-to-derivation.nix", importedDrvNix)
 	if err != nil {
 		return nil, err
 	}

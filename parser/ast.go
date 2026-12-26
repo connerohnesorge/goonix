@@ -18,66 +18,63 @@ import "slices"
 
 // Expr is the root interface for Nix expression AST nodes.
 type Expr interface {
-	exprNode()
 	Pos() Pos
+	// ID is a place for a number of an evaluator, which is 0 at first.
+	ID() *uint32
 }
+
+// node is what all expressions have. It takes one word.
+type node struct {
+	P  Pos
+	id uint32
+}
+
+func (n *node) Pos() Pos    { return n.P }
+func (n *node) ID() *uint32 { return &n.id }
+
+func newNode(p Pos) node { return node{P: p} }
 
 // Integer literal.
 type Integer struct {
-	P     Pos
+	node
 	Value int64
 }
 
-func (*Integer) exprNode()  {}
-func (e *Integer) Pos() Pos { return e.P }
-
 // Float literal.
 type Float struct {
-	P     Pos
+	node
 	Value float64
 }
 
-func (*Float) exprNode()  {}
-func (e *Float) Pos() Pos { return e.P }
-
 // Var is a variable reference.
 type Var struct {
-	P    Pos
+	node
 	Name string
 	Sym  uint32 // see Names
+	// Where the value is, see Resolve: Level scopes further out, in that slot.
+	Level uint32
+	Slot  int32
 }
-
-func (*Var) exprNode()  {}
-func (e *Var) Pos() Pos { return e.P }
 
 // String is a string without interpolations: quoted, indented or a URL. One
 // with interpolations is a ConcatStrings.
 type String struct {
-	P    Pos
+	node
 	Text string
 }
-
-func (*String) exprNode()  {}
-func (e *String) Pos() Pos { return e.P }
 
 // Path is a path literal, made absolute. In ./a/${b} it is the first part of a
 // ConcatStrings and ends with a slash.
 type Path struct {
-	P    Pos
+	node
 	Text string
 }
 
-func (*Path) exprNode()  {}
-func (e *Path) Pos() Pos { return e.P }
-
 // List of expressions.
 type List struct {
-	P     Pos
+	node
 	Elems []Expr
 }
-
-func (*List) exprNode()  {}
-func (e *List) Pos() Pos { return e.P }
 
 // AttrName is one segment of an attribute path.
 type AttrName struct {
@@ -96,47 +93,36 @@ type Binding struct {
 
 // AttrSet is { ... } or rec { ... }.
 type AttrSet struct {
-	P         Pos
+	node
 	Recursive bool
 	Binds     []Binding
 	Inherit   []Inherit
-	// Members preserves source order of inherit and bind entries.
-	Members []AttrSetMember
 	// static indexes static names while parsing a large set, so building
 	// one with n attributes is not O(n^2). See findStatic.
 	static    map[string]staticRef
 	inherited int // how many names Inherit has
-	defined   map[string]bool
+	// Static has the attributes whose names are known, in the order of their
+	// symbols, see Resolve. Their places are their slots in the scope of a rec or
+	// a let.
+	Static []Static
 }
 
-// Defines tells if the set has an attribute with a name that is known without
-// evaluating anything. It is not safe for concurrent use.
-func (e *AttrSet) Defines(name string) bool {
-	if e.defined == nil {
-		e.defined = make(map[string]bool, len(e.Binds)+e.inherited)
-		for i := range e.Binds {
-			if n := &e.Binds[i].Path[0]; n.Expr == nil {
-				e.defined[n.Name] = true
-			}
-		}
-		for i := range e.Inherit {
-			for j := range e.Inherit[i].Names {
-				e.defined[e.Inherit[i].Names[j].Name] = true
-			}
-		}
-	}
-	return e.defined[name]
+// Static is an attribute whose name is known.
+type Static struct {
+	Sym   uint32
+	Pos   Pos
+	From  int32 // an index into Inherit, or one of the constants below
+	Value Expr  // nil if From is an index
 }
+
+const (
+	FromHere    = -1 // name = value
+	FromOutside = -2 // inherit name
+)
 
 type staticRef struct {
 	bind int // index into Binds, or -1 for an inherited name
 	pos  Pos // the inherit's position when bind is -1
-}
-
-// AttrSetMember is one inherit or bind in an attribute set, in source order.
-type AttrSetMember struct {
-	Inherit *Inherit
-	Binding *Binding
 }
 
 type Inherit struct {
@@ -145,73 +131,52 @@ type Inherit struct {
 	Names []AttrName
 }
 
-func (*AttrSet) exprNode()  {}
-func (e *AttrSet) Pos() Pos { return e.P }
-
 // Call is function application.
 type Call struct {
-	P    Pos
+	node
 	Fun  Expr
 	Args []Expr
 }
 
-func (*Call) exprNode()  {}
-func (e *Call) Pos() Pos { return e.P }
-
 // Select is e.attr or e.a.b.
 type Select struct {
-	P    Pos
+	node
 	Expr Expr
 	Path []AttrName
 }
 
-func (*Select) exprNode()  {}
-func (e *Select) Pos() Pos { return e.P }
-
 // SelectOr is e.attr or default.
 type SelectOr struct {
-	P       Pos
+	node
 	Expr    Expr
 	Path    []AttrName
 	Default Expr
 }
 
-func (*SelectOr) exprNode()  {}
-func (e *SelectOr) Pos() Pos { return e.P }
-
 // HasAttr is e ? attrpath.
 type HasAttr struct {
-	P    Pos
+	node
 	Expr Expr
 	Path []AttrName
 }
 
-func (*HasAttr) exprNode()  {}
-func (e *HasAttr) Pos() Pos { return e.P }
-
 // Not is !e.
 type Not struct {
-	P    Pos
+	node
 	Expr Expr
 }
 
-func (*Not) exprNode()  {}
-func (e *Not) Pos() Pos { return e.P }
-
 // BinaryOp is a binary operator expression.
 type BinaryOp struct {
-	P     Pos
+	node
 	Op    string
 	Left  Expr
 	Right Expr
 }
 
-func (*BinaryOp) exprNode()  {}
-func (e *BinaryOp) Pos() Pos { return e.P }
-
 // ConcatStrings is a + b, or a string or path with ${...} in it.
 type ConcatStrings struct {
-	P     Pos
+	node
 	Parts []Expr
 	At    []Pos // where each part starts, which for ${...} is at the $
 	// ForceString is set for string interpolation and indented strings,
@@ -225,49 +190,37 @@ func (e *ConcatStrings) add(at Pos, part Expr) {
 	e.At = append(e.At, at)
 }
 
-func (*ConcatStrings) exprNode()  {}
-func (e *ConcatStrings) Pos() Pos { return e.P }
-
 // If expression.
 type If struct {
-	P    Pos
+	node
 	Cond Expr
 	Then Expr
 	Else Expr
 }
 
-func (*If) exprNode()  {}
-func (e *If) Pos() Pos { return e.P }
-
 // Assert expression.
 type Assert struct {
-	P    Pos
+	node
 	Cond Expr
 	Body Expr
 }
 
-func (*Assert) exprNode()  {}
-func (e *Assert) Pos() Pos { return e.P }
-
 // With expression.
 type With struct {
-	P     Pos
+	node
 	Attrs Expr
 	Body  Expr
+	// Outer leads to the scope of the with around this one: it is that many
+	// scopes further out, less one. It is 0 if there is none.
+	Outer uint32
 }
-
-func (*With) exprNode()  {}
-func (e *With) Pos() Pos { return e.P }
 
 // Let expression.
 type Let struct {
-	P     Pos
+	node
 	Attrs *AttrSet
 	Body  Expr
 }
-
-func (*Let) exprNode()  {}
-func (e *Let) Pos() Pos { return e.P }
 
 // Formal is one formal parameter.
 type Formal struct {
@@ -280,7 +233,7 @@ type Formal struct {
 // Formals is the parameter set of a lambda.
 type Formals struct {
 	P        Pos
-	Params   []Formal
+	Params   []Formal // Resolve puts them in the order of their symbols
 	Ellipsis bool
 }
 
@@ -291,7 +244,7 @@ func (f *Formals) Has(name string) bool {
 
 // Lambda is a function.
 type Lambda struct {
-	P        Pos
+	node
 	Name     string // of the attribute or variable it is bound to, or empty
 	Arg      string // simple arg name, or empty if only formals
 	ArgSym   uint32 // see Names
@@ -313,13 +266,7 @@ func NameLambda(e Expr, name string) {
 	}
 }
 
-func (*Lambda) exprNode()  {}
-func (e *Lambda) Pos() Pos { return e.P }
-
 // CurPos is the __curPos pseudo-variable.
 type CurPos struct {
-	P Pos
+	node
 }
-
-func (*CurPos) exprNode()  {}
-func (e *CurPos) Pos() Pos { return e.P }

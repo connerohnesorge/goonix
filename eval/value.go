@@ -54,11 +54,13 @@ type StringContextElem struct {
 // depends on Kind; the methods below read them.
 //
 // A value that is not evaluated yet has the kind VKDeferred. Evaluating it
-// overwrites it with the result, so everything that refers to it sees that.
+// overwrites it with the result, so everything that refers to it sees that. See
+// thunk.go for its num and ptr.
 // Other values never change.
 type Value struct {
 	Kind       ValueKind
 	hasContext bool           // ptr is a *contextString
+	evaluating bool           // needing a deferred value again now is an infinite recursion
 	num        uint64         // a Boolean, integer or float, or the length of a string or list
 	ptr        unsafe.Pointer // the bytes, elements or object
 }
@@ -155,14 +157,6 @@ func (v *Value) Partial() *PartialBuiltin {
 	return (*PartialBuiltin)(v.ptr)
 }
 
-// thunk is how to evaluate a value that is not evaluated yet, and nil if it is.
-func (v *Value) thunk() *Thunk {
-	if v.Kind != VKDeferred {
-		return nil
-	}
-	return (*Thunk)(v.ptr)
-}
-
 // output is the name of the output that a reference to a derivation names.
 func (e StringContextElem) output() string { return cmp.Or(e.Output, "out") }
 
@@ -190,44 +184,6 @@ type LambdaValue struct {
 	Expr *parser.Lambda
 	Env  *Env
 }
-
-// Thunk is how to evaluate a value: an expression in a scope, or Go code.
-type Thunk struct {
-	code code
-	env  *Env // of an expression
-}
-
-// code is a parser.Expr, a *lazyCode or a *callCode.
-type code interface{ Pos() parser.Pos }
-
-// lazyCode is a value that Go code computes, for builtins such as mapAttrs.
-type lazyCode struct {
-	pos parser.Pos
-	fn  func(*Evaluator) (*Value, error)
-}
-
-func (c *lazyCode) Pos() parser.Pos { return c.pos }
-
-// lazy is a value that fn computes when it is needed.
-func lazy(pos parser.Pos, fn func(*Evaluator) (*Value, error)) *Value {
-	return deferred(&Thunk{code: &lazyCode{pos, fn}})
-}
-
-// callCode is a call that Go code makes. It is smaller than a lazyCode.
-type callCode struct {
-	f    *Value
-	args []*Value
-	pos  parser.Pos
-}
-
-func (c *callCode) Pos() parser.Pos { return c.pos }
-
-// deferred is a value that is not evaluated yet.
-func deferred(t *Thunk) *Value { return &Value{Kind: VKDeferred, ptr: unsafe.Pointer(t)} }
-
-// A value that is being evaluated has blackhole as its num: needing it then is
-// an infinite recursion.
-const blackhole = 1
 
 // null, true and false are shared.
 var (

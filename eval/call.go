@@ -66,59 +66,83 @@ func (ev *Evaluator) notFunction(pos parser.Pos, v *Value) error {
 	return evalErr(pos, "attempt to call something which is not a function but %s: %s", nixShowType(v), ev.errorPrint(ownList(v)))
 }
 
-// lazyCall is f applied to args, evaluated when it is used.
-func lazyCall(f *Value, pos parser.Pos, args ...*Value) *Value {
-	return deferred(&Thunk{code: &callCode{f, args, pos}})
-}
-
 func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
 	f, err := ev.evalExpr(c.Fun, env)
 	if err != nil {
 		return nil, err
 	}
-	args := make([]*Value, len(c.Args))
-	for i, a := range c.Args {
+	if f.Kind == VKDeferred && ev.callDepth <= ev.MaxCallDepth {
+		if f, err = ev.forceValue(f); err != nil {
+			return nil, err
+		}
+	}
+	// Most calls are of functions that take one argument at a time, which need
+	// no list of arguments.
+	rest := c.Args
+	for f.Kind == VKLambda && len(rest) > 0 {
+		if f, err = ev.call1(f, ev.maybeThunk(rest[0], env), c.P); err != nil {
+			return nil, err
+		}
+		rest = rest[1:]
+	}
+	if len(rest) == 0 {
+		return ownList(f), nil
+	}
+	args := make([]*Value, len(rest))
+	for i, a := range rest {
 		args[i] = ev.maybeThunk(a, env)
 	}
 	return ev.call(f, c.P, args...)
 }
 
+// call1 calls a function that is written in Nix.
+func (ev *Evaluator) call1(f, arg *Value, pos parser.Pos) (*Value, error) {
+	if ev.callDepth > ev.MaxCallDepth {
+		return nil, evalErr(pos, "stack overflow; max-call-depth exceeded")
+	}
+	ev.callDepth++
+	defer func() { ev.callDepth-- }()
+	v, err := ev.applyLambda(f.Lambda(), arg, pos)
+	if err != nil {
+		return nil, err
+	}
+	return ev.forceValue(v)
+}
+
 func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*Value, error) {
 	fn := l.Expr
-	env := l.Env.extend()
 	if fn.Formals == nil {
-		env.bind(ev.symbol(fn.ArgSym, fn.Arg), arg)
+		env := newEnv(l.Env, 1)
+		*env.slot(0) = arg
 		return ev.evalExpr(fn.Body, env)
 	}
 	set, err := ev.forceAttrs(arg, fn.P)
 	if err != nil {
 		return nil, err
 	}
+	params := fn.Formals.Params
+	first := 0 // the slot of the first one
 	if fn.Arg != "" {
-		env.bind(ev.symbol(fn.ArgSym, fn.Arg), set)
+		first = 1
 	}
-	env.reserve(len(fn.Formals.Params) + len(env.vars))
+	env := newEnv(l.Env, first+len(params))
+	if fn.Arg != "" {
+		*env.slot(0) = set
+	}
 	used := 0
-	scope := scopeFiller{ev: ev, env: env, defines: fn.Formals.Has}
-	bind := func(a Attr) { env.bind(a.Sym, a.Value) }
-	var missing *Symbol // the oldest one
-	for i := range fn.Formals.Params {
-		p := &fn.Formals.Params[i]
-		sym := ev.symbol(p.Sym, p.Name)
-		switch b := set.Attrs().Get(sym); {
+	for i := range params {
+		p := &params[i]
+		switch b := set.Attrs().Get(Symbol(p.Sym)); {
 		case b != nil:
-			env.bind(sym, b.Value)
+			*env.slot(first + i) = b.Value
 			used++
 		case p.Default != nil:
-			scope.bind(sym, p.Default, 0, bind)
-		case missing == nil || sym < *missing:
-			missing = &sym
+			// As in bindStatic, the order of the names counts.
+			*env.slot(first + i) = ev.maybeThunk(p.Default, env)
+		default:
+			return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), p.Name)
 		}
 	}
-	if missing != nil {
-		return nil, evalErr(fn.P, "function '%s' called without required argument '%s'", lambdaName(fn), ev.symbolName(*missing))
-	}
-	scope.finish(bind)
 	if !fn.Formals.Ellipsis && used != set.Attrs().Len() {
 		for _, a := range set.Attrs().All() {
 			name := ev.symbolName(a.Sym)

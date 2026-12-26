@@ -69,6 +69,11 @@ var commands = map[string]func([]string) error{
 }
 
 func main() {
+	if os.Getenv("GOGC") == "" {
+		// With Go's own 100, collecting garbage is half of the work of an
+		// evaluation. This costs a tenth more memory.
+		debug.SetGCPercent(200)
+	}
 	stop, err := startProfile()
 	if err == nil {
 		err = run(os.Args[1:])

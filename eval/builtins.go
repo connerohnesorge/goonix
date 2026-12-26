@@ -183,18 +183,22 @@ func (ev *Evaluator) BuiltinAttrSet() *Value {
 		set.Attrs().put(Attr{Sym: ev.Intern(name), Value: v})
 	}
 	put("builtins", set)
+	var values []*Value
 	for name, b := range ev.Builtins {
-		if b.Arity > 0 {
-			put(name, builtinValue(b))
-			continue
-		}
-		v, err := b.Fn(ev, 0, nil)
-		if err != nil {
-			panic(fmt.Sprintf("builtins.%s: %v", name, err)) // derivation.nix is broken
+		v := builtinValue(b)
+		if b.Arity == 0 {
+			v = lazy(0, func(ev *Evaluator) (*Value, error) { return b.Fn(ev, 0, nil) })
+			values = append(values, v)
 		}
 		put(name, v)
 	}
+	// They have a value from the start, but derivation.nix uses other builtins.
 	ev.builtinsSet = set
+	for _, v := range values {
+		if _, err := ev.forceValue(v); err != nil {
+			panic(fmt.Sprintf("builtins: %v", err)) // derivation.nix is broken
+		}
+	}
 	return set
 }
 

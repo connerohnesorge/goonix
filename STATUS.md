@@ -31,7 +31,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | nixpkgs' tests of `lib` | All pass, among them 265 of the module system | `ladder.TestNixpkgsLibTests` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
-| Speed and memory | A NixOS system takes 1.5 to 1.8 times Nix's time and 1.7 to 1.8 times its memory (about 8 s and 1.5 GB; Nix 5 s and 850 MB). The drvPaths of `firefox`, `libreoffice`, `gimp` and `vlc` take up to 1.6 and 1.4 times. goonix uses more processor time, because Go collects garbage on other cores | `ladder.TestSystemSpeed` for the system. The time is checked with `GOONIX_SPEED=1`, on an idle machine with 4 cores |
+| Speed and memory | A NixOS system takes about as long as with Nix, and 1.2 times its memory (5.1 s and 990 MiB; Nix 5.0 s and 840 MiB). The drvPaths of `firefox`, `libreoffice`, `gimp` and `vlc` take 1.0 to 1.2 times Nix's time and 0.8 times its memory. goonix uses 1.4 times as much processor time as time on the clock, because Go collects garbage on other cores | `ladder.TestSystemSpeed` for the system. The time is checked with `GOONIX_SPEED=1`, on an idle machine with 4 cores |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
 | Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
@@ -52,6 +52,8 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: the attributes that `fromTOML` gives have another age than in Nix,
   which can show in which of two errors comes first. The texts of `fromTOML`
   errors differ, and it accepts `[b]` after `[[b.c]]`, as TOML does and Nix does not.
+  When two parts of a set, as in `a = { … }; a = { … };`, have several names in common,
+  the error can be about another one of them.
 - `builtins.break x 1` evaluates `x` first. Nix says that it cannot call a thunk.
 - `builtins.path` with `recursive = false` works for an empty file. Nix fails with
   "bad optional access".

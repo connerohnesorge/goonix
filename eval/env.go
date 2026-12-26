@@ -15,123 +15,77 @@
 package eval
 
 import (
+	"unsafe"
+
 	"github.com/connerohnesorge/goonix/parser"
 )
 
-// Env is a lexical environment frame.
+// Env is a scope: that of a function, a let, a rec or a with, or of
+// scopedImport. After it in memory are its slots, for the values of its names.
+// parser.Resolve decides which name has which slot, so there is no check here
+// that a slot exists.
 type Env struct {
-	Parent *Env
-	// Dynamic layer from `with` (attrs value, looked up after the vars).
-	With *Value
-	// Static bindings from let/rec/lambda. Most frames hold one or a few
-	// names. The first is in the frame itself; a frame with more than envMapAt
-	// names has them in big.
-	vars []envVar
-	big  map[Symbol]*Value
-	one  [1]envVar
+	up *Env // the scope around it
 }
 
-type envVar struct {
-	sym Symbol
-	v   *Value
+// newEnv makes a scope with n slots inside of up.
+func newEnv(up *Env, n int) *Env {
+	words := make([]unsafe.Pointer, 1+n)
+	e := (*Env)(unsafe.Pointer(unsafe.SliceData(words)))
+	e.up = up
+	return e
 }
 
-const envMapAt = 8
-
-// NewEnv returns an empty environment.
-func NewEnv() *Env {
-	return (*Env)(nil).extend()
+func (e *Env) slot(i int) **Value {
+	return (**Value)(unsafe.Add(unsafe.Pointer(e), uintptr(1+i)*unsafe.Sizeof(e)))
 }
 
-func (e *Env) extend() *Env {
-	inner := &Env{Parent: e}
-	inner.vars = inner.one[:0]
-	return inner
+// newWithEnv makes the scope of a with. It has two slots: the set, and the scope
+// of the with around this one.
+func newWithEnv(up *Env, attrs *Value, outer *Env) *Env {
+	e := newEnv(up, 2)
+	*e.slot(0) = attrs
+	*e.outerWith() = outer
+	return e
 }
 
-// reserve makes room for n names.
-func (e *Env) reserve(n int) {
+func (e *Env) outerWith() **Env { return (**Env)(unsafe.Pointer(e.slot(1))) }
+
+// ancestor is the scope n scopes further out.
+func (e *Env) ancestor(n uint32) *Env {
+	for ; n > 0; n-- {
+		e = e.up
+	}
+	return e
+}
+
+// lookup finds a variable without evaluating anything. It returns nil if that is
+// not possible, because the variable comes from a with or its scope is still
+// being made.
+func (ev *Evaluator) lookup(v *parser.Var, env *Env) *Value {
 	switch {
-	case n > envMapAt:
-		e.toMap(n)
-	case n > cap(e.vars):
-		e.vars = append(make([]envVar, 0, n), e.vars...)
-	}
-}
-
-// toMap moves the names to a map that has room for n.
-func (e *Env) toMap(n int) {
-	e.big = make(map[Symbol]*Value, n)
-	for _, v := range e.vars {
-		e.big[v.sym] = v.v
-	}
-	e.vars, e.one = nil, [1]envVar{}
-}
-
-func (e *Env) bind(sym Symbol, v *Value) {
-	if e.big != nil {
-		e.big[sym] = v
-		return
-	}
-	for i := range e.vars {
-		if e.vars[i].sym == sym {
-			e.vars[i].v = v
-			return
-		}
-	}
-	if len(e.vars) == envMapAt {
-		e.toMap(2 * envMapAt)
-		e.big[sym] = v
-		return
-	}
-	e.vars = append(e.vars, envVar{sym, v})
-}
-
-// local returns the value of sym in this frame only, or nil.
-func (e *Env) local(sym Symbol) *Value {
-	if e.big != nil {
-		return e.big[sym]
-	}
-	for i := range e.vars {
-		if e.vars[i].sym == sym {
-			return e.vars[i].v
-		}
+	case v.Slot >= 0:
+		return *env.ancestor(v.Level).slot(int(v.Slot))
+	case v.Slot == parser.SlotGlobal:
+		return ev.global(Symbol(v.Sym))
 	}
 	return nil
 }
 
-func (e *Env) lookup(sym Symbol) *Value {
-	for cur := e; cur != nil; cur = cur.Parent {
-		if v := cur.local(sym); v != nil {
-			return v
-		}
+func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
+	if v.Slot != parser.SlotWith {
+		return ev.lookup(v, env), nil
 	}
-	return nil
-}
-
-// lookupEnv finds a variable: first in the scopes around it, then among the
-// global names, and last in the sets of with, the innermost first. It returns
-// nil if nothing defines it.
-func (ev *Evaluator) lookupEnv(env *Env, sym Symbol) (*Value, error) {
-	if v := env.lookup(sym); v != nil {
-		return v, nil
-	}
-	if v := ev.global(sym); v != nil {
-		return v, nil
-	}
-	for cur := env; cur != nil; cur = cur.Parent {
-		if cur.With == nil {
-			continue
-		}
-		w, err := ev.forceAttrs(cur.With, 0)
+	for with := env.ancestor(v.Level); with != nil; with = *with.outerWith() {
+		set, err := ev.forceAttrs(*with.slot(0), 0)
 		if err != nil {
 			return nil, err
 		}
-		if a := w.Attrs().Get(sym); a != nil {
+		if a := set.Attrs().Get(Symbol(v.Sym)); a != nil {
 			return a.Value, nil
 		}
 	}
-	return nil, nil
+	return nil, evalErr(v.P, "undefined variable '%s'", v.Name)
 }
 
 // globalNames are the builtins that Nix also has under their own name outside
@@ -160,8 +114,9 @@ func (ev *Evaluator) global(sym Symbol) *Value {
 // findGlobals fills ev.globals. The symbols of all global names are among the
 // first, see internNixSymbols.
 func (ev *Evaluator) findGlobals() {
-	ev.globals = []*Value{}
-	for _, a := range ev.BuiltinAttrSet().Attrs().All() {
+	builtins := ev.BuiltinAttrSet() // this needs the global names itself
+	ev.globals = nil
+	for _, a := range builtins.Attrs().All() {
 		name := ev.symbolName(a.Sym)
 		if !globalNames[name] {
 			name = "__" + name
@@ -174,15 +129,25 @@ func (ev *Evaluator) findGlobals() {
 	}
 }
 
-// age is less for a name whose symbol is older.
-func (ev *Evaluator) age(name string) int { return int(ev.Intern(name)) }
-
-func (ev *Evaluator) isGlobal(name string) bool { return ev.global(ev.Intern(name)) != nil }
-
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
 // finds it before it evaluates anything, even in code that is never used. Like
 // Nix's parser, it makes symbols of the names in expr.
-func (ev *Evaluator) CheckVars(expr parser.Expr) error {
-	ev.internNames(expr)
-	return parser.CheckVars(expr, ev.isGlobal, ev.age)
+func (ev *Evaluator) CheckVars(expr parser.Expr) error { return ev.resolve(expr, nil) }
+
+// resolve prepares expr for an evaluation in a scope with the names in root.
+func (ev *Evaluator) resolve(expr parser.Expr, root []uint32) error {
+	parser.Names(expr, func(name string) uint32 { return uint32(ev.Intern(name)) })
+	return parser.Resolve(expr, root, func(sym uint32) bool { return ev.global(Symbol(sym)) != nil })
+}
+
+// evalSource evaluates an expression that is part of goonix.
+func (ev *Evaluator) evalSource(name, src string) (*Value, error) {
+	expr, err := parser.ParseSource(name, src)
+	if err != nil {
+		return nil, err
+	}
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
+	return ev.evalExpr(expr, nil)
 }

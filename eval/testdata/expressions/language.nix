@@ -893,3 +893,57 @@ map builtins.placeholder [ "out" "dev" "" ]
 https://example.com/pkg?rev=abc&format=tar
 "https://example.com/bar?x=1&y=2"
 baseNameOf "https://aur.archlinux.org/cgit/aur.git/plain/meson.patch?h=mingw-w64-xorgproto&id=7b817efc3144a50e6766817c4ca7242f8ce49307"
+
+# Scopes: which value a name has, and when Nix evaluates it.
+let x = 1; in with { x = 2; y = 3; }; let y = 4; in with { x = 5; y = 6; z = 7; }; [ x y z ]
+with { a = 1; b = 1; }; x: with { a = 2; }; let f = { c, d ? a }: with { c = 9; e = b; }; [ a b c d e x ]; in f { c = 3; }
+(with { a = 1; b = 2; }; x: with { a = 3; }; y: z: [ a b x y z ]) 4 5 6
+with { map = 1; toString = 2; }; [ (builtins.typeOf map) (builtins.typeOf toString) ]
+with throw "outer"; with { a = 1; }; a
+with { a = 1; }; with throw "inner"; a
+with throw "outer"; with { a = 1; }; b
+with { }; with { a = 1; }; b
+let a = 1; in rec { inherit a; b = a; c = let a = 2; in rec { inherit a; d = a; }; }
+let a = 1; in { inherit a; b = a; }
+rec { inherit (s) x; s = { x = y; }; y = 5; }
+let inherit (s) x y; s = { x = y; y = 6; }; in [ x y ]
+let s = t; t = { a = 1; }; inherit (s) a; in a
+rec { a = b; b = 1; __overrides = { b = 2; c = 3; }; d = a; }
+rec { a = 1; b = a; __overrides = { a = 2; }; ${"c"} = a; }
+rec { a = 1; __overrides = { b = a; }; }
+rec { __overrides = { b = 1; }; ${"b"} = 2; }
+rec { a = 1; ${"b"} = a; c = b; }
+let b = 7; in rec { a = 1; ${"b"} = a; c = b; }
+({ a ? b, b ? a }: 1) { }
+({ a ? b, b ? a }: a) { }
+({ a ? b, b ? c, c ? 3 }: [ a b c ]) { }
+(s@{ a ? 1, ... }: [ a s ]) { b = 2; }
+({ a, b ? s.a, ... }@s: [ a b s ]) { a = 1; }
+({ c, a, b }: 1) { a = 1; }
+({ a, b }: 1) { a = 1; b = 2; d = 4; c = 3; }
+(a: b: c: d: [ a b c d ]) 1 2 3 4
+(a: b: a) 1 2 3
+(a: { b }: c: b) 1 { b = 2; } (throw "c")
+((a: builtins.add a) 1) 2
+({ __functor = self: a: b: [ self.x a b ]; x = 1; }) 2 3
+let f = n: if n == 0 then [ ] else [ n ] ++ f (n - 1); in f 5
+let r = map (x: throw "e") [ 1 2 ]; in [ (builtins.length r) (builtins.tryEval (builtins.elemAt r 1)) ]
+builtins.mapAttrs (n: v: [ n v ]) { b = 1; a = 2; }
+builtins.zipAttrsWith (n: vs: [ n vs ]) [ { b = 1; a = 2; } { b = 3; c = 4; } ]
+let l = builtins.genList (i: if i == 0 then 1 else 2 * builtins.elemAt l (i - 1)) 8; in l
+
+# A small set on top of a large one, more than once.
+rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { a = 9; }; p = a; ${"q"} = b; }
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { a = 9; }; p = a; ${"q"} = b; }).b
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { }; p = a; ${"q"} = b; } ? z)
+(rec { a=1; b=2; c=3; d=4; e=5; f=6; g=7; h=8; i=9; j=10; k=11; l=12; m=13; n=14; o=15; __overrides = { z = 9; }; p = a; ${"q"} = b; }).z or 1
+let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); in b // { a3 = "x"; } // { z = 1; } // { a3 = "y"; a4 = "w"; }
+let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); c = b // { a3 = "x"; n = 1; }; in [ (c ? n) (b ? n) b.a3 c.a3 c.a4 (builtins.length (builtins.attrNames c)) (c == b) (c // { a3 = 3; } == b // { n = 1; }) (c ? m) ]
+let b = builtins.listToAttrs (builtins.genList (i: { name = "a${toString i}"; value = i; }) 40); c = b // { n = 1; }; d = c // { a1 = 0; }; in [ (removeAttrs d [ "a2" "n" ]) (builtins.intersectAttrs { n = 0; a1 = 0; a2 = 0; q = 0; } d) c.a1 (({ n, a1, ... }: [ n a1 ]) d) ]
+
+# A call that needs its own result.
+let r = builtins.genList (i: builtins.elemAt r i) 2; in r
+let r = map (i: builtins.elemAt r 0) [ 1 ]; in r
+let r = builtins.mapAttrs (n: v: r.${n}) { a = 1; }; in r
+let r = builtins.zipAttrsWith (n: v: r.${n}) [ { a = 1; } ]; in r.a
+let r = builtins.listToAttrs [ { name = "a"; value = r.a; } ]; in r

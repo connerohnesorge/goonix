@@ -5,6 +5,8 @@
 package eval
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/parser"
@@ -119,7 +121,7 @@ func builtinRemoveAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 			out = append(out, a)
 		}
 	}
-	return Attrs(&AttrSet{out}), nil
+	return Attrs(&AttrSet{attrs: out}), nil
 }
 
 // builtinListToAttrs keeps the first of two equal names. Nix does not look for
@@ -178,7 +180,7 @@ func builtinIntersectAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 			out = append(out, *right.Attrs().Get(a.Sym))
 		}
 	}
-	return Attrs(&AttrSet{out}), nil
+	return Attrs(&AttrSet{attrs: out}), nil
 }
 
 func builtinCatAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -211,12 +213,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Attr, set.Attrs().Len())
-	for i, a := range set.Attrs().All() {
-		name := Str(ev.symbolName(a.Sym), pos)
-		out[i] = Attr{Sym: a.Sym, Value: lazyCall(args[0], pos, name, a.Value)}
-	}
-	return Attrs(&AttrSet{out}), nil
+	return lazyAttrs(&callThunk{f: args[0], pos: pos, attrs: set.Attrs().All()}), nil
 }
 
 func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -237,12 +234,11 @@ func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 			values[a.Sym] = append(values[a.Sym], a.Value)
 		}
 	}
-	out := make([]Attr, 0, len(values))
-	for sym, vs := range values {
-		name := Str(ev.symbolName(sym), pos)
-		out = append(out, Attr{Sym: sym, Value: lazyCall(args[0], pos, name, List(vs...))})
+	lists := make([]Attr, 0, len(values))
+	for _, sym := range slices.Sorted(maps.Keys(values)) {
+		lists = append(lists, Attr{Sym: sym, Value: List(values[sym]...)})
 	}
-	return Attrs(newAttrSet(out)), nil
+	return lazyAttrs(&callThunk{f: args[0], pos: pos, attrs: lists}), nil
 }
 
 // builtinFunctionArgs gives the names that a function takes from a set, and
@@ -258,7 +254,7 @@ func builtinFunctionArgs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		if formals := f.Lambda().Expr.Formals; formals != nil {
 			for i := range formals.Params {
 				p := &formals.Params[i]
-				out.Attrs().put(Attr{Sym: ev.symbol(p.Sym, p.Name), Value: Bool(p.Default != nil), Pos: p.P})
+				out.Attrs().put(Attr{Sym: Symbol(p.Sym), Value: Bool(p.Default != nil), Pos: p.P})
 			}
 		}
 	case VKBuiltin, VKPartialBuiltin:
