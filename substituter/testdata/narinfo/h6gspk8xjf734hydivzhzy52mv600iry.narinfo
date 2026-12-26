@@ -1,0 +1,10 @@
+StorePath: /nix/store/h6gspk8xjf734hydivzhzy52mv600iry-aws-c-cal-0.6.15
+URL: nar/0hj90mli5ghdi37x0jwyvrx5swy88k6gpkfj1jxfh57w7k318a31.nar.xz
+Compression: xz
+FileHash: sha256:0hj90mli5ghdi37x0jwyvrx5swy88k6gpkfj1jxfh57w7k318a31
+FileSize: 33412
+NarHash: sha256:1msx3p267g3llhf562ldl6yh7b9jmly5p50rdapygndq3rx3g3zp
+NarSize: 147096
+References: 5m9amsvvh2z8sl7jrnc87hzy21glw6k1-glibc-2.40-66 h6gspk8xjf734hydivzhzy52mv600iry-aws-c-cal-0.6.15 q38lw2yxi6xxqm24fjrsr9jabm08kp3c-aws-c-common-0.9.27 qzn96phpnb6c56mlqa1424hfgf5hp67s-openssl-3.3.3
+Deriver: kzg0iv47d9pxf9bs2ql70gi9xglmhjkm-aws-c-cal-0.6.15.drv
+Sig: cache.nixos.org-1:YvGCCcL0OL/8ER68Cu/1B4SnxPg7t0FbPHPu+JOL2d1myUD9PhhXje/JLdZ5inIpsPnNq5AYqDKr/51fNzOvCg==

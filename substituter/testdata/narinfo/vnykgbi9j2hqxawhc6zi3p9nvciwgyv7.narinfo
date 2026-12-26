@@ -1,0 +1,11 @@
+StorePath: /nix/store/vnykgbi9j2hqxawhc6zi3p9nvciwgyv7-go1.23.8.src.tar.gz
+URL: nar/0k9wpmbr31gcfxpghyq7dqa5amqa3l42ppqwg3x5rlzc6121ydsw.nar.xz
+Compression: xz
+FileHash: sha256:0k9wpmbr31gcfxpghyq7dqa5amqa3l42ppqwg3x5rlzc6121ydsw
+FileSize: 27826368
+NarHash: sha256:0p8mvwlz3mivh2p3yzvnk4sxwkz3zhczjsafdzy84yyg0aalykkk
+NarSize: 28182888
+References: 
+Deriver: d3zbxwbx11pinm0z87zb2qbzw3k0wb8b-go1.23.8.src.tar.gz.drv
+Sig: cache.nixos.org-1:7bUOxYAeLEAo8XryjfMTeEh82ptT8yBRRUgzSREsyg8GcFyHepV/AJsAW0u9vn4MNGw/H4AXCfaeqOPozey7Bw==
+CA: fixed:sha256:1m1hb7qwdmlnpfjqgabxb12b8bsh53kg9wrs537f6md2gviz388c

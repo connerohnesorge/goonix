@@ -1,0 +1,10 @@
+StorePath: /nix/store/yajrv8lpsmrypm6ra5sf82whpn1gjqm3-libXau-1.0.11
+URL: nar/025hqw7mq4mygj5cxzmx6l66disnfh8n012zq5q3vsv7awbgknbf.nar.xz
+Compression: xz
+FileHash: sha256:025hqw7mq4mygj5cxzmx6l66disnfh8n012zq5q3vsv7awbgknbf
+FileSize: 7824
+NarHash: sha256:1k34y947r3jqrwv1himkwnzlc3lnxplsr8ry99hygd7m53rfq607
+NarSize: 23992
+References: 5m9amsvvh2z8sl7jrnc87hzy21glw6k1-glibc-2.40-66 yajrv8lpsmrypm6ra5sf82whpn1gjqm3-libXau-1.0.11
+Deriver: xxam5zl60ywya7fr6pxswvf4c3f0ns6d-libXau-1.0.11.drv
+Sig: cache.nixos.org-1:Pm9BS1nus32mObIVl7NBw5mCc8HYrmUOvs7lpysZNsuLEMr3X2Vrk5ACIMVno9tN6vFQxJZO8ofpZNstq9DACg==

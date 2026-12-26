@@ -33,7 +33,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Printing | `goonix eval` with `--json`, `--xml` and `--raw` matches Nix in output and exit code on about 100 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
-| Binary cache | Downloads and verifies closures from cache.nixos.org | `substituter` |
+| Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
 
 ## Known gaps
 
@@ -49,7 +49,8 @@ on macOS, and newer versions of Nix or nixpkgs.
   is 1000 and not 100, and `PATH`, `HOME` and `NIX_STORE` from the derivation are
   overridden.
 - There is no setting that turns the sandbox off.
-- Cache URLs with a query string do not work.
+- A cache has to sign every path. Nix takes a content-addressed path without a
+  signature.
 - Mercurial fetches run `hg`, and are not compared with Nix. Git fetches run
   `git`.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.

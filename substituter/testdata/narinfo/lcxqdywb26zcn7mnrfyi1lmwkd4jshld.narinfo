@@ -1,0 +1,10 @@
+StorePath: /nix/store/lcxqdywb26zcn7mnrfyi1lmwkd4jshld-gawk-5.4.2
+URL: nar/1f3i7hs9nl52vyddhybx17k2zld5h3bs21zzqxprigmdfc94dw25.nar.zst
+Compression: zstd
+FileHash: sha256:1961nlrw9a8kmw45wnfkrq9b8sgadm4x0la4dni519acdqxy6n97
+FileSize: 779349
+NarHash: sha256:1f3i7hs9nl52vyddhybx17k2zld5h3bs21zzqxprigmdfc94dw25
+NarSize: 3780088
+References: lcxqdywb26zcn7mnrfyi1lmwkd4jshld-gawk-5.4.2 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94
+Deriver: 9yhdfawjqnmsm4g3g4ax16hwdg9p0r1c-gawk-5.4.2.drv
+Sig: cache.nixos.org-1:0wl/a/sZ0KQwT6skerXUDuvI5bIjtjZ4uM0PfRFZhVW9EFSoNobtc9NmLHbFeqld/uxqQ0TStXkiRlALShN3AQ==

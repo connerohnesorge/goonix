@@ -1,0 +1,10 @@
+StorePath: /nix/store/xpr2di452kmp3a60inpzr51drpfd9gxw-gcc-wrapper-16.2.0
+URL: nar/0jyik0l6kwb9cgxq7ixdj247skkk31drfacqxwcj3b88glclvcy0.nar.zst
+Compression: zstd
+FileHash: sha256:0wgh6h2ncd3myimsrrxyyk1v5qriz6fqacpx65pqv0970hs4zwi3
+FileSize: 12206
+NarHash: sha256:0jyik0l6kwb9cgxq7ixdj247skkk31drfacqxwcj3b88glclvcy0
+NarSize: 74272
+References: 9fwsa66s0pgwa97xhv88il8q4kfcxkx4-expand-response-params aih44c2xj5cqm0w99va9d1l4105ks0sp-glibc-2.44-94-dev gjb2z7ank9xbraf6q0yqbq17s2dily6s-gcc-16.2.0-lib gy9j069b6yffmciz0b89cp9ad2adnx51-glibc-2.44-94-bin m7jirv8x3x7v6sipqjpr48xym780j0ka-gnugrep-3.12 nxfbwx2pxbqrpslgm59jl1gchsp15ki5-gcc-16.2.0 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94 q6644a4ymkpgp11byxyl1l43l2rljz8b-coreutils-9.12 q76h188d5hfmxkqxkavljz0vl482sq7p-bash-5.3p20 xpr2di452kmp3a60inpzr51drpfd9gxw-gcc-wrapper-16.2.0 yrfxs4aqh1incmyndwblcpdys4aiqb7r-binutils-wrapper-2.46.1
+Deriver: 3r3dvxxb7n6hkqwd7h8zq39xpy4rvbgk-gcc-wrapper-16.2.0.drv
+Sig: cache.nixos.org-1:XyEwsfVSvvAe2kMtSuAswqzqewgQepb2PjWdYSq/bMfWRaet2izOmztxfyM5IYDURBQqPdzqf7JeMKA4xqhaDg==
