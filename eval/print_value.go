@@ -224,34 +224,24 @@ func (ev *Evaluator) sortedNames(set *AttrSet) []string {
 // ForceDeep evaluates v and everything in it, like nix-instantiate --strict
 // and builtins.deepSeq. A set or list that contains itself is no problem.
 func (ev *Evaluator) ForceDeep(v *Value) error {
-	return ev.forceDeep(v, map[any]bool{})
+	return ev.forceDeep(v, map[*Value]bool{})
 }
 
-func (ev *Evaluator) forceDeep(v *Value, seen map[any]bool) error {
+func (ev *Evaluator) forceDeep(v *Value, seen map[*Value]bool) error {
 	v, err := ev.forceValue(v)
 	if err != nil {
 		return err
 	}
-	switch v.Kind {
-	case VKList:
-		if len(v.List) == 0 {
-			return nil
+	if v.Kind != VKList && v.Kind != VKAttrs || seen[v] {
+		return nil
+	}
+	seen[v] = true
+	for _, el := range v.List {
+		if err := ev.forceDeep(el, seen); err != nil {
+			return err
 		}
-		key := listKey{&v.List[0], len(v.List)}
-		if seen[key] {
-			return nil
-		}
-		seen[key] = true
-		for _, el := range v.List {
-			if err := ev.forceDeep(el, seen); err != nil {
-				return err
-			}
-		}
-	case VKAttrs:
-		if seen[v.Attrs] {
-			return nil
-		}
-		seen[v.Attrs] = true
+	}
+	if v.Kind == VKAttrs {
 		for _, sym := range sortedSyms(v.Attrs) {
 			if err := ev.forceDeep(v.Attrs.Binds[sym].unforced(), seen); err != nil {
 				return err

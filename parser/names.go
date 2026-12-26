@@ -69,12 +69,13 @@ func (n namer) expr(e Expr) {
 		}
 	case *Call:
 		n.expr(e.Fun)
-		if len(e.Args) == 2 && comparePos(e.Args[0].Pos(), e.Args[1].Pos()) > 0 {
-			// a > b is __lessThan b a.
-			n.exprs(e.Args[1], e.Args[0])
-			return
+		args := e.Args
+		if len(args) >= 2 && comparePos(args[0].Pos(), args[1].Pos()) > 0 {
+			// a > b is __lessThan b a, and (a > b) c is __lessThan b a c.
+			n.exprs(args[1], args[0])
+			args = args[2:]
 		}
-		n.exprs(e.Args...)
+		n.exprs(args...)
 	case *With:
 		n.exprs(e.Attrs, e.Body)
 	case *If:
