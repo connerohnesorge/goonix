@@ -76,8 +76,11 @@ type sandboxBind struct {
 // start. The descriptor closes without it when the builder starts.
 type sandboxFailure struct {
 	// NoNamespaces is set when this system does not let goonix make a sandbox.
-	NoNamespaces bool   `json:"noNamespaces"`
-	Message      string `json:"message"`
+	NoNamespaces bool `json:"noNamespaces"`
+	// NoBuilder is set when the sandbox is there and the builder is not, or is
+	// no program.
+	NoBuilder bool   `json:"noBuilder"`
+	Message   string `json:"message"`
 }
 
 // runSandboxed runs the builder in its own user, mount, process, network, IPC
@@ -200,6 +203,10 @@ func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 		if fail.NoNamespaces {
 			return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
 		}
+		if fail.NoBuilder {
+			fmt.Fprintf(log, "error: %s\n", fail.Message)
+			return builderFailure("failed with exit code 1")
+		}
 		return errors.New(fail.Message)
 	}
 	return errors.Join(encodeErr, readErr, builderExitError(err))
@@ -249,9 +256,9 @@ func builderExitError(err error) error {
 		return err
 	}
 	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return fmt.Errorf("builder failed due to signal %d (%s)", ws.Signal(), ws.Signal())
+		return builderFailure(fmt.Sprintf("failed due to signal %d (%s)", ws.Signal(), signalText(ws.Signal())))
 	}
-	return fmt.Errorf("builder failed with exit code %d", exit.ExitCode())
+	return builderFailure(fmt.Sprintf("failed with exit code %d", exit.ExitCode()))
 }
 
 // writeSandboxFiles creates the directories and plain files of the builder's
@@ -552,4 +559,11 @@ func makeRaw(fd int) error {
 	term.Cflag &^= unix.CSIZE | unix.PARENB
 	term.Cflag |= unix.CS8
 	return unix.IoctlSetTermios(fd, unix.TCSETS, term)
+}
+
+// signalText is what the C library calls sig. Go has the same words in lower
+// case.
+func signalText(sig syscall.Signal) string {
+	s := sig.String()
+	return strings.ToUpper(s[:1]) + s[1:]
 }

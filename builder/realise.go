@@ -69,11 +69,20 @@ func (b *Builder) newRealiser() (*realiser, error) {
 	}, nil
 }
 
-// run makes every output of drvPath valid.
-func (r *realiser) run(drvPath string) error {
+// run makes the outputs of targets valid.
+func (r *realiser) run(targets []Target) error {
 	ctx, stop := context.WithCancelCause(context.Background())
 	defer stop(nil)
-	return r.realise(ctx, stop, drvPath, nil)
+	var wg sync.WaitGroup
+	for _, t := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = r.realise(ctx, stop, t.DrvPath, t.Outputs)
+		}()
+	}
+	wg.Wait()
+	return context.Cause(ctx)
 }
 
 func (r *realiser) goal(drvPath string) *goal {

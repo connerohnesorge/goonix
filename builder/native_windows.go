@@ -118,7 +118,7 @@ func spawnNative(ctx context.Context, sp *nativeSpawn) error {
 	_ = windows.TerminateJobObject(job, 1)
 	if werr != nil {
 		if ee, ok := werr.(*exec.ExitError); ok {
-			return fmt.Errorf("builder failed with exit code %d", ee.ExitCode())
+			return builderFailure(fmt.Sprintf("failed with exit code %d", ee.ExitCode()))
 		}
 		return werr
 	}

@@ -73,7 +73,7 @@ func enterSandbox(in *os.File) sandboxFailure {
 		time.Sleep(10 * time.Millisecond)
 		err = syscall.Exec(spec.Builder, spec.Args, spec.Env)
 	}
-	return sandboxFailure{Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
+	return sandboxFailure{NoBuilder: true, Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
 }
 
 // refusedError is the refusal of something that every sandbox needs. Systems

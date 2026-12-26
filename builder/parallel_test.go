@@ -10,12 +10,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/connerohnesorge/goonix/builder"
+	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -139,5 +144,84 @@ func TestManyInputs(t *testing.T) {
 	defer func() { _ = unix.Setrlimit(unix.RLIMIT_NOFILE, &before) }()
 	if _, got := buildTogether(t, "max-jobs = 4", scripts...); got.err != "" {
 		t.Error(got.err)
+	}
+}
+
+// Build takes several derivations, and only the outputs that are wanted.
+func TestBuildTargets(t *testing.T) {
+	if !userMountNSAvailable() {
+		t.Skip("no user namespaces")
+	}
+	t.Setenv("NIX_CONF_DIR", t.TempDir())
+	st, err := local.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const script = `args = [ "-c" "for o in $outputs; do eval echo built '>' \\$$o; done" ]`
+	ev := eval.NewEvaluator().WithEffects(storeEffects(st))
+	instantiate := func(name, attrs string) (string, map[string]string) {
+		t.Helper()
+		expr, err := parser.ParseString(`builtins.derivationStrict { name = "` + name + `"; system = "x86_64-linux"; builder = "/bin/sh"; ` + attrs + `; }`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, err := ev.EvalWithBuiltins(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drvPath, err := eval.ForceStrictDrvPath(ev, val)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeRegisteredClosure(st, ev, drvPath, map[string]bool{}); err != nil {
+			t.Fatal(err)
+		}
+		d, _ := ev.RegisteredDerivation(drvPath)
+		outs, err := store.LogicalOutputPaths(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return drvPath, outs
+	}
+	one, oneOuts := instantiate("one", `outputs = [ "out" ]; `+script)
+	two, twoOuts := instantiate("two", `outputs = [ "out" "dev" ]; `+script)
+	bad, _ := instantiate("bad", `args = [ "-c" "exit 1" ]`)
+	content := func(p string) string {
+		t.Helper()
+		if ok, err := st.HasPath(p); err != nil {
+			t.Fatal(err)
+		} else if !ok {
+			return "not valid"
+		}
+		text, err := os.ReadFile(local.PhysicalPath(st.Root, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(text))
+	}
+
+	b := &builder.Builder{Store: st, Config: builder.Config{Substituter: &fakeSubstituter{have: map[string]string{twoOuts["dev"]: "cached"}}}}
+	if err := b.Build(builder.Target{DrvPath: one}, builder.Target{DrvPath: two, Outputs: []string{"dev"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{content(oneOuts["out"]), content(twoOuts["dev"]), content(twoOuts["out"])}; !slices.Equal(got, []string{"built", "cached", "not valid"}) {
+		t.Errorf("one.out, two.dev and two.out are %q", got)
+	}
+	// Both ask for the same derivation.
+	if err := b.Build(builder.Target{DrvPath: two}, builder.Target{DrvPath: two, Outputs: []string{"out"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := content(twoOuts["out"]); got != "built" {
+		t.Errorf("two.out is %q", got)
+	}
+	if got := builder.ExitStatus(b.Build(builder.Target{DrvPath: one}, builder.Target{DrvPath: bad})); got != 100 {
+		t.Errorf("a failed target gives exit status %d", got)
+	}
+	if got := builder.ExitStatus(b.Build(builder.Target{DrvPath: one, Outputs: []string{"doc"}})); got != 1 {
+		t.Errorf("an output that is not there gives exit status %d", got)
+	}
+	if got := builder.ExitStatus(b.Build()); got != 0 {
+		t.Errorf("no targets give exit status %d", got)
 	}
 }

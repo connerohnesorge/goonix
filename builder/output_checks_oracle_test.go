@@ -86,6 +86,18 @@ var checkCases = map[string]struct {
 	"fixed directory":  {attrs: `builder = "${PROBE}"; args = [ "directory" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 	"fixed right hash": {attrs: `args = [ "-c" "echo -n > $out" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 
+	"builder fails":           {attrs: `args = [ "-c" "echo > $out; exit 3" ];`},
+	"builder is killed":       {attrs: `args = [ "-c" "kill -9 $$" ];`},
+	"builder crashes":         {attrs: `args = [ "-c" "kill -SEGV $$" ];`},
+	"builder is not there":    {attrs: `builder = "/nope";`},
+	"builder is no program":   {attrs: `builder = top;`},
+	"builder is unknown":      {attrs: `builder = "builtin:nope";`},
+	"fixed builder fails":     {attrs: `args = [ "-c" "exit 3" ]; outputHashAlgo = "sha256"; outputHash = hash;`},
+	"fixed builder not there": {attrs: `builder = "/nope"; outputHashAlgo = "sha256"; outputHash = hash;`},
+	"input fails":             {attrs: `args = [ "-c" "echo > $out" ]; input = (builtins.derivationStrict (base // { name = "input"; args = [ "-c" "exit 3" ]; })).out;`},
+	"input has wrong hash": {attrs: `args = [ "-c" "echo > $out" ];
+	  input = (builtins.derivationStrict (base // { name = "input"; args = [ "-c" "echo > $out" ]; outputHashAlgo = "sha256"; outputHash = hash; })).out;`},
+
 	"graph": {attrs: `args = [ "-c" "read -r a < graph; while read -r l; do echo $l; done < graph > $out; while read -r l; do echo $l; done < drvs >> $out" ];
 	  exportReferencesGraph = [ "graph" top "drvs" topDrv ];`},
 	"graph of a file in a path": {attrs: `args = [ "-c" "while read -r l; do echo $l; done < graph > $out" ]; exportReferencesGraph = [ "graph" "${top}/x" ];`},
@@ -137,6 +149,8 @@ func checkExpr(attrs string) string {
 type builtPaths struct {
 	info map[string]string
 	err  string
+	// status is the exit status of nix-store --realise, or of goonix for it.
+	status int
 }
 
 // TestOutputChecksMatchNix builds each of checkCases with Nix and with goonix.
@@ -187,6 +201,9 @@ func TestOutputChecksMatchNix(t *testing.T) {
 				if got.err == "" || !strings.Contains(want.err, got.err) {
 					t.Fatalf("goonix: %s\nnix: %s", got.err, want.err)
 				}
+				if got.status != want.status {
+					t.Errorf("exit status %d, and %d from Nix for: %s", got.status, want.status, want.err)
+				}
 				return
 			}
 			if !maps.Equal(got.info, want.info) {
@@ -216,7 +233,11 @@ func nixBuiltPaths(lay oracle.Layout, root, expr, config, features string) (buil
 	drv, _, _ = strings.Cut(strings.TrimSpace(drv), "!")
 	outs, msg, err := run("nix-store", append(append(oracle.UnprivilegedBuildArgs(), more...), "--realise", drv)...)
 	if err != nil {
-		return builtPaths{err: plainWords(msg)}, nil
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return builtPaths{}, err
+		}
+		return builtPaths{err: plainWords(msg), status: exit.ExitCode()}, nil
 	}
 	raw, msg, err := run("nix", append([]string{"--extra-experimental-features", "nix-command", "path-info", "--json"}, strings.Fields(outs)...)...)
 	if err != nil {
@@ -265,11 +286,12 @@ func goonixBuiltPaths(t *testing.T, root, expr string, sub builder.Substituter, 
 	}
 	b := &builder.Builder{Store: st, Config: builder.Config{Substituter: sub}}
 	if err := b.BuildRealisation(drvPath); err != nil {
+		status := builder.ExitStatus(err)
 		// goonix says which derivation it was building before Nix's words.
 		for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
 			err = inner
 		}
-		return builtPaths{err: plainWords(err.Error())}
+		return builtPaths{err: plainWords(err.Error()), status: status}
 	}
 	gd, _ := ev.RegisteredDerivation(drvPath)
 	outs, err := store.LogicalOutputPaths(gd)
