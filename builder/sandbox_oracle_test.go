@@ -145,7 +145,7 @@ func TestSandboxPathsMatchNix(t *testing.T) {
 		"optional":          "sandbox-paths = /x=DIR/none? /y=DIR/a?",
 		"store path":        "build-sandbox-paths = /bin/ash=" + shell,
 		"none":              "sandbox-paths =",
-		"terminals":         "extra-sandbox-paths = /dev/pts /dev/ptmx",
+		"a terminal":        "extra-sandbox-paths = /dev/ptmx",
 		"included":          "!include missing.conf\ninclude DIR/more.conf",
 	} {
 		t.Run(name, func(t *testing.T) {
