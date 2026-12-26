@@ -56,8 +56,9 @@ type jsonPrinter struct {
 	printing map[any]bool // the sets and lists around the current value
 
 	// invalid is the first string that is not UTF-8. Nix evaluates everything
-	// before it writes, so an evaluation error counts more, and out ends
-	// where the string would start.
+	// before it writes, so an evaluation error counts more. out then ends
+	// where the string starts. Nix also prints the start of a string that is
+	// longer than 500 bytes.
 	invalid error
 }
 

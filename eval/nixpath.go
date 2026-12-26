@@ -15,6 +15,7 @@
 package eval
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -104,6 +105,25 @@ func (np *NixPath) Entries() [][2]string {
 	return out
 }
 
+// WorkingDir is the working directory without symlinks. os.Getwd trusts $PWD,
+// which has them.
+func WorkingDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// AbsPath makes a path from the command line absolute, as Nix does.
+func AbsPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	dir, err := WorkingDir()
+	return filepath.Join(dir, path), err
+}
+
 // FindFile resolves <name> against the search path, as Nix's
 // EvalState::findFile does.
 func (np *NixPath) FindFile(name string) (string, error) {
@@ -128,12 +148,9 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 		default:
 			continue
 		}
-		if c == "" {
-			c = "."
-		}
-		if _, err := os.Stat(c); err == nil {
+		if _, err := os.Stat(cmp.Or(c, ".")); err == nil {
 			// -I takes a directory relative to the working directory.
-			return filepath.Abs(c)
+			return AbsPath(c)
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {

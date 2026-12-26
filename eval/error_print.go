@@ -168,7 +168,14 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 			case "null":
 				return Null()
 			}
-			if b, ok := ev.globalBuiltin(e.Name); ok && !b.Nullary {
+			if b, ok := ev.globalBuiltin(e.Name); ok {
+				if b.Nullary {
+					v, err := b.Fn(ev, parser.Pos{}, nil)
+					if err != nil {
+						return nil
+					}
+					return v
+				}
 				return &Value{Kind: VKBuiltin, Builtin: b}
 			}
 			return nil

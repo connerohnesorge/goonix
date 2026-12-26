@@ -26,7 +26,7 @@ func runIn(t *testing.T, dir, stdin, bin string, args ...string) cliResult {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(oracle.Layout{}.HermeticEnv(), "NIX_PATH=", asCommand+"=1", "GOCOVERDIR="+os.Getenv("GOCOVERDIR"))
+	cmd.Env = append(oracle.Layout{}.HermeticEnv(), "NIX_PATH=", "PWD="+dir, asCommand+"=1", "GOCOVERDIR="+os.Getenv("GOCOVERDIR"))
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -68,7 +68,7 @@ func evalFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for link, target := range map[string]string{"link.nix": "sub/link2.nix", "sub/link2.nix": "../sub/real/f.nix", "linkdir": "one"} {
+	for link, target := range map[string]string{"link.nix": "sub/link2.nix", "sub/link2.nix": "../sub/real/f.nix", "linkdir": "one", "deep": "sub/real", "loop.nix": "loop.nix"} {
 		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -136,6 +136,12 @@ var evalCases = [][]string{
 	// Symlinks. Relative paths start from where a file really is.
 	{"link.nix", "-A", "here"},
 	{"linkdir"},
+	{"linkdir/"},
+	{"-E", `import "${toString ./.}/linkdir/"`},
+	{"-E", `import "${toString ./.}/linkdir/."`},
+	{"-E", `import "${toString ./.}/one/which.nix/"`},
+	{"-E", `import "${toString ./.}/deep/../one/which.nix"`},
+	{"-E", "import ./loop.nix"},
 	{"-E", "(import ./link.nix).here"},
 	{"-E", "import ./linkdir/which.nix"},
 
@@ -178,6 +184,13 @@ var evalCases = [][]string{
 	{"-A", "--arg", "-E", `{ "--arg" = 1; }`},
 	{"--", "-E", "1"},
 	{"-E", "--", "-1"},
+	{"value.nix", "--", "-A", "a"},
+	{"value.nix", "--", "-I", "."},
+	{"value.nix", "--", "--"},
+	{"one", "--argstr", "x", "-O2"},
+	{"one", "--argstr", "x", "-Iab"},
+	{"one", "--argstr", "x", "--"},
+	{"-A", "-E", "-E", `{ "-E" = 1; }`},
 	{"-AE", "a", "{ a = 1; }"},
 	{"-EA", "a", "{ a = 1; }"},
 	{"-A=a", "-E", `{ "=a" = 1; }`},
@@ -259,6 +272,8 @@ var printCases = []string{
 	`builtins.functionArgs ({ a, b ? 1 }: 1)`,
 	`builtins.unsafeGetAttrPos "a" (import ./value.nix)`,
 	"derivation",
+	"[ __storeDir __langVersion ]",
+	"builtins.functionArgs derivation",
 	"{ d = derivation; }",
 	"builtins.foldl' (a: b: [ a ]) 1 (builtins.genList (x: x) 12000)",
 	`{ a = 1; b = throw "message"; c = 2; }`,
@@ -350,5 +365,18 @@ func TestEvalRawMatchesNix(t *testing.T) {
 				t.Errorf("goonix %+v, Nix %+v", got, want)
 			}
 		})
+	}
+}
+
+// The working directory counts without symlinks, whatever $PWD says.
+func TestEvalInLinkedDirectoryMatchesNix(t *testing.T) {
+	oracle.RequireNix224(t)
+	dir := evalFixture(t)
+	for _, args := range [][]string{
+		{"-E", "toString ./."},
+		{"f.nix", "-A", "here"},
+		{"-I", "here=", "-E", "<here>"},
+	} {
+		compareEval(t, goonixBinary(t), filepath.Join(dir, "deep"), append([]string{"--xml"}, args...))
 	}
 }

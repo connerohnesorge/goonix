@@ -246,6 +246,7 @@ func (ev *Evaluator) importPathArg(v *Value, pos parser.Pos) (string, error) {
 // in the file start from where the file really is, and adds default.nix to a
 // directory.
 func resolveImportPath(path string) string {
+	path = filepath.Clean(path)
 	for range 1000 {
 		target, err := os.Readlink(path)
 		if err != nil {
@@ -254,7 +255,7 @@ func resolveImportPath(path string) string {
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(path), target)
 		}
-		path = target
+		path = filepath.Clean(target)
 	}
 	if st, err := os.Stat(path); err == nil && st.IsDir() {
 		return filepath.Join(path, "default.nix")
@@ -2752,6 +2753,10 @@ func builtinFunctionArgs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 			}
 		}
 	case VKBuiltin, VKPartialBuiltin:
+		if f.Builtin != nil && f.Builtin.Name == "derivation" {
+			// In Nix this one is a function in derivation.nix.
+			out.Attrs.Binds[ev.Intern.Intern("outputs")] = &AttrBinding{Value: Bool(true), Pos: derivationPos(30, 14)}
+		}
 	default:
 		return nil, evalErr(pos, "'functionArgs' requires a function")
 	}

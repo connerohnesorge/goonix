@@ -86,20 +86,27 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 		"--help":                        {0, func([]string) error { return flag.ErrHelp }},
 	}
 	maps.Copy(all, flags)
-	args = splitShortFlags(args)
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
+	// After -- Nix still takes flags, but none that have a value.
+	afterDashes := false
+	for len(args) > 0 {
+		if !afterDashes && args[0] == "--" {
+			afterDashes = true
+			args = args[1:]
+			continue
+		}
+		args = splitShortFlags(args)
+		arg := args[0]
+		args = args[1:]
 		spec, ok := all[arg]
 		switch {
-		case ok:
-			values := args[i+1:]
-			if len(values) < spec.values {
-				return nil, usagef("flag '%s' requires %d argument(s), but only %d were given", arg, spec.values, len(values))
+		case ok && (!afterDashes || spec.values == 0):
+			if len(args) < spec.values {
+				return nil, usagef("flag '%s' requires %d argument(s), but only %d were given", arg, spec.values, len(args))
 			}
-			if err := spec.set(values[:spec.values]); err != nil {
+			if err := spec.set(args[:spec.values]); err != nil {
 				return nil, err
 			}
-			i += spec.values
+			args = args[spec.values:]
 		case arg == "-":
 			a.stdin = true
 		case strings.HasPrefix(arg, "-"):
@@ -117,27 +124,21 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 	return a, nil
 }
 
-// splitShortFlags turns -Ipath into -I path. That stops at the first --, which
-// has no other meaning here, as in Nix.
+// splitShortFlags splits the first of args if it is several flags in one: -EA
+// is -E -A, and -I/path is -I /path. The others may be values of that flag.
 func splitShortFlags(args []string) []string {
-	var out []string
-	for i, arg := range args {
-		if arg == "--" {
-			return append(out, args[i+1:]...)
-		}
-		if len(arg) < 3 || arg[0] != '-' || !isLetter(arg[1]) {
-			out = append(out, arg)
-			continue
-		}
-		for len(arg) > 1 && isLetter(arg[1]) {
-			out = append(out, arg[:2])
-			arg = "-" + arg[2:]
-		}
-		if len(arg) > 1 {
-			out = append(out, arg[1:])
-		}
+	arg := args[0]
+	if len(arg) < 3 || arg[0] != '-' || !isLetter(arg[1]) {
+		return args
 	}
-	return out
+	var split []string
+	for arg = arg[1:]; arg != "" && isLetter(arg[0]); arg = arg[1:] {
+		split = append(split, "-"+arg[:1])
+	}
+	if arg != "" {
+		split = append(split, arg)
+	}
+	return append(split, args[1:]...)
 }
 
 func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
@@ -156,7 +157,7 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 func (a *exprArgs) configure(ev *eval.Evaluator) (*eval.Evaluator, error) {
 	ev = ev.WithExperimental(strings.Fields(a.features)...)
 	ev.NixPath.PrependPaths(a.search...)
-	cwd, err := os.Getwd()
+	cwd, err := eval.WorkingDir()
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +238,7 @@ func evalFile(ev *eval.Evaluator, file string) (*eval.Value, error) {
 	if name, ok := strings.CutPrefix(file, "<"); ok && len(file) > 2 && strings.HasSuffix(name, ">") {
 		path, err = ev.NixPath.FindFile(strings.TrimSuffix(name, ">"))
 	} else {
-		path, err = filepath.Abs(file)
+		path, err = eval.AbsPath(file)
 	}
 	if err != nil {
 		return nil, err
