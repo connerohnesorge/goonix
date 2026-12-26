@@ -66,7 +66,7 @@ func GitURLAttrs(raw string) (Attrs, error) {
 	out := Attrs{"type": "git"}
 	for name, value := range u.query {
 		switch name {
-		case "rev", "ref", "narHash", "keytype", "publicKey", "publicKeys":
+		case "rev", "ref", "keytype", "publicKey", "publicKeys":
 			out[name] = value
 		case "shallow", "submodules", "exportIgnore", "allRefs", "verifyCommit":
 			out[name] = value == "1"
@@ -110,6 +110,12 @@ type gitRepo struct {
 	dir string
 	// index replaces the index of the repository.
 	index string
+	// config is added to the configuration.
+	config [][2]string
+	// remote is for commands that talk to another repository. For the others,
+	// Git cannot do so: it would get the missing objects of a partial clone
+	// with the programs that the configuration of that clone names.
+	remote bool
 }
 
 // gitEnv is the environment for git: without the variables that point it at a
@@ -125,7 +131,8 @@ func gitEnv() []string {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	// A replacement object would change the contents of a pinned commit.
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "LC_ALL=C")
 }
 
 func (r gitRepo) command(args ...string) *exec.Cmd {
@@ -138,6 +145,18 @@ func (r gitRepo) command(args ...string) *exec.Cmd {
 	cmd.Env = gitEnv()
 	if r.index != "" {
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+r.index)
+	}
+	if !r.remote {
+		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
+	}
+	if len(r.config) > 0 {
+		// The user can have passed some in the same way.
+		n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+		for _, kv := range r.config {
+			cmd.Env = append(cmd.Env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, kv[1]))
+			n++
+		}
+		cmd.Env = append(cmd.Env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n))
 	}
 	return cmd
 }
@@ -350,11 +369,12 @@ func gitDownload(in Attrs, base, rev string, shallow, allRefs bool) (gitRepo, st
 	}
 	defer unlock()
 	repo := gitRepo{dir: dir}
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
-		// Without a dir in repo: git init makes it.
-		if _, err := (gitRepo{}).run(nil, "init", "--quiet", "--bare", "--", dir); err != nil {
-			return gitRepo{}, "", err
-		}
+	err = makeRepository(dir, func(dir string) error {
+		_, err := gitRepo{}.run(nil, "init", "--quiet", "--bare", "--", dir)
+		return err
+	})
+	if err != nil {
+		return gitRepo{}, "", err
 	}
 
 	ref, ok := in["ref"].(string)
@@ -389,7 +409,8 @@ func gitDownload(in Attrs, base, rev string, shallow, allRefs bool) (gitRepo, st
 	default:
 		spec = "+" + full + ":" + stored
 	}
-	_, fetchErr := repo.run(nil, append(args, "--", base, spec)...)
+	remote := gitRepo{dir: dir, remote: true}
+	_, fetchErr := remote.run(nil, append(args, "--", base, spec)...)
 	why := func(err error) error {
 		if fetchErr != nil {
 			return fmt.Errorf("%w\n%w", err, fetchErr)
@@ -416,9 +437,26 @@ func gitDownload(in Attrs, base, rev string, shallow, allRefs bool) (gitRepo, st
 	return repo, rev, nil
 }
 
+// makeRepository calls create for the directory of a cached repository, unless
+// it is there. If goonix is stopped before create returns, dir is not there.
+func makeRepository(dir string, create func(dir string) error) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	// The lock of dir keeps others away from this directory too.
+	part := dir + ".part"
+	if err := os.RemoveAll(part); err != nil {
+		return err
+	}
+	if err := create(part); err != nil {
+		return errors.Join(err, os.RemoveAll(part))
+	}
+	return os.Rename(part, dir)
+}
+
 // gitRemoteHead is the branch that HEAD names in the repository at url.
 func gitRemoteHead(url string) string {
-	out, err := gitRepo{}.run(nil, "ls-remote", "--symref", "--", url, "HEAD")
+	out, err := gitRepo{remote: true}.run(nil, "ls-remote", "--symref", "--", url, "HEAD")
 	line, _, _ := strings.Cut(out, "\n")
 	target, _, _ := strings.Cut(strings.TrimPrefix(line, "ref: "), "\t")
 	if err != nil || target == "" {
@@ -488,23 +526,15 @@ func (r gitRepo) export(rev string, exportIgnore bool, workTree, dest, tmp strin
 		_ = stdin.Close()
 	}()
 
-	var links []gitEntry
+	symlinks := links{}
 	objects := bufio.NewReader(stdout)
 	for _, e := range entries {
 		target := filepath.Join(dest, filepath.FromSlash(e.path))
 		switch {
 		case e.isFile():
-			perm := os.FileMode(0o644)
-			if e.mode == "100755" {
-				perm = 0o755
-			}
-			err = readObject(objects, func(r io.Reader) error { return writeNew(target, r, perm) })
+			err = readObject(objects, func(r io.Reader) error { return writeNew(target, r, e.mode == "100755") })
 		case e.isLink():
-			err = readObject(objects, func(r io.Reader) error {
-				b, err := io.ReadAll(r)
-				links = append(links, gitEntry{path: target, object: string(b)})
-				return err
-			})
+			err = readObject(objects, func(r io.Reader) error { return symlinks.read(e.path, r) })
 		case e.mode == "040000":
 			err = os.Mkdir(target, 0o755)
 		case e.mode == "160000":
@@ -517,13 +547,7 @@ func (r gitRepo) export(rev string, exportIgnore bool, workTree, dest, tmp strin
 			return nil, err
 		}
 	}
-	// Links come last, so that no file is written through one.
-	for _, l := range links {
-		if err := os.Symlink(l.object, l.path); err != nil {
-			return nil, err
-		}
-	}
-	return submodules, nil
+	return submodules, symlinks.make(dest)
 }
 
 func (e gitEntry) isFile() bool { return strings.HasPrefix(e.mode, "100") }
@@ -553,15 +577,6 @@ func readObject(r *bufio.Reader, use func(io.Reader) error) error {
 	}
 	_, err = r.Discard(1)
 	return err
-}
-
-func writeNew(target string, r io.Reader, perm os.FileMode) error {
-	f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, r)
-	return errors.Join(err, f.Close())
 }
 
 // tree lists the tree of rev, each directory before what is in it.
@@ -641,6 +656,19 @@ func (r gitRepo) attributesIndex(rev string, entries []gitEntry, workTree, tmp s
 	out.dir = filepath.Join(tmp, "attributes")
 	if _, err := (gitRepo{}).run(nil, "init", "--quiet", "--bare", "--", out.dir); err != nil {
 		return out, err
+	}
+	if info, err := r.line("rev-parse", "--git-path", "info/attributes"); err == nil {
+		if !filepath.IsAbs(info) {
+			info = filepath.Join(r.dir, info)
+		}
+		if b, err := os.ReadFile(info); err == nil {
+			if err := os.MkdirAll(filepath.Join(out.dir, "info"), 0o755); err != nil {
+				return out, err
+			}
+			if err := os.WriteFile(filepath.Join(out.dir, "info", "attributes"), b, 0o644); err != nil {
+				return out, err
+			}
+		}
 	}
 	for _, name := range sortedKeys(files) {
 		object, err := out.run(strings.NewReader(files[name]), "hash-object", "-w", "--stdin", "--no-filters")
@@ -807,6 +835,10 @@ func mountSubmodule(in Attrs, name, dest string) error {
 // moveInto replaces the empty directory name in dest by the directory src.
 func moveInto(src, dest, name string) error {
 	target := filepath.Join(dest, filepath.FromSlash(name))
+	// All of them are directories first, so that MkdirAll follows no link.
+	if err := realParents(dest, name); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
@@ -840,6 +872,26 @@ func resolveSubmoduleURL(origin, sub string) string {
 	}
 }
 
+// dirty tells if the index or the working tree has changes.
+func (r gitRepo) dirty() (bool, error) {
+	// Git compares a file with a filter, as Git LFS has one, by running the
+	// program that the configuration of the repository names. Nix runs none.
+	out, err := r.run(nil, "config", "--null", "--name-only", "--get-regexp", `^filter\.`)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return false, err
+	}
+	for _, name := range splitNUL(out) {
+		value := ""
+		if strings.HasSuffix(name, ".required") {
+			value = "false"
+		}
+		r.config = append(r.config, [2]string{name, value})
+	}
+	status, err := r.run(nil, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=all")
+	return status != "", err
+}
+
 // gitFromWorkTree writes the files that Git tracks in the working tree at dir
 // to dest, as they are now.
 func gitFromWorkTree(in Attrs, dir, dest string) error {
@@ -848,11 +900,10 @@ func gitFromWorkTree(in Attrs, dir, dest string) error {
 	if err != nil {
 		return err
 	}
-	status, err := repo.run(nil, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=all")
+	dirty, err := repo.dirty()
 	if err != nil {
 		return err
 	}
-	dirty := status != ""
 
 	submodules, _ := in.Bool("submodules")
 	mounts := map[string]bool{}
@@ -882,7 +933,8 @@ func gitFromWorkTree(in Attrs, dir, dest string) error {
 			continue
 		}
 		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(e.path)))
-		if err != nil || info.IsDir() {
+		if err != nil || info.IsDir() || realParents(dir, e.path) != nil {
+			dirty = true // for Git it can be clean, in a sparse checkout
 			continue
 		}
 		parts := strings.Split(e.path, "/")
@@ -896,16 +948,19 @@ func gitFromWorkTree(in Attrs, dir, dest string) error {
 			return err
 		}
 	}
+	symlinks := links{}
 	for _, e := range files {
-		target := filepath.Join(dest, filepath.FromSlash(e.path))
 		if e.mode == "040000" {
-			err = os.Mkdir(target, 0o755)
+			err = os.Mkdir(filepath.Join(dest, filepath.FromSlash(e.path)), 0o755)
 		} else {
-			err = copyFile(filepath.Join(dir, filepath.FromSlash(e.path)), target)
+			err = symlinks.copy(filepath.Join(dir, filepath.FromSlash(e.path)), dest, e.path)
 		}
 		if err != nil {
 			return err
 		}
+	}
+	if err := symlinks.make(dest); err != nil {
+		return err
 	}
 	for _, name := range sortedKeys(mounts) {
 		sub, err := Fetch(Attrs{"type": "git", "url": FileURL(filepath.Join(dir, filepath.FromSlash(name))), "submodules": true})
@@ -951,32 +1006,4 @@ func gitFromWorkTree(in Attrs, dir, dest string) error {
 		}
 	}
 	return nil
-}
-
-// copyFile copies a file or symbolic link.
-func copyFile(src, dest string) error {
-	info, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(src)
-		if err != nil {
-			return err
-		}
-		return os.Symlink(target, dest)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("file '%s' has an unsupported type", src)
-	}
-	f, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	perm := os.FileMode(0o644)
-	if info.Mode()&0o100 != 0 {
-		perm = 0o755
-	}
-	return writeNew(dest, f, perm)
 }

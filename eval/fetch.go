@@ -96,19 +96,14 @@ func builtinFetchTree(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 		if ev.xp == nil || !ev.xp["flakes"] {
 			return nil, evalErr(pos, "passing a string argument to 'fetchTree' requires the 'flakes' experimental feature")
 		}
-		if in, err = fetchURLInput(raw); err != nil {
+		if in, err = fetch.URLAttrs(raw); err != nil {
 			return nil, evalErr(pos, "%s", err)
 		}
 	}
 	if in["type"] == "indirect" {
-		if err := fetch.CheckNames(in, "indirect", []string{"id", "ref", "rev", "narHash"}); err != nil {
+		if in, err = lookupIndirect(in); err != nil {
 			return nil, evalErr(pos, "%s", err)
 		}
-		resolved, err := lookupFlakeInput(flakeInputFromAttrs(in))
-		if err != nil {
-			return nil, evalErr(pos, "%s", err)
-		}
-		in = resolved.fetchAttrs()
 	}
 	return ev.fetchTreeInput(pos, in, false)
 }
@@ -163,7 +158,7 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		raw = "file://" + raw
 	}
 	in["url"] = raw
-	tree, err := ev.fetchToStore(pos, in)
+	tree, err := ev.fetchToStore(pos, in, false)
 	if err != nil {
 		return nil, err
 	}
@@ -431,25 +426,6 @@ func (ev *Evaluator) fetchAttrs(pos parser.Pos, set *Value) (fetch.Attrs, error)
 	return in, nil
 }
 
-// fetchURLInput takes apart a flake reference in URL form.
-func fetchURLInput(raw string) (fetch.Attrs, error) {
-	scheme, _, _ := strings.Cut(raw, ":")
-	app, _, _ := strings.Cut(scheme, "+")
-	switch app {
-	case "git":
-		return fetch.GitURLAttrs(raw)
-	case "hg":
-		return fetch.HgURLAttrs(raw)
-	case "http", "https", "file", "tarball":
-		return fetch.CurlURLAttrs(raw)
-	}
-	parsed, err := parseFlakeRefString(raw)
-	if err != nil {
-		return nil, err
-	}
-	return flakeInputFromRef(parsed).fetchAttrs(), nil
-}
-
 func (in flakeInput) fetchAttrs() fetch.Attrs {
 	out := fetch.Attrs{}
 	for k, v := range in.attrs {
@@ -468,9 +444,29 @@ func flakeInputFromAttrs(in fetch.Attrs) flakeInput {
 	return out
 }
 
+// lookupIndirect is the input that the registries have for an indirect one.
+func lookupIndirect(in fetch.Attrs) (fetch.Attrs, error) {
+	if err := checkNames("indirect", []string{"id", "ref", "rev", "narHash"}, "id")(in); err != nil {
+		return nil, err
+	}
+	if err := fetch.CheckFlakeID(in["id"].(string)); err != nil {
+		return nil, err
+	}
+	if _, _, err := in.Str("ref"); err != nil {
+		return nil, err
+	}
+	if _, err := in.Rev(); err != nil {
+		return nil, err
+	}
+	resolved, err := lookupFlakeInput(flakeInputFromAttrs(in))
+	return resolved.fetchAttrs(), err
+}
+
 // fetchedTree is an input in the store.
 type fetchedTree struct {
-	path    string
+	path string
+	// dir is where the files are.
+	dir     string
 	narHash string
 	attrs   fetch.Attrs
 }
@@ -498,7 +494,7 @@ func (ev *Evaluator) inputKind(in fetch.Attrs) inputKind {
 	}
 	switch typ {
 	case "path":
-		return inputKind{checkNames(typ, []string{"path", "rev", "revCount", "lastModified", "narHash"}, "path"), ev.fetchPath, show}
+		return inputKind{checkNames(typ, []string{"path", "rev", "revCount", "lastModified", "narHash"}, "path"), fetchPath, fetch.PathURL}
 	case "github":
 		return forge(fetchGitHub)
 	case "gitlab":
@@ -527,8 +523,9 @@ func checkNames(typ string, allowed []string, need ...string) func(fetch.Attrs) 
 }
 
 // fetchToStore fetches an input, compares it with what is known about it and
-// adds it to the store.
-func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree, error) {
+// adds it to the store. With keep, the files are there afterwards even if
+// evaluation must not write to the store.
+func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*fetchedTree, error) {
 	kind := ev.inputKind(in)
 	if err := kind.check(in); err != nil {
 		return nil, evalErr(pos, "%s", err)
@@ -548,7 +545,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree,
 			return nil, evalErr(pos, "%s", err)
 		}
 		if storePathMaterialised(ev.physicalStorePath(p)) {
-			return &fetchedTree{path: p, narHash: narHash, attrs: in}, nil
+			return &fetchedTree{path: p, dir: p, narHash: narHash, attrs: in}, nil
 		}
 	}
 	if err := store.CheckName(in.Name()); err != nil {
@@ -577,16 +574,27 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree,
 	if err := ev.placeFetched(tree.Path, p); err != nil {
 		return nil, err
 	}
-	return &fetchedTree{path: p, narHash: narHash, attrs: tree.Attrs}, nil
+	out := &fetchedTree{path: p, dir: p, narHash: narHash, attrs: tree.Attrs}
+	if keep && !storePathMaterialised(ev.physicalStorePath(p)) {
+		if out.dir, err = tree.Keep(path.Base(p)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // fetchTreeInput is the result of fetchTree and fetchGit for an input. With
 // emptyRev, which is for fetchGit, a tree without a commit has rev 000...
 func (ev *Evaluator) fetchTreeInput(pos parser.Pos, in fetch.Attrs, withEmptyRev bool) (*Value, error) {
-	tree, err := ev.fetchToStore(pos, in)
+	tree, err := ev.fetchToStore(pos, in, false)
 	if err != nil {
 		return nil, err
 	}
+	return ev.treeAttrs(pos, tree, withEmptyRev)
+}
+
+// treeAttrs are the attributes of a tree that expressions see.
+func (ev *Evaluator) treeAttrs(pos parser.Pos, tree *fetchedTree, withEmptyRev bool) (*Value, error) {
 	out := Attrs(false)
 	set := func(name string, v *Value) { out.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
 	set("outPath", tree.outPath(pos))
@@ -623,10 +631,10 @@ func (ev *Evaluator) fetchTreeInput(pos parser.Pos, in fetch.Attrs, withEmptyRev
 }
 
 // fetchPath is an input of the type path, which is in place already.
-func (ev *Evaluator) fetchPath(in fetch.Attrs) (*fetch.Tree, error) {
+func fetchPath(in fetch.Attrs) (*fetch.Tree, error) {
 	p := in["path"].(string)
-	if (strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")) && ev.curFile != "" {
-		p = filepath.Join(filepath.Dir(ev.curFile), p)
+	if !filepath.IsAbs(filepath.FromSlash(p)) {
+		return nil, fmt.Errorf("cannot fetch input '%s' because it uses a relative path", fetch.PathURL(in))
 	}
 	newest, err := treeMaxMtime(p)
 	if err != nil {

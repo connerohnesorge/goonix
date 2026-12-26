@@ -156,6 +156,27 @@ func (g gitFixture) makeRepos() map[string]string {
 	g.write("attributes/.gitattributes", "tree export-ignore\nundone -export-ignore\n")
 	g.write("attributes/d/.gitattributes", "sub export-ignore\n")
 
+	// Things in a repository that change what Git does.
+	g.git("", "clone", "-q", "repo", "filtered")
+	g.write("filtered/.git/info/attributes", "a filter=evil\n")
+	for _, kind := range []string{"clean", "smudge", "process"} {
+		g.git("filtered", "config", "filter.evil."+kind, "touch "+filepath.Join(g.root, "filter-ran"))
+	}
+	g.git("filtered", "config", "filter.evil.required", "true")
+	g.write("filtered/a", "TWO\n")
+	g.git("", "clone", "-q", "repo", "replaced")
+	g.git("replaced", "replace", "HEAD", "v1")
+	g.git("", "clone", "-q", "repo", "info")
+	g.write("info/.git/info/attributes", "a export-ignore\n")
+	g.git("", "clone", "-q", "repo", "sparse")
+	g.git("sparse", "sparse-checkout", "set", "deep")
+	g.git("", "clone", "-q", "repo", "linkdir")
+	if err := os.RemoveAll(filepath.Join(g.root, "linkdir", "docs")); err != nil {
+		g.t.Fatal(err)
+	}
+	g.write("elsewhere/manual", "secret\n")
+	symlink("../elsewhere", "linkdir/docs")
+
 	mkdir("empty")
 	g.git("empty", "init", "-q")
 	mkdir("unborn")
@@ -276,6 +297,13 @@ func TestFetchGitMatchesNix(t *testing.T) {
 		{"staged", `builtins.fetchGit "file://@ROOT@/staged"`},
 		{"mode", `builtins.fetchGit "file://@ROOT@/mode"`},
 		{"modified without exportIgnore", `builtins.fetchGit { url = "file://@ROOT@/modified"; exportIgnore = false; }`},
+		{"filter program", `builtins.fetchGit "file://@ROOT@/filtered"`},
+		{"replaced commit", `builtins.fetchGit { url = "file://@ROOT@/replaced"; rev = "@HEAD@"; }`},
+		{"replaced commit and ref", `builtins.fetchGit { url = "file://@ROOT@/replaced"; ref = "HEAD"; }`},
+		{"info/attributes", `builtins.fetchGit "file://@ROOT@/info"`},
+		{"info/attributes and ref", `builtins.fetchGit { url = "file://@ROOT@/info"; ref = "HEAD"; }`},
+		{"sparse checkout", `builtins.fetchGit "file://@ROOT@/sparse"`},
+		{"directory replaced by a link", `builtins.fetchGit { url = "file://@ROOT@/linkdir"; exportIgnore = false; }`},
 		{"detached bare repository", `builtins.fetchGit "file://@ROOT@/detached.git"`},
 		{"empty repository", `builtins.fetchGit "file://@ROOT@/empty"`},
 		{"no commits yet", `builtins.fetchGit "file://@ROOT@/unborn"`},
@@ -304,6 +332,7 @@ func TestFetchGitMatchesNix(t *testing.T) {
 		{"fetchTree name", `builtins.fetchTree { type = "git"; url = "file://@ROOT@/bare.git"; name = "x"; }`},
 		{"fetchTree wrong narHash", `builtins.fetchTree { type = "git"; url = "file://@ROOT@/bare.git"; rev = "@FIRST@"; narHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }`},
 		{"fetchTree URL", `builtins.fetchTree "git+file://@ROOT@/bare.git"`},
+		{"fetchTree URL wrong narHash", `builtins.fetchTree "git+file://@ROOT@/bare.git?narHash=sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="`},
 		{"fetchTree URL with a ref", `builtins.fetchTree "git+file://@ROOT@/bare.git?ref=feature/x"`},
 		{"fetchTree URL shallow", `builtins.fetchTree "git+file://@ROOT@/bare.git?shallow=1"`},
 		{"fetchTree URL over HTTP", `builtins.fetchTree "git+@HTTP@/bare.git?rev=@FIRST@"`},
@@ -321,4 +350,7 @@ func TestFetchGitMatchesNix(t *testing.T) {
 		{"fetchTree no type", `builtins.fetchTree { url = "file://@ROOT@/bare.git"; }`},
 	}
 	runFetchCases(t, "git.json", names, cases)
+	if _, err := os.Stat(filepath.Join(g.root, "filter-ran")); err == nil {
+		t.Error("fetchGit ran a program that the configuration of a repository names")
+	}
 }

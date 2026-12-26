@@ -76,24 +76,32 @@ func parseURL(raw string) (parsedURL, error) {
 		return parsedURL{}, fmt.Errorf("invalid URI parameter '%s'", path)
 	}
 	query, _ := group(6)
-	u.query = map[string]string{}
-	for _, part := range strings.Split(query, "&") {
-		name, value, ok := strings.Cut(part, "=")
-		if !ok {
-			continue
-		}
-		if value, err = url.PathUnescape(value); err != nil {
-			return parsedURL{}, fmt.Errorf("invalid URI parameter '%s'", value)
-		}
-		if _, dup := u.query[name]; !dup {
-			u.query[name] = value
-		}
+	if u.query, err = parseQuery(query); err != nil {
+		return parsedURL{}, err
 	}
 	fragment, _ := group(7)
 	if u.fragment, err = url.PathUnescape(fragment); err != nil {
 		return parsedURL{}, fmt.Errorf("invalid URI parameter '%s'", fragment)
 	}
 	return u, nil
+}
+
+func parseQuery(query string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, part := range strings.Split(query, "&") {
+		name, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		decoded, err := url.PathUnescape(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid URI parameter '%s'", value)
+		}
+		if _, dup := out[name]; !dup {
+			out[name] = decoded
+		}
+	}
+	return out, nil
 }
 
 // transport is the scheme without the application before it: file for

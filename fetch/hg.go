@@ -13,14 +13,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/store/local"
 )
-
-var hgRef = regexp.MustCompile(`^[a-zA-Z0-9@][a-zA-Z0-9_./@+-]*$`)
 
 func checkHg(in Attrs) error {
 	raw, err := in.NeedStr("url")
@@ -34,7 +31,7 @@ func checkHg(in Attrs) error {
 	if err != nil {
 		return err
 	}
-	if ok && !hgRef.MatchString(ref) {
+	if ok && !refPattern.MatchString(ref) {
 		return fmt.Errorf("invalid Mercurial branch/tag name '%s'", ref)
 	}
 	return nil
@@ -150,16 +147,17 @@ func hgFromWorkTree(in Attrs, dir, dest string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	symlinks := links{}
 	for _, name := range splitNUL(files) {
 		target := filepath.Join(dest, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return false, err
 		}
-		if err := copyFile(filepath.Join(dir, filepath.FromSlash(name)), target); err != nil {
+		if err := symlinks.copy(filepath.Join(dir, filepath.FromSlash(name)), dest, name); err != nil {
 			return false, err
 		}
 	}
-	return true, nil
+	return true, symlinks.make(dest)
 }
 
 // hgFromCommit writes the files of the commit that rev, or else the branch or
@@ -184,11 +182,13 @@ func hgFromCommit(in Attrs, url, rev, dest string) error {
 	defer unlock()
 
 	have := false
-	if _, err := os.Stat(repo); err != nil {
-		if _, err := hg("clone", "--noupdate", "--", url, repo); err != nil {
-			return err
-		}
+	err = makeRepository(repo, func(dir string) error {
 		have = true
+		_, err := hg("clone", "--noupdate", "--", url, dir)
+		return err
+	})
+	if err != nil {
+		return err
 	}
 	if !have && rev != "" {
 		out, err := hg("log", "-R", repo, "-r", rev, "--template", "1")

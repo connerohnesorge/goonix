@@ -8,8 +8,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,41 +18,69 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 )
 
-func TestFetchTreeStringRevIsHonoured(t *testing.T) {
-	rev := "0123456789abcdef0123456789abcdef01234567"
-	missing := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+type roundTripper func(*http.Request) *http.Response
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// TestForgeURLs checks the addresses that the inputs from forges are fetched
+// from, which are the ones in github.cc of Nix 2.24.9, but for the archives of
+// github.com: there goonix uses the address that Nix's one redirects to.
+func TestForgeURLs(t *testing.T) {
+	const (
+		rev     = "0123456789abcdef0123456789abcdef01234567"
+		missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
 	ball := tinyGzipTar(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, missing) || strings.Contains(r.URL.RawQuery, missing) {
-			http.Error(w, "missing", http.StatusNotFound)
-			return
+	var asked []string
+	old := http.DefaultClient.Transport
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	http.DefaultClient.Transport = roundTripper(func(r *http.Request) *http.Response {
+		asked = append(asked, r.URL.String())
+		body, status := string(ball), http.StatusOK
+		switch p := r.URL.String(); {
+		case strings.Contains(p, missing):
+			body, status = "missing", http.StatusNotFound
+		case strings.Contains(p, "/commits/"):
+			body = `{"sha":"` + rev + `"}`
+		case strings.Contains(p, "/commits?"):
+			body = `[{"id":"` + rev + `"}]`
+		case strings.HasSuffix(p, "/HEAD"):
+			body = "ref: refs/heads/main\n"
+		case strings.HasSuffix(p, "/info/refs"):
+			body = missing + "\trefs/heads/other\n" + rev + "\trefs/heads/main\n"
 		}
-		if strings.HasSuffix(r.URL.Path, ".tar.gz") || strings.Contains(r.URL.Path, "/archive") {
-			_, _ = w.Write(ball)
-			return
-		}
-		if strings.Contains(r.URL.Path, "/repository/commits") {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`[{"id":"` + rev + `"}]`))
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	oldGL := gitlabAPI
-	gitlabAPI = srv.URL
-	t.Cleanup(func() {
-		gitlabAPI = oldGL
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
 	})
-
-	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
-	got, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+rev, parser.Pos{})})
-	if err != nil {
-		t.Fatal(err)
+	for _, c := range []struct {
+		ref  string
+		urls []string
+	}{
+		{"github:o/r", []string{"https://api.github.com/repos/o/r/commits/HEAD", "https://codeload.github.com/o/r/tar.gz/" + rev}},
+		{"github:o/r/a/b", []string{"https://api.github.com/repos/o/r/commits/a/b", "https://codeload.github.com/o/r/tar.gz/" + rev}},
+		{"github:o/r/" + rev, []string{"https://codeload.github.com/o/r/tar.gz/" + rev}},
+		{"github:o/r?host=git.example.org", []string{
+			"https://git.example.org/api/v3/repos/o/r/commits/HEAD", "https://git.example.org/api/v3/repos/o/r/tarball/" + rev}},
+		{"gitlab:o/r/v1", []string{
+			"https://gitlab.com/api/v4/projects/o%2Fr/repository/commits?ref_name=v1",
+			"https://gitlab.com/api/v4/projects/o%2Fr/repository/archive.tar.gz?sha=" + rev}},
+		{"gitlab:o/r/" + rev + "?host=git.example.org", []string{
+			"https://git.example.org/api/v4/projects/o%2Fr/repository/archive.tar.gz?sha=" + rev}},
+		{"sourcehut:~o/r?host=git.example.org", []string{
+			"https://git.example.org/~o/r/HEAD", "https://git.example.org/~o/r/info/refs", "https://git.example.org/~o/r/archive/" + rev + ".tar.gz"}},
+	} {
+		asked = nil
+		ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
+		got, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str(c.ref, parser.Pos{})})
+		if err != nil {
+			t.Fatalf("%s: %v", c.ref, err)
+		}
+		assertRev(t, ev, got, rev)
+		if !slices.Equal(asked, c.urls) {
+			t.Errorf("%s\ngot  %q\nwant %q", c.ref, asked, c.urls)
+		}
 	}
-	assertRev(t, ev, got, rev)
-	_, err = builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+missing, parser.Pos{})})
+	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
+	_, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+missing, parser.Pos{})})
 	if err == nil || !strings.Contains(err.Error(), "HTTP error 404") {
 		t.Fatalf("missing gitlab rev: %v", err)
 	}

@@ -5,11 +5,13 @@
 package fetch
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +166,88 @@ func TestResolveSubmoduleURL(t *testing.T) {
 		if got := resolveSubmoduleURL(c[0], c[1]); got != c[2] {
 			t.Errorf("%s from %s: %s, want %s", c[1], c[0], got, c[2])
 		}
+	}
+}
+
+// testGit runs git for the setup of a test.
+func testGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = gitEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", args, err, out)
+	}
+}
+
+// TestGitCacheAfterInterruption has what a git init that was stopped leaves.
+func TestGitCacheAfterInterruption(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "repo")
+	stopped := errors.New("stopped")
+	err := makeRepository(dir, func(dir string) error {
+		return errors.Join(os.MkdirAll(filepath.Join(dir, "refs"), 0o755), os.WriteFile(filepath.Join(dir, "HEAD"), nil, 0o644), stopped)
+	})
+	if !errors.Is(err, stopped) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("a repository that was not finished is in the cache")
+	}
+	// A kill leaves this directory.
+	if err := os.MkdirAll(filepath.Join(dir+".part", "refs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	for range 2 {
+		if err := makeRepository(dir, func(dir string) error { calls++; return os.Mkdir(dir, 0o755) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("the repository was made %d times", calls)
+	}
+}
+
+// TestGitRunsNothingForPartialClone has a clone without some objects, whose
+// configuration names a program to get them with.
+func TestGitRunsNothingForPartialClone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the program is a shell script")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "f"), []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, root, "init", "-q")
+	testGit(t, root, "add", "f")
+	testGit(t, root, "commit", "-q", "-m", "one")
+	testGit(t, root, "rm", "-q", "f")
+	testGit(t, root, "commit", "-q", "--allow-empty", "-m", "two")
+	testGit(t, root, "config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	testGit(t, root, "clone", "-q", "--filter=blob:none", FileURL(root), clone)
+	ran := filepath.Join(t.TempDir(), "ran")
+	testGit(t, clone, "config", "remote.origin.uploadpack", "touch "+ran+"; false")
+	testGit(t, clone, "tag", "old", "HEAD~1")
+	if _, err := Fetch(Attrs{"type": "git", "url": FileURL(clone), "ref": "old"}); err == nil {
+		t.Fatal("a commit without its files was fetched")
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("a program of the repository's configuration was run")
+	}
+	tree, err := Fetch(Attrs{"type": "git", "url": FileURL(clone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.Close()
+}
+
+func TestCacheDirWithoutHome(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("LocalAppData", "")
+	if dir, err := cacheDir(); err != nil || !filepath.IsAbs(dir) {
+		t.Fatalf("%q, %v", dir, err)
 	}
 }

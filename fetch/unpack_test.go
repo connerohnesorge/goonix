@@ -113,3 +113,38 @@ func TestUnpackKeepsSplitDirectories(t *testing.T) {
 		}
 	}
 }
+
+// TestUnpackMakesNoLinkThroughLink has links under a link that the archive
+// has too, in each order.
+func TestUnpackMakesNoLinkThroughLink(t *testing.T) {
+	outside := t.TempDir()
+	under := tarEntry{name: "r/a/b", link: "x", typ: tar.TypeSymlink}
+	over := tarEntry{name: "r/a", link: outside, typ: tar.TypeSymlink}
+	for _, entries := range [][]tarEntry{{under, over}, {over, under}, {over, under, over}, {under, over, {name: "r/a/c/", typ: tar.TypeDir}}} {
+		if _, err := unpackTar(t, false, entries...); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+			t.Fatalf("a link was made outside of the tree: %v, %v", entries, err)
+		}
+	}
+	// A file system that ignores case, where the links have different names
+	// and are one file.
+	dest := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dest, "a")); err != nil {
+		t.Skip(err)
+	}
+	if err := (links{"a/b": "x"}).make(dest); err == nil {
+		t.Fatal("a link was made through another one")
+	}
+}
+
+func TestUnpackLimitsLinkTargets(t *testing.T) {
+	l := links{}
+	if err := l.read("a", bytes.NewReader(make([]byte, maxLinkTarget))); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.read("a", bytes.NewReader(make([]byte, maxLinkTarget+1))); err == nil {
+		t.Fatal("a link with a target of any size was read")
+	}
+}

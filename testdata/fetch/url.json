@@ -5,9 +5,6 @@
 	"fetchTarball HTTP": {
 		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
 	},
-	"fetchTarball apart.tar": {
-		"value": "{\"path\":\"/nix/store/v7aj2mww7daq3fl3iyka2x8jnbw74vhi-source\"}"
-	},
 	"fetchTarball bad hash": {
 		"error": "hash 'abc' has wrong length for hash algorithm 'sha256'"
 	},
@@ -19,6 +16,12 @@
 	},
 	"fetchTarball cut.tar.gz": {
 		"error": "Failed to open archive (truncated gzip input)"
+	},
+	"fetchTarball cutend.tar.gz": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball dirthenlink.tar": {
+		"value": "{\"path\":\"/nix/store/am6klvm7lgqrvica8f7lx2mb17s9k2dn-source\"}"
 	},
 	"fetchTarball dot.tar": {
 		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
@@ -35,8 +38,14 @@
 	"fetchTarball fifo.tar": {
 		"error": "file 's/fifo' in tarball has unsupported file type 4096"
 	},
+	"fetchTarball fileasdir.tar": {
+		"value": "{\"path\":\"/nix/store/09c4jckis8dln8px89a9gndjmw4mwbhq-source\"}"
+	},
 	"fetchTarball flat.tar": {
 		"value": "{\"path\":\"/nix/store/dz05xahrgdv8956mckqbbpg9yzf346w4-source\"}"
+	},
+	"fetchTarball garbage.tar.gz": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
 	},
 	"fetchTarball hardsym.tar": {
 		"value": "{\"path\":\"/nix/store/981v6grfpshzdgpfk6g75dg5rncckc6i-source\"}"
@@ -46,6 +55,12 @@
 	},
 	"fetchTarball known hash": {
 		"value": "{\"path\":\"/nix/store/kmfzqswn9yf0lr0422n3xxqnld67h38n-have\"}"
+	},
+	"fetchTarball linkasdir.tar": {
+		"value": "{\"path\":\"/nix/store/09c4jckis8dln8px89a9gndjmw4mwbhq-source\"}"
+	},
+	"fetchTarball linkthendir.tar": {
+		"value": "{\"path\":\"/nix/store/9sa4chsasvkjpsdjikbcsl8bv8ngd5p4-source\"}"
 	},
 	"fetchTarball missing.tar": {
 		"error": "unable to download 'file://@ROOT@/missing.tar': Couldn't read a file:// file (37))"
@@ -66,6 +81,9 @@
 		"value": "{\"path\":\"/nix/store/0ccnxa25whszw7mgbgyzdm4nqc0zwnm8-source\"}"
 	},
 	"fetchTarball onefile.tar": {
+		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTarball pkname.tar": {
 		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
 	},
 	"fetchTarball redirect": {
@@ -101,6 +119,9 @@
 	"fetchTarball twice.tar": {
 		"value": "{\"path\":\"/nix/store/9mmxv32daalydk749d6z14276ia8cqap-source\"}"
 	},
+	"fetchTarball twice.tar.gz": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
 	"fetchTarball unknown attribute": {
 		"error": "unsupported argument 'hash' to 'fetchTarball'"
 	},
@@ -131,14 +152,98 @@
 	"fetchTree file wrong narHash": {
 		"error": "NAR hash mismatch in input 'file://@ROOT@/file.txt?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-HDfQGvQL4ugGkd48w99EN3ppmvuxfGjwgJZLL9Bx/BM='"
 	},
+	"fetchTree flake URL bad ref": {
+		"error": "in flake URL 'flake:nixpkgs/!', '!' is not a commit hash or branch/tag name"
+	},
+	"fetchTree flake URL bad rev": {
+		"error": "in flake URL 'flake:nixpkgs/a/b', 'b' is not a commit hash"
+	},
+	"fetchTree flake URL too long": {
+		"error": "GitHub URL 'flake:nixpkgs/a/b/c' is invalid"
+	},
+	"fetchTree github bad host": {
+		"error": "URL 'github:o/r?host=a/b' contains an invalid instance host"
+	},
+	"fetchTree github bad long ref": {
+		"error": "in URL 'github:o/r/a/!', 'a/!' is not a branch/tag name"
+	},
+	"fetchTree github bad ref": {
+		"error": "in URL 'github:o/r/!', '!' is not a commit hash or branch/tag name"
+	},
+	"fetchTree github bad rev": {
+		"error": "hash 'abc' has wrong length for hash algorithm 'sha1'"
+	},
+	"fetchTree github no repo": {
+		"error": "input attribute 'repo' is missing"
+	},
+	"fetchTree github one part": {
+		"error": "URL 'github:o' is invalid"
+	},
+	"fetchTree github ref and rev": {
+		"error": "URL 'github:o/r/branch?rev=0123456789012345678901234567890123456789' contains both a commit hash and a branch/tag name branch 0123456789012345678901234567890123456789"
+	},
+	"fetchTree github two refs": {
+		"error": "URL 'github:o/r/branch?ref=other' contains multiple branch/tag names"
+	},
+	"fetchTree github two revs": {
+		"error": "URL 'github:o/r/0123456789012345678901234567890123456789?rev=0123456789012345678901234567890123456789' contains multiple commit hashes"
+	},
 	"fetchTree given metadata": {
 		"value": "{\"lastModified\":5,\"lastModifiedDate\":\"19700101000005\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":7,\"shortRev\":\"0123456\"}"
+	},
+	"fetchTree id without a scheme": {
+		"error": "'nixpkgs' is not a valid URL"
 	},
 	"fetchTree immutable link": {
 		"value": "{\"lastModified\":1500000000,\"lastModifiedDate\":\"20170714024000\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":42,\"shortRev\":\"0123456\"}"
 	},
 	"fetchTree immutable link to a repository": {
 		"error": "tarball 'Link' headers that redirect to non-tarball URLs are not supported"
+	},
+	"fetchTree indirect bad id": {
+		"error": "'a b' is not a valid flake ID"
+	},
+	"fetchTree indirect no id": {
+		"error": "input attribute 'id' is missing"
+	},
+	"fetchTree indirect ref of a wrong type": {
+		"error": "input attribute 'ref' is not a string {\"id\":\"nixpkgs\",\"ref\":1,\"type\":\"indirect\"}"
+	},
+	"fetchTree indirect unknown attribute": {
+		"error": "input attribute 'url' not supported by scheme 'indirect'"
+	},
+	"fetchTree path": {
+		"value": "{\"lastModified\":1600000000,\"lastModifiedDate\":\"20200913122640\",\"narHash\":\"sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg=\",\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTree path URL": {
+		"value": "{\"lastModified\":1600000000,\"lastModifiedDate\":\"20200913122640\",\"narHash\":\"sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg=\",\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTree path URL authority": {
+		"error": "path URL 'path://host@ROOT@/tree' should not have an authority ('host')"
+	},
+	"fetchTree path URL bad parameter": {
+		"error": "path URL 'path:@ROOT@/tree?revCount=x' has invalid parameter 'revCount'"
+	},
+	"fetchTree path URL lastModified": {
+		"error": "'lastModified' attribute mismatch in input 'path:@ROOT@/tree?lastModified=1600000000\u0026narHash=sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg%3D', expected 5"
+	},
+	"fetchTree path URL parameters": {
+		"value": "{\"lastModified\":1600000000,\"lastModifiedDate\":\"20200913122640\",\"narHash\":\"sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg=\",\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":5,\"shortRev\":\"0123456\"}"
+	},
+	"fetchTree path URL unknown parameter": {
+		"error": "path URL 'path:@ROOT@/tree?dir=x' has unsupported parameter 'dir'"
+	},
+	"fetchTree path URL wrong narHash": {
+		"error": "NAR hash mismatch in input 'path:@ROOT@/tree?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg='"
+	},
+	"fetchTree path without a scheme": {
+		"error": "'@ROOT@/tree' is not a valid URL"
+	},
+	"fetchTree relative path": {
+		"error": "cannot fetch input 'path:./x' because it uses a relative path"
+	},
+	"fetchTree relative path URL": {
+		"error": "cannot fetch input 'path:./x' because it uses a relative path"
 	},
 	"fetchTree tarball": {
 		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
@@ -167,6 +272,9 @@
 	"fetchTree tarball+ URL": {
 		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
 	},
+	"fetchTree unknown scheme": {
+		"error": "input 'nope:x' is unsupported"
+	},
 	"fetchTree unknown type": {
 		"error": "cannot show unsupported input '{\"type\":\"nope\",\"url\":\"x\"}'"
 	},
@@ -176,11 +284,29 @@
 	"fetchurl": {
 		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"
 	},
+	"fetchurl 201": {
+		"value": "{\"path\":\"/nix/store/5b5b1sdkhxwclaghz8bpwx341qj173z3-created\"}"
+	},
+	"fetchurl 202": {
+		"error": "unable to download '@HTTP@/accepted': HTTP error 202\nresponse body:\naccepted"
+	},
+	"fetchurl 204": {
+		"value": "{\"path\":\"/nix/store/0hsrd9gb45pcmk88rs65v5lccmfbhnl5-nocontent\"}"
+	},
+	"fetchurl 206": {
+		"value": "{\"path\":\"/nix/store/pdk3qc6sb28kwhwgnj1xmpm3i46cxz5f-partial\"}"
+	},
 	"fetchurl 403": {
 		"error": "unable to download '@HTTP@/forbidden': HTTP error 403"
 	},
 	"fetchurl 404": {
 		"error": "unable to download '@HTTP@/missing': HTTP error 404\nresponse body:\n404 page not found"
+	},
+	"fetchurl Content-Encoding": {
+		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"
+	},
+	"fetchurl Content-Encoding of an archive": {
+		"value": "{\"path\":\"/nix/store/xljp44imzpr633z0km3m8vls9gb1shl9-encoded.tar.gz\"}"
 	},
 	"fetchurl HTTP": {
 		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -284,7 +285,12 @@ func cacheDir() (string, error) {
 	if dir == "" {
 		var err error
 		if dir, err = os.UserCacheDir(); err != nil {
-			return "", err
+			// HOME is not set, as in some services.
+			u, uerr := user.Current()
+			if uerr != nil || u.HomeDir == "" {
+				return "", err
+			}
+			dir = filepath.Join(u.HomeDir, ".cache")
 		}
 	}
 	return filepath.Join(dir, "goonix"), nil

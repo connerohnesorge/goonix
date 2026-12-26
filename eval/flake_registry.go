@@ -122,38 +122,6 @@ type registryEntry struct {
 	exact bool
 }
 
-func flakeInputFromRef(f flakeRef) flakeInput {
-	attrs := map[string]string{"type": f.Type}
-	switch f.Type {
-	case "indirect":
-		attrs["id"] = f.ID
-		if f.Ref != "" {
-			attrs["ref"] = f.Ref
-		}
-		if f.Rev != "" {
-			attrs["rev"] = f.Rev
-		}
-	case "path":
-		attrs["path"] = f.Path
-	case "github", "gitlab", "sourcehut":
-		attrs["owner"] = f.Owner
-		attrs["repo"] = f.Repo
-		if f.Ref != "" {
-			attrs["ref"] = f.Ref
-		}
-		if f.Rev != "" {
-			attrs["rev"] = f.Rev
-		}
-		if f.Host != "" {
-			attrs["host"] = f.Host
-		}
-	}
-	if f.NarHash != "" {
-		attrs["narHash"] = f.NarHash
-	}
-	return flakeInput{attrs: attrs}
-}
-
 func flakeRefFromInput(in flakeInput) flakeRef {
 	return flakeRef{
 		Type:    in.get("type"),

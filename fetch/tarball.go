@@ -7,10 +7,6 @@ package fetch
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
-	"bytes"
-	"compress/bzip2"
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -19,9 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
 )
 
 var errFormat = errors.New("Failed to open archive (Unrecognized archive format)")
@@ -101,8 +94,11 @@ func Unpack(archive, dest string) (string, int64, error) {
 		return "", 0, err
 	}
 	defer f.Close()
-	u := unpacker{dest: dest, links: map[string]string{}}
+	u := unpacker{dest: dest, dirs: map[string]bool{}, links: links{}}
 	if err := u.archive(f); err != nil {
+		return "", 0, err
+	}
+	if err := u.links.make(dest); err != nil {
 		return "", 0, err
 	}
 	entries, err := os.ReadDir(dest)
@@ -115,57 +111,40 @@ func Unpack(archive, dest string) (string, int64, error) {
 	return dest, u.newest, nil
 }
 
-// unpacker writes the entries of an archive under dest.
+// unpacker writes the entries of an archive under dest. An entry replaces an
+// earlier one with the same name, and one that is in its way: a file is no
+// longer there when a later entry uses it as a directory.
 type unpacker struct {
 	dest   string
 	newest int64
-	// links holds the symbolic links, which are made last: no entry is
-	// written through one.
-	links map[string]string
+	// dirs holds the directories that were made. None of them is a link.
+	dirs map[string]bool
+	// links holds the symbolic links. None of them has an entry under it.
+	links links
 }
 
 func (u *unpacker) archive(f *os.File) error {
-	r := bufio.NewReaderSize(f, 64<<10)
-	magic, err := r.Peek(6)
-	if len(magic) == 0 {
-		// Nix takes an empty file for an empty archive.
-		if err == io.EOF {
-			return nil
-		}
+	magic := make([]byte, 4)
+	n, err := io.ReadFull(f, magic)
+	if n == 0 && err == io.EOF {
+		return nil // Nix takes an empty file for an empty archive.
+	}
+	if err != nil && err != io.ErrUnexpectedEOF {
 		return err
 	}
-	if bytes.HasPrefix(magic, []byte("PK")) {
-		if err := u.zip(f); err != nil {
-			return err
-		}
-		return u.makeLinks()
-	}
-	var tarball io.Reader = r
-	switch {
-	case bytes.HasPrefix(magic, []byte{0x1f, 0x8b}):
-		gz, err := gzip.NewReader(r)
-		if err != nil {
-			return errFormat
-		}
-		tarball = gz
-	case bytes.HasPrefix(magic, []byte("BZh")):
-		tarball = bzip2.NewReader(r)
-	case bytes.Equal(magic, []byte{0xfd, '7', 'z', 'X', 'Z', 0}):
-		if tarball, err = xz.NewReader(r); err != nil {
-			return errFormat
-		}
-	case bytes.HasPrefix(magic, []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		zr, err := zstd.NewReader(r)
-		if err != nil {
-			return errFormat
-		}
-		defer zr.Close()
-		tarball = zr
-	}
-	if err := u.tar(tarball); err != nil {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return u.makeLinks()
+	switch string(magic) {
+	case "PK\x03\x04", "PK\x05\x06", "PK\x07\x08":
+		return u.zip(f)
+	}
+	r, err := decompress(f)
+	if err != nil {
+		return errFormat
+	}
+	defer r.close()
+	return u.tar(r)
 }
 
 func (u *unpacker) tar(r io.Reader) error {
@@ -231,9 +210,8 @@ func (u *unpacker) zip(f *os.File) error {
 		}
 		switch {
 		case mode&os.ModeSymlink != 0:
-			var target []byte
-			if target, err = io.ReadAll(r); err == nil {
-				err = u.symlink(name, string(target))
+			if _, err = u.place(name); err == nil {
+				err = u.links.read(name, r)
 			}
 		case mode.IsRegular():
 			err = u.file(name, r, mode&0o100 != 0)
@@ -255,7 +233,6 @@ func entryName(name string) string {
 
 // place makes the directory for an entry and removes what the entry replaces.
 func (u *unpacker) place(name string) (string, error) {
-	target := filepath.Join(u.dest, filepath.FromSlash(name))
 	if name == "" || !filepath.IsLocal(filepath.FromSlash(name)) {
 		return "", fmt.Errorf("file in tarball has the bad name '%s'", name)
 	}
@@ -263,17 +240,32 @@ func (u *unpacker) place(name string) (string, error) {
 		return "", err
 	}
 	delete(u.links, name)
+	if u.dirs[name] {
+		for dir := range u.dirs {
+			if dir == name || strings.HasPrefix(dir, name+"/") {
+				delete(u.dirs, dir)
+			}
+		}
+		for link := range u.links {
+			if strings.HasPrefix(link, name+"/") {
+				delete(u.links, link)
+			}
+		}
+	}
+	target := filepath.Join(u.dest, filepath.FromSlash(name))
 	return target, os.RemoveAll(target)
 }
 
 func (u *unpacker) dir(name string) error {
-	if name == "" || name == "." {
+	if name == "" || name == "." || u.dirs[name] {
 		return nil
 	}
-	if !filepath.IsLocal(filepath.FromSlash(name)) {
-		return fmt.Errorf("directory in tarball has the bad name '%s'", name)
+	target, err := u.place(name)
+	if err != nil {
+		return err
 	}
-	return os.MkdirAll(filepath.Join(u.dest, filepath.FromSlash(name)), 0o755)
+	u.dirs[name] = true
+	return os.Mkdir(target, 0o755)
 }
 
 func (u *unpacker) file(name string, r io.Reader, executable bool) error {
@@ -281,11 +273,7 @@ func (u *unpacker) file(name string, r io.Reader, executable bool) error {
 	if err != nil {
 		return err
 	}
-	perm := os.FileMode(0o644)
-	if executable {
-		perm = 0o755
-	}
-	return writeNew(target, r, perm)
+	return writeNew(target, r, executable)
 }
 
 func (u *unpacker) symlink(name, target string) error {
@@ -309,18 +297,11 @@ func (u *unpacker) hardLink(name, target string) error {
 	if name == target {
 		return nil
 	}
-	to, err := u.place(name)
-	if err != nil {
+	if strings.HasPrefix(target, name+"/") || strings.HasPrefix(name, target+"/") {
+		return fmt.Errorf("invalid hard link target '/%s' for path '/%s'", target, name)
+	}
+	if _, err := u.place(name); err != nil {
 		return err
 	}
-	return copyFile(from, to)
-}
-
-func (u *unpacker) makeLinks() error {
-	for _, name := range sortedKeys(u.links) {
-		if err := os.Symlink(u.links[name], filepath.Join(u.dest, filepath.FromSlash(name))); err != nil {
-			return err
-		}
-	}
-	return nil
+	return u.links.copy(from, u.dest, name)
 }

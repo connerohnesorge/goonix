@@ -34,7 +34,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
-| Fetchers | `fetchGit`, `fetchMercurial`, `fetchTarball`, `fetchurl` and the git, hg, tarball and file types of `fetchTree` give Nix's attributes, paths and errors in about 210 cases, over local repositories and a local server | `eval.TestFetchGitMatchesNix`, `TestFetchMercurialMatchesNix`, `TestFetchURLMatchesNix` |
+| Fetchers | `fetchGit`, `fetchMercurial`, `fetchTarball`, `fetchurl` and the git, hg, path, tarball and file types of `fetchTree` give Nix's attributes, paths and errors in 260 cases, over local repositories and a local server | `eval.TestFetchGitMatchesNix`, `TestFetchMercurialMatchesNix`, `TestFetchURLMatchesNix`, `TestGetFlakeMatchesNix` |
 
 ## Known gaps
 
@@ -55,7 +55,10 @@ on macOS, and newer versions of Nix or nixpkgs.
 - goonix unpacks tar archives compressed with gzip, bzip2, xz and zstd, and zip
   archives. Nix also knows rarer formats, such as lzip. Nix 2.24.9 loses files
   from archives in which the files of a directory are not next to each other;
-  goonix keeps them, so such an archive has another hash.
+  goonix keeps them, so such an archive has another hash. An xz file with the
+  x86 filter, and a download that the server compressed with brotli, are errors.
+- `getFlake` gives a flake no inputs but `self`, and does not read `flake.lock`.
+- Access tokens for GitHub, GitLab and SourceHut are not used.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
 - Test coverage of `builder` and `cmd/goonix` is higher than reported, because
   the sandbox and the commands run as separate processes.

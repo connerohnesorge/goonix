@@ -67,7 +67,7 @@ func get(raw, dir string) (download, error) {
 		}
 		defer src.Close()
 		path := filepath.Join(dir, "download")
-		return download{path: path}, writeNew(path, src, 0o644)
+		return download{path: path}, writeNew(path, src, false)
 	case "http", "https":
 	default:
 		return download{}, fmt.Errorf("unable to download '%s': Unsupported protocol (1)", raw)
@@ -104,15 +104,16 @@ func getOnce(raw, dir string) (download, error) {
 		return download{}, err
 	}
 	req.Header.Set("User-Agent", "goonix")
-	// Without this the client undoes a compression that the server applied to
-	// the file, and the file is no longer the one that was asked for.
+	// Some servers compress all the same: see below.
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := Client(req.URL.Hostname()).Do(req)
 	if err != nil {
 		return fail(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent, http.StatusPartialContent:
+	default:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		err := fmt.Errorf("unable to download '%s': HTTP error %d", raw, resp.StatusCode)
 		if len(body) > 0 {
@@ -128,11 +129,11 @@ func getOnce(raw, dir string) (download, error) {
 	if err != nil {
 		return download{}, err
 	}
-	_, err = io.Copy(f, readerFunc(func(p []byte) (int, error) {
+	err = decode(f, readerFunc(func(p []byte) (int, error) {
 		n, err := resp.Body.Read(p)
 		stalled.Reset(stallTimeout)
 		return n, err
-	}))
+	}), strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 	if cerr := f.Close(); cerr != nil {
 		return download{}, cerr
 	}
@@ -147,6 +148,26 @@ func getOnce(raw, dir string) (download, error) {
 		}
 	}
 	return d, nil
+}
+
+// decode copies the body of an answer to w. An archive that the server labels
+// as compressed for the transfer is decompressed, as in Nix, although that is
+// not the file that the server has.
+func decode(w io.Writer, body io.Reader, encoding string) error {
+	switch encoding {
+	case "", "none", "identity":
+		_, err := io.Copy(w, body)
+		return err
+	case "br":
+		return errors.New("the server compressed the file with brotli, which goonix cannot decompress")
+	}
+	d, err := decompress(body)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	_, err = io.Copy(w, d)
+	return err
 }
 
 // Client is the HTTP client for a host.

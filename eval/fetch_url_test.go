@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -136,6 +137,12 @@ func TestFetchURLMatchesNix(t *testing.T) {
 	write("nolink.tar", tarOf(t, archiveEntry{name: "s/a", body: "a\n"}, archiveEntry{name: "s/h", typ: tar.TypeLink, link: "s/none"}))
 	write("hardsym.tar", tarOf(t, archiveEntry{name: "s/l", typ: tar.TypeSymlink, link: "x"}, archiveEntry{name: "s/h", typ: tar.TypeLink, link: "s/l"}))
 	write("replaced.tar", tarOf(t, archiveEntry{name: "s/a", body: "a\n"}, archiveEntry{name: "s/a", typ: tar.TypeSymlink, link: "b"}, archiveEntry{name: "s/b", body: "b\n"}))
+	// Entries that are in the way of later ones.
+	write("fileasdir.tar", tarOf(t, archiveEntry{name: "s/a", body: "a\n"}, archiveEntry{name: "s/a/b", body: "b\n"}))
+	write("linkasdir.tar", tarOf(t, archiveEntry{name: "s/a", typ: tar.TypeSymlink, link: "/tmp"}, archiveEntry{name: "s/a/b", body: "b\n"}))
+	write("linkthendir.tar", tarOf(t, archiveEntry{name: "s/a", typ: tar.TypeSymlink, link: "/tmp"}, archiveEntry{name: "s/a/", typ: tar.TypeDir}, archiveEntry{name: "s/b", body: "b\n"}))
+	write("dirthenlink.tar", tarOf(t, archiveEntry{name: "s/a/b", typ: tar.TypeSymlink, link: "x"}, archiveEntry{name: "s/a", typ: tar.TypeSymlink, link: "/tmp"}))
+	write("pkname.tar", tarOf(t, archiveEntry{name: "PKG/a", body: "a\n"}))
 	write("empty.tar", tarOf(t))
 	write("nothing.tar", nil)
 	write("cut.tar.gz", func() []byte {
@@ -143,6 +150,18 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		return b[:len(b)/2]
 	}())
 	write("cut.tar", src[:3000])
+	gzipped := func(b []byte) []byte {
+		var buf bytes.Buffer
+		w := gzip.NewWriter(&buf)
+		_, _ = w.Write(b)
+		_ = w.Close()
+		return buf.Bytes()
+	}
+	write("twice.tar.gz", gzipped(gzipped(src)))
+	// The tar is whole here, but not the zeros after it.
+	padded := gzipped(append(append([]byte{}, src...), make([]byte, 1<<20)...))
+	write("cutend.tar.gz", padded[:len(padded)-200])
+	write("garbage.tar.gz", append(gzipped(src), "more"...))
 	write("text.tar", []byte(strings.Repeat("this is not an archive\n", 100)))
 	write("file.txt", []byte("hello\n"))
 	write("sp ace", []byte("space\n"))
@@ -170,6 +189,16 @@ func TestFetchURLMatchesNix(t *testing.T) {
 	}
 	write("src.zip", zipped.Bytes())
 
+	if err := os.Mkdir(filepath.Join(root, "tree"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("tree/a", []byte("a\n"))
+	for _, name := range []string{"tree/a", "tree"} {
+		if err := os.Chtimes(filepath.Join(root, name), time.Unix(1600000000, 0), time.Unix(1600000000, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	files := http.FileServer(http.Dir(root))
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +212,24 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		case "/latest.tar.gz":
 			w.Header().Set("Link", "<"+srv.URL+"/src.tar.gz?rev=0123456789012345678901234567890123456789&revCount=42&lastModified=1500000000>; rel=\"immutable\"")
 			http.ServeFile(w, r, filepath.Join(root, "src.tar.gz"))
+		case "/encoded.tar.gz", "/encoded/file.txt":
+			w.Header().Set("Content-Encoding", "gzip")
+			b, _ := os.ReadFile(filepath.Join(root, path.Base(strings.Replace(r.URL.Path, "encoded.", "src.", 1))))
+			if strings.HasSuffix(r.URL.Path, ".txt") {
+				b = gzipped(b)
+			}
+			_, _ = w.Write(b)
+		case "/created":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("created\n"))
+		case "/nocontent":
+			w.WriteHeader(http.StatusNoContent)
+		case "/partial":
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("partial\n"))
+		case "/accepted":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte("accepted\n"))
 		case "/badlink.tar.gz":
 			w.Header().Set("Link", "<git+"+srv.URL+"/repo>; rel=\"immutable\"")
 			http.ServeFile(w, r, filepath.Join(root, "src.tar.gz"))
@@ -199,7 +246,8 @@ func TestFetchURLMatchesNix(t *testing.T) {
 	var cases []fetchCase
 	for _, name := range []string{
 		"src.tar", "src.dat", "src.tar.gz", "src.tar.xz", "src.tar.zst", "src.tar.bz2", "src.zip", "flat.tar", "onefile.tar", "dot.tar",
-		"nested.tar", "up.tar", "twice.tar", "fifo.tar", "nolink.tar", "hardsym.tar", "replaced.tar", "empty.tar", "nothing.tar",
+		"nested.tar", "up.tar", "twice.tar", "fifo.tar", "nolink.tar", "hardsym.tar", "replaced.tar",
+		"fileasdir.tar", "linkasdir.tar", "linkthendir.tar", "dirthenlink.tar", "pkname.tar", "twice.tar.gz", "cutend.tar.gz", "garbage.tar.gz", "empty.tar", "nothing.tar",
 		"cut.tar.gz", "cut.tar", "text.tar", "missing.tar",
 	} {
 		cases = append(cases, fetchCase{"fetchTarball " + name, `builtins.fetchTarball "file://@ROOT@/` + name + `"`})
@@ -236,6 +284,12 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		{"fetchurl missing", `builtins.fetchurl "file://@ROOT@/missing"`},
 		{"fetchurl 404", `builtins.fetchurl "@HTTP@/missing"`},
 		{"fetchurl 403", `builtins.fetchurl "@HTTP@/forbidden"`},
+		{"fetchurl 201", `builtins.fetchurl "@HTTP@/created"`},
+		{"fetchurl 202", `builtins.fetchurl "@HTTP@/accepted"`},
+		{"fetchurl 204", `builtins.fetchurl "@HTTP@/nocontent"`},
+		{"fetchurl 206", `builtins.fetchurl "@HTTP@/partial"`},
+		{"fetchurl Content-Encoding", `builtins.fetchurl "@HTTP@/encoded/file.txt"`},
+		{"fetchurl Content-Encoding of an archive", `builtins.fetchurl "@HTTP@/encoded.tar.gz"`},
 		{"fetchurl scheme", `builtins.fetchurl "nope://x/y"`},
 		{"fetchurl path", `builtins.fetchurl @ROOT@/file.txt`},
 		{"fetchurl unknown attribute", `builtins.fetchurl { url = "file://@ROOT@/file.txt"; hash = ""; }`},
@@ -263,6 +317,35 @@ func TestFetchURLMatchesNix(t *testing.T) {
 		{"fetchTree file of an archive", `builtins.fetchTree { type = "file"; url = "@HTTP@/src.tar.gz"; }`},
 		{"fetchTree file wrong narHash", `builtins.fetchTree { type = "file"; url = "file://@ROOT@/file.txt"; narHash = "` + wrong + `"; }`},
 		{"fetchTree file missing", `builtins.fetchTree { type = "file"; url = "file://@ROOT@/missing"; }`},
+		{"fetchTree path", `builtins.fetchTree { type = "path"; path = "@ROOT@/tree"; }`},
+		{"fetchTree path URL", `builtins.fetchTree "path:@ROOT@/tree"`},
+		{"fetchTree path URL parameters", `builtins.fetchTree "path:@ROOT@/tree?revCount=5&rev=0123456789012345678901234567890123456789"`},
+		{"fetchTree path URL lastModified", `builtins.fetchTree "path:@ROOT@/tree?lastModified=5"`},
+		{"fetchTree path URL bad parameter", `builtins.fetchTree "path:@ROOT@/tree?revCount=x"`},
+		{"fetchTree path URL unknown parameter", `builtins.fetchTree "path:@ROOT@/tree?dir=x"`},
+		{"fetchTree path URL authority", `builtins.fetchTree "path://host@ROOT@/tree"`},
+		{"fetchTree path URL wrong narHash", `builtins.fetchTree "path:@ROOT@/tree?narHash=` + wrong + `"`},
+		{"fetchTree path without a scheme", `builtins.fetchTree "@ROOT@/tree"`},
+		{"fetchTree relative path", `builtins.fetchTree { type = "path"; path = "./x"; }`},
+		{"fetchTree relative path URL", `builtins.fetchTree "path:./x"`},
+		{"fetchTree id without a scheme", `builtins.fetchTree "nixpkgs"`},
+		{"fetchTree indirect ref of a wrong type", `builtins.fetchTree { type = "indirect"; id = "nixpkgs"; ref = 1; }`},
+		{"fetchTree indirect unknown attribute", `builtins.fetchTree { type = "indirect"; id = "nixpkgs"; url = "x"; }`},
+		{"fetchTree indirect bad id", `builtins.fetchTree { type = "indirect"; id = "a b"; }`},
+		{"fetchTree indirect no id", `builtins.fetchTree { type = "indirect"; }`},
+		{"fetchTree flake URL bad ref", `builtins.fetchTree "flake:nixpkgs/!"`},
+		{"fetchTree flake URL bad rev", `builtins.fetchTree "flake:nixpkgs/a/b"`},
+		{"fetchTree flake URL too long", `builtins.fetchTree "flake:nixpkgs/a/b/c"`},
+		{"fetchTree github one part", `builtins.fetchTree "github:o"`},
+		{"fetchTree github bad ref", `builtins.fetchTree "github:o/r/!"`},
+		{"fetchTree github bad long ref", `builtins.fetchTree "github:o/r/a/!"`},
+		{"fetchTree github ref and rev", `builtins.fetchTree "github:o/r/branch?rev=0123456789012345678901234567890123456789"`},
+		{"fetchTree github two refs", `builtins.fetchTree "github:o/r/branch?ref=other"`},
+		{"fetchTree github two revs", `builtins.fetchTree "github:o/r/0123456789012345678901234567890123456789?rev=0123456789012345678901234567890123456789"`},
+		{"fetchTree github bad rev", `builtins.fetchTree "github:o/r?rev=abc"`},
+		{"fetchTree github bad host", `builtins.fetchTree "github:o/r?host=a/b"`},
+		{"fetchTree github no repo", `builtins.fetchTree { type = "github"; owner = "o"; }`},
+		{"fetchTree unknown scheme", `builtins.fetchTree "nope:x"`},
 		{"fetchTree unknown type", `builtins.fetchTree { type = "nope"; url = "x"; }`},
 	}...)
 	runFetchCases(t, "url.json", map[string]string{"@ROOT@": root, "@HTTP@": srv.URL}, cases)
