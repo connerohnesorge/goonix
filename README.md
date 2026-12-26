@@ -1,10 +1,32 @@
 # goonix
 
-Pure-Go Nix evaluator and store implementation (`CGO_ENABLED=0`), checked against **Nix 2.24.9** and nixpkgs **`50ab793786d9de88ee30ec4e4c24fb4236fc2674`** (same pair as [NovaNix parity CI](https://github.com/Novavero-AI/nova-nix)).
+Nix in pure Go, without cgo. For every x86_64-linux package in nixpkgs
+**`50ab793786d9de88ee30ec4e4c24fb4236fc2674`** (nixos-24.11), goonix computes the same `.drv` path
+as **Nix 2.24.9**. 65 of them, and `stdenv` from its seeds, were built from source with the hashes
+of Nix's builds. [STATUS.md](STATUS.md) says what is
+checked and how, and lists the known gaps.
 
-## Build & test
+## Install
 
 Requires Go **1.23+**.
+
+```bash
+CGO_ENABLED=0 go install github.com/connerohnesorge/goonix/cmd/goonix@latest
+```
+
+## Use
+
+```bash
+goonix eval -E '1 + 1'
+goonix eval --json -E '(import <nixpkgs> { }).hello.meta.description' -I nixpkgs=/path/to/nixpkgs
+goonix instantiate --store ./store /path/to/nixpkgs -A hello
+goonix build --store ./store /path/to/nixpkgs -A hello
+```
+
+The options are those of `nix-instantiate` and `nix-build`. `goonix --help` lists them. Builds run
+in a sandbox on Linux. `hello` also builds natively on Windows.
+
+## Build & test
 
 ```bash
 export CGO_ENABLED=0
@@ -19,18 +41,18 @@ Regenerate oracle goldens (needs `nix-instantiate` on PATH):
 bash scripts/update-goldens.sh
 ```
 
-Pinned Nix version: `internal/nixversion` (also re-exported from `internal/oracle/pins.go`). CI ladder job installs **Nix 2.24.9** explicitly.
+The versions are in `internal/nixversion` and `internal/oracle/pins.go`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
 | Package | Phase | Role |
 |---------|-------|------|
 | `parser/` | 1 | Hand-written lexer/parser + `--parse` printer |
-| `data/` | 3 | Value representation (plain Go pointers; see `data/DECISION.md`) |
+| `data/` | 3 | Symbols, and the prototype values (see [values.md](docs/decisions/values.md)) |
 | `store/` | 4a | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
 | `store/place/` | 4a | Writing objects into a store directory |
 | `store/local/` | 4b | On-disk store + `modernc.org/sqlite` metadata |
-| `eval/` | 2 / 2b | Lazy evaluator + builtins / NIX_PATH |
+| `eval/` | 2 / 2b | Lazy evaluator, builtins and search path |
 | `fetch/` | — | Git, Mercurial, tarball and file fetchers |
 | `substituter/` | 6 | HTTP binary cache client |
 | `builder/` | 5 | Linux sandbox, native Windows builds, `builtin:fetchurl` |
@@ -48,8 +70,4 @@ CI downloads nixpkgs for ladder jobs; it is not vendored in git (see `.gitignore
 
 Apache-2.0. Design references: NovaNix (Apache-2.0), nix-community/go-nix (Apache-2.0). **Do not copy** Profpatsch/gonix (LGPL-2.1) sources.
 
-NovaNix parity facts (for docs): **22** matching packages on nixpkgs 24.11 / Nix 2.24.9; flat post-order AST walk (**not** a VM); **21** node types / **25** opcodes / **105** builtins.
-
-## Status (v0)
-
-`goonix instantiate testdata/nixpkgs -A hello --argstr system x86_64-linux --arg config '{}' --arg overlays '[]'` writes the same `.drv` closure as Nix 2.24.9, byte for byte. The same holds for `stdenv`, `bash`, and `coreutils`. `ladder.TestInstantiateClosureMatchesGolden` checks this against `testdata/golden/closure/*.sha256` without Nix installed. `ladder.TestParityCasesMatchGolden` checks all 18 of NovaNix's nixpkgs drvPath cases (testdata/parity/cases.txt), from hello through clang, qtbase, systemd, neovim, and a NixOS initrd and toplevel, against Nix 2.24.9's drvPaths. See [STATUS.md](STATUS.md) for what is checked, the known gaps, and what 1.0 means.
+The tests in `testdata/lang` that come from Nix are under the LGPL.

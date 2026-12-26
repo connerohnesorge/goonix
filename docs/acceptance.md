@@ -40,7 +40,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 
 | Box | Tests |
 |-----|-------|
-| Two prototypes and a small benchmark | Not done: instead of prototypes, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
+| Two prototypes and a small benchmark | In part: `data/bench_test.go` builds and reads small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
 | Decision written down | [values.md](decisions/values.md) |
 | Symbols are the same in each run, and no data races | `data.TestInternerIsDeterministic`, and `go test -race`, by hand until CI has the job for it |
 

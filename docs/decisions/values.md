@@ -13,8 +13,13 @@ each set. A NixOS system took 33.6 s and 7.6 GB, against 5 s and 850 MB for Nix.
 
 Pointers, laid out like Nix's values. A value is three words, and evaluating it
 overwrites it. A set is an array sorted by symbol. Symbols and source positions
-are numbers. The same system takes 7.3 to 8.2 s and about 1,450 MB. No arena was
-built, since this meets the target of twice Nix's time and memory.
+are numbers. The same system takes 7.3 to 8.2 s and about 1,450 MB. An arena
+was only built as a small prototype, since this meets the target of twice Nix's
+time and memory.
+
+The prototypes are in `data/bench_test.go`. Building a small set took about 1.9 µs
+and 35 allocations with pointers, and 1.1 µs and 8 allocations with an arena.
+Reading it took 0.14 µs with both.
 
 `eval/value.go` reads values through `unsafe.Pointer`, which the garbage collector
 follows like any other pointer. Only the methods of `Value` do so.

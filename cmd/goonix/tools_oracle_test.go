@@ -161,6 +161,9 @@ func TestCommandUsageErrors(t *testing.T) {
 			t.Errorf("goonix %q: %+v", args, res)
 		}
 	}
+	if res := runIn(t, t.TempDir(), "", bin, "--version"); res.code != 0 || !strings.HasPrefix(res.stdout, "goonix ") || !strings.HasSuffix(res.stdout, " Nix 2.24.9\n") {
+		t.Errorf("goonix --version: %+v", res)
+	}
 	for _, arg := range []string{"help", "-h", "--help"} {
 		if res := runIn(t, t.TempDir(), "", bin, arg); res.code != 0 || res.stdout != usage || res.stderr != "" {
 			t.Errorf("goonix %s: %+v", arg, res)
