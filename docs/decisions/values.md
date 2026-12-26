@@ -13,7 +13,7 @@ each set. A NixOS system took 33.6 s and 7.6 GB, against 5 s and 850 MB for Nix.
 
 Pointers, laid out like Nix's values. A value is three words, and evaluating it
 overwrites it. A set is an array sorted by symbol. Symbols and source positions
-are numbers. The same system takes 7.3 to 8.2 s and about 1,450 MB. An arena
+are numbers. The same system takes 7.3 to 9.1 s and about 1,500 MB. An arena
 was only built as a small prototype, since this meets the target of twice Nix's
 time and memory.
 
