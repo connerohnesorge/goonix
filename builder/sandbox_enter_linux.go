@@ -10,379 +10,180 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
+	"runtime"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
 func init() {
-	if os.Getenv("GOONIX_SANDBOX_STAGE") == "" {
-		return
+	if os.Getenv(sandboxStageEnv) == sandboxEnter {
+		becomeBuilder()
 	}
-	os.Exit(sandboxMain())
 }
 
-type sandboxSpec struct {
-	StorePhys  string   `json:"storePhys"`
-	BuildDir   string   `json:"buildDir"`
-	Sentinel   string   `json:"sentinel"`
-	Root       string   `json:"root"`
-	Builder    string   `json:"builder"`
-	Args       []string `json:"args"`
-	Env        []string `json:"env"`
-	Closure    []string `json:"closure"`
-	Outputs    []string `json:"outputs"`
-	IsolateNet bool     `json:"isolateNet"`
+// becomeBuilder enters the sandbox and runs the builder. It does not return.
+func becomeBuilder() {
+	// Capabilities, the personality and the system call filter belong to a
+	// thread. The one that has them must be the one that starts the builder.
+	runtime.LockOSThread()
+	fail := enterSandbox(os.NewFile(3, "spec"))
+	report := os.NewFile(4, "failure")
+	_ = json.NewEncoder(report).Encode(fail)
+	os.Exit(1)
 }
 
-type sandboxExit int
+// beforeBuilder runs when the sandbox is complete, just before the builder
+// replaces this process. A test changes it to save its coverage counters.
+var beforeBuilder = func() {}
 
-func (e sandboxExit) Error() string { return fmt.Sprintf("builder exit %d", int(e)) }
+// enterSandbox sets up the sandbox around this process and becomes the
+// builder. It returns only when that fails.
+func enterSandbox(in *os.File) sandboxFailure {
+	var spec sandboxSpec
+	if err := json.NewDecoder(in).Decode(&spec); err != nil {
+		return sandboxFailure{Message: err.Error()}
+	}
+	syscall.Umask(0o022)
+	for _, step := range []func() error{
+		func() error { return setupHost(spec.PrivateNet) },
+		func() error { return mountSandbox(&spec) },
+		func() error { return pivotInto(spec.Root) },
+		func() error { return os.Chdir(sandboxBuildDir) },
+		func() error { return closeOnExec(3) },
+		func() error { return limitBuilder(spec.System) },
+	} {
+		if err := step(); err != nil {
+			return sandboxFailure{Message: err.Error()}
+		}
+	}
+	beforeBuilder()
+	err := syscall.Exec(spec.Builder, spec.Args, spec.Env)
+	return sandboxFailure{Exec: true, Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
+}
 
-// bringUpLoopback sets lo up with 127.0.0.1. A fresh network namespace has
-// the interface down, so a builder cannot reach localhost until this runs.
-// Call it only inside the build network namespace.
-func bringUpLoopback() error {
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+// setupHost gives the builder the host name of every Nix build, and a loopback
+// interface if it has its own network.
+func setupHost(privateNet bool) error {
+	if err := unix.Sethostname([]byte("localhost")); err != nil {
+		return fmt.Errorf("cannot set host name: %w", err)
+	}
+	if err := unix.Setdomainname([]byte("(none)")); err != nil { // the kernel's default
+		return fmt.Errorf("cannot set domain name: %w", err)
+	}
+	if !privateNet {
+		return nil
+	}
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
 	defer unix.Close(fd)
-	ifr, err := unix.NewIfreq("lo")
+	lo, err := unix.NewIfreq("lo")
 	if err != nil {
 		return err
 	}
-	if err := unix.IoctlIfreq(fd, unix.SIOCGIFFLAGS, ifr); err != nil {
-		return err
-	}
-	ifr.SetUint16(ifr.Uint16() | unix.IFF_UP | unix.IFF_LOOPBACK | unix.IFF_RUNNING)
-	if err := unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, ifr); err != nil {
-		return err
-	}
-	addr, err := unix.NewIfreq("lo")
-	if err != nil {
-		return err
-	}
-	if err := addr.SetInet4Addr([]byte{127, 0, 0, 1}); err != nil {
-		return err
-	}
-	if err := unix.IoctlIfreq(fd, unix.SIOCSIFADDR, addr); err != nil && !errors.Is(err, unix.EEXIST) {
-		return err
+	// The kernel gives the interface its address when it comes up.
+	lo.SetUint16(unix.IFF_UP | unix.IFF_LOOPBACK | unix.IFF_RUNNING)
+	if err := unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, lo); err != nil {
+		return fmt.Errorf("cannot set loopback interface flags: %w", err)
 	}
 	return nil
 }
 
-func sandboxMain() int {
-	err := sandboxSetup()
-	if err == nil {
-		return 0
-	}
-	if code, ok := err.(sandboxExit); ok {
-		return int(code)
-	}
-	fmt.Fprintf(os.Stderr, "goonix sandbox: %s\n", err)
-	return 1
-}
-
-func sandboxSetup() error {
-	specPath := os.Getenv("GOONIX_SANDBOX_SPEC")
-	raw, err := os.ReadFile(specPath)
-	if err != nil {
-		return err
-	}
-	var spec sandboxSpec
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		return err
-	}
-	storeFD, err := unix.Open(spec.StorePhys, unix.O_RDONLY|unix.O_DIRECTORY, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(storeFD)
-	sentinel, err := os.OpenFile(spec.Sentinel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	defer sentinel.Close()
-
+// mountSandbox puts the host's files and the kernel's file systems below the
+// root directory.
+func mountSandbox(spec *sandboxSpec) error {
 	root := spec.Root
-	for _, d := range []string{"bin", "dev", "nix/store", "tmp", "proc", "old", "build"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			return err
-		}
+	// Nothing that is mounted here may show up on the host.
+	if err := unix.Mount("", "/", "", unix.MS_PRIVATE|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("unable to make '/' private: %w", err)
 	}
-	// The self-bind has to come before the other mounts. pivot_root keeps
-	// mounts that sit on that bind; mounts made earlier are covered by it.
+	// pivot_root wants a mount point.
 	if err := unix.Mount(root, root, "", unix.MS_BIND, ""); err != nil {
-		return err
+		return fmt.Errorf("unable to bind mount '%s': %w", root, err)
 	}
-	if err := unix.Mount("", root, "", unix.MS_PRIVATE|unix.MS_REC, ""); err != nil {
-		return err
-	}
-	// The store tmpfs goes first: on NixOS /bin/sh and its loader live in
-	// /nix/store, and their binds below must land on top of it.
-	if err := unix.Mount("tmpfs", filepath.Join(root, "nix/store"), "tmpfs", 0, "mode=1777"); err != nil {
-		return err
-	}
-	shReal, err := filepath.EvalSymlinks("/bin/sh")
-	if err != nil {
-		return err
-	}
-	if err := bindFileRO(shReal, filepath.Join(root, "bin/sh")); err != nil {
-		return err
-	}
-	if err := bindDynamicLibs(shReal, root); err != nil {
-		return err
-	}
-	for _, name := range []string{"null", "zero", "random", "urandom", "full"} {
-		host := "/dev/" + name
-		if _, err := os.Lstat(host); err != nil {
-			continue
-		}
-		dst := filepath.Join(root, "dev", name)
-		if err := os.WriteFile(dst, nil, 0o666); err != nil {
-			return err
-		}
-		if err := unix.Mount(host, dst, "", unix.MS_BIND, ""); err != nil {
+	for _, b := range spec.Binds {
+		if err := bindInto(root, b); err != nil {
 			return err
 		}
 	}
-	if err := unix.Mount("proc", filepath.Join(root, "proc"), "proc", unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, ""); err != nil {
+	if err := unix.Mount("none", filepath.Join(root, "proc"), "proc", 0, ""); err != nil {
+		return fmt.Errorf("mounting /proc: %w", err)
+	}
+	if err := unix.Mount("none", filepath.Join(root, "dev/shm"), "tmpfs", 0, "size=50%"); err != nil {
+		return fmt.Errorf("mounting /dev/shm: %w", err)
+	}
+	if err := mountTerminals(root); err != nil {
 		return err
-	}
-	if err := setupSandboxDevAndEtc(root, spec.IsolateNet); err != nil {
-		return err
-	}
-	if spec.IsolateNet {
-		if err := bringUpLoopback(); err != nil {
-			return err
-		}
-	}
-	for _, phys := range spec.Closure {
-		if err := mountClosurePath(root, phys); err != nil {
-			return err
-		}
-	}
-	if spec.BuildDir == "" || !filepath.IsAbs(spec.BuildDir) {
-		return fmt.Errorf("build directory %q is not absolute", spec.BuildDir)
-	}
-	// Nix builds with cwd /build. The host temp directory is bind-mounted there.
-	buildDest := filepath.Join(root, "build")
-	if err := unix.Mount(spec.BuildDir, buildDest, "", unix.MS_BIND, ""); err != nil {
-		return err
-	}
-
-	if err := unix.Chdir(root); err != nil {
-		return err
-	}
-	if err := unix.PivotRoot(".", "old"); err != nil {
-		return err
-	}
-	if err := unix.Chdir("/"); err != nil {
-		return err
-	}
-	if err := unix.Unmount("/old", unix.MNT_DETACH); err != nil {
-		return err
-	}
-	_ = os.Remove("/old")
-	if _, err := sentinel.WriteString("ok\n"); err != nil {
-		return err
-	}
-
-	attr := &syscall.ProcAttr{
-		Dir:   "/build",
-		Env:   spec.Env,
-		Files: []uintptr{os.Stdin.Fd(), os.Stdout.Fd(), os.Stderr.Fd()},
-		Sys: &syscall.SysProcAttr{
-			Cloneflags: unix.CLONE_NEWUSER,
-			UidMappings: []syscall.SysProcIDMap{{
-				ContainerID: 1000,
-				HostID:      0,
-				Size:        1,
-			}},
-			GidMappings: []syscall.SysProcIDMap{{
-				ContainerID: 1000,
-				HostID:      0,
-				Size:        1,
-			}},
-			Credential: &syscall.Credential{Uid: 1000, Gid: 1000},
-		},
-	}
-	pid, err := syscall.ForkExec(spec.Builder, spec.Args, attr)
-	if err != nil {
-		return err
-	}
-	var ws syscall.WaitStatus
-	if _, err := syscall.Wait4(pid, &ws, 0, nil); err != nil {
-		return err
-	}
-	if !ws.Exited() || ws.ExitStatus() != 0 {
-		code := 1
-		if ws.Exited() {
-			code = ws.ExitStatus()
-		}
-		return sandboxExit(code)
-	}
-	for _, phys := range spec.Outputs {
-		if err := copyOutputToHost(storeFD, "/nix/store/"+filepath.Base(phys), filepath.Base(phys)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// setupSandboxDevAndEtc adds the /dev and /etc entries Nix 2.24.9's sandbox
-// provides (local-derivation-goal.cc): the /dev/fd and stdio links bash
-// process substitution needs, /dev/tty, a /dev/shm tmpfs, a private devpts,
-// and the passwd, group and hosts files. A fixed-output build has the network,
-// so it also sees the host's resolver files, as in Nix.
-func setupSandboxDevAndEtc(root string, isolateNet bool) error {
-	for _, d := range []string{"dev/shm", "dev/pts", "etc"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			return err
-		}
-	}
-	links := [][2]string{
-		{"/proc/self/fd", "dev/fd"},
-		{"/proc/self/fd/0", "dev/stdin"},
-		{"/proc/self/fd/1", "dev/stdout"},
-		{"/proc/self/fd/2", "dev/stderr"},
-	}
-	for _, l := range links {
-		if err := os.Symlink(l[0], filepath.Join(root, l[1])); err != nil {
-			return err
-		}
-	}
-	if _, err := os.Lstat("/dev/tty"); err == nil {
-		dst := filepath.Join(root, "dev/tty")
-		if err := os.WriteFile(dst, nil, 0o666); err != nil {
-			return err
-		}
-		// /dev/tty cannot be opened without a controlling terminal, but a
-		// failed bind is not fatal: Nix only binds it when it exists.
-		_ = unix.Mount("/dev/tty", dst, "", unix.MS_BIND, "")
-	}
-	if err := unix.Mount("none", filepath.Join(root, "dev/shm"), "tmpfs", 0, "mode=1777"); err != nil {
-		return err
-	}
-	// A private devpts with its own ptmx. When the kernel refuses a new
-	// devpts instance in this namespace, the build runs without ptys.
-	if err := unix.Mount("none", filepath.Join(root, "dev/pts"), "devpts", 0, "newinstance,mode=0620"); err == nil {
-		if err := os.Symlink("/dev/pts/ptmx", filepath.Join(root, "dev/ptmx")); err != nil {
-			return err
-		}
-		_ = os.Chmod(filepath.Join(root, "dev/pts/ptmx"), 0o666)
-	}
-	if err := os.Chmod(filepath.Join(root, "tmp"), 0o777|os.ModeSticky); err != nil {
-		return err
-	}
-	files := map[string]string{
-		"etc/passwd": "root:x:0:0:Nix build user:/build:/noshell\n" +
-			"nixbld:x:1000:1000:Nix build user:/build:/noshell\n" +
-			"nobody:x:65534:65534:Nobody:/:/noshell\n",
-		"etc/group": "root:x:0:\n" +
-			"nixbld:!:1000:\n" +
-			"nogroup:x:65534:\n",
-	}
-	if isolateNet {
-		files["etc/hosts"] = "127.0.0.1 localhost\n::1 localhost\n"
-	} else {
-		files["etc/nsswitch.conf"] = "hosts: files dns\nservices: files\n"
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o444); err != nil {
-			return err
-		}
-	}
-	if !isolateNet {
-		for _, name := range []string{"resolv.conf", "services", "hosts"} {
-			host := filepath.Join("/etc", name)
-			real, err := filepath.EvalSymlinks(host)
-			if err != nil {
-				continue
-			}
-			if err := bindFileRO(real, filepath.Join(root, "etc", name)); err != nil {
-				return err
-			}
-		}
-		if ca := hostCAFile(); ca != "" {
-			if err := bindFileRO(ca, filepath.Join(root, "etc/ssl/certs/ca-certificates.crt")); err != nil {
-				return err
-			}
-		}
 	}
 	return os.Chmod(filepath.Join(root, "etc"), 0o555)
 }
 
-// hostCAFile is the certificate bundle a fixed-output build gets, found the
-// way Nix picks its ssl-cert-file setting. It is empty when there is none.
-func hostCAFile() string {
-	for _, p := range []string{os.Getenv("NIX_SSL_CERT_FILE"), os.Getenv("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt", "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt"} {
-		if p == "" {
-			continue
-		}
-		real, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			continue
-		}
-		if fi, err := os.Stat(real); err == nil && fi.Mode().IsRegular() {
-			return real
-		}
+// mountTerminals gives the builder its own terminals, or the host's when the
+// kernel has only one set of them.
+func mountTerminals(root string) error {
+	if _, err := os.Lstat("/dev/pts/ptmx"); err != nil {
+		return nil
 	}
-	return ""
+	pts := filepath.Join(root, "dev/pts")
+	err := unix.Mount("none", pts, "devpts", 0, "newinstance,mode=0620")
+	if errors.Is(err, unix.EINVAL) {
+		if err := bindInto(root, sandboxBind{Source: "/dev/pts", Target: "/dev/pts"}); err != nil {
+			return err
+		}
+		return bindInto(root, sandboxBind{Source: "/dev/ptmx", Target: "/dev/ptmx"})
+	}
+	if err != nil {
+		return fmt.Errorf("mounting /dev/pts: %w", err)
+	}
+	if err := os.Symlink("/dev/pts/ptmx", filepath.Join(root, "dev/ptmx")); err != nil {
+		return err
+	}
+	// Some kernels create it without any permissions.
+	return os.Chmod(filepath.Join(pts, "ptmx"), 0o666)
 }
 
-func mountClosurePath(root, phys string) error {
-	fi, err := os.Lstat(phys)
+// bindInto mounts b.Source at b.Target below root. A symlink cannot be
+// mounted, so it is copied.
+func bindInto(root string, b sandboxBind) error {
+	target := filepath.Join(root, b.Target)
+	fi, err := os.Lstat(b.Source)
 	if err != nil {
+		if b.Optional && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
 	}
-	dest := filepath.Join(root, "nix/store", filepath.Base(phys))
-	if fi.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(phys)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		link, err := os.Readlink(b.Source)
 		if err != nil {
 			return err
 		}
-		return os.Symlink(target, dest)
-	}
-	if fi.IsDir() {
-		if err := os.MkdirAll(dest, 0o755); err != nil {
+		return os.Symlink(link, target)
+	case fi.IsDir():
+		if err := os.MkdirAll(target, 0o755); err != nil {
 			return err
 		}
-	} else {
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	default:
+		if err := os.WriteFile(target, nil, 0o644); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(dest, os.O_CREATE, 0o644)
-		if err != nil {
-			return err
-		}
-		f.Close()
 	}
-	if err := unix.Mount(phys, dest, "", unix.MS_BIND, ""); err != nil {
-		return err
+	if err := unix.Mount(b.Source, target, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("bind mount from '%s' to '%s' failed: %w", b.Source, target, err)
 	}
-	return remountRO(dest)
-}
-
-func bindFileRO(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
+	if !b.ReadOnly {
+		return nil
 	}
-	f, err := os.OpenFile(dst, os.O_CREATE, 0o755)
-	if err != nil {
-		return err
-	}
-	f.Close()
-	if err := unix.Mount(src, dst, "", unix.MS_BIND, ""); err != nil {
-		return err
-	}
-	return remountRO(dst)
+	return remountRO(target)
 }
 
 // remountRO makes the bind mount at dst read-only. It keeps the flags the
@@ -410,129 +211,189 @@ func remountRO(dst string) error {
 	return unix.Mount("", dst, "", flags, "")
 }
 
-func bindDynamicLibs(bin, root string) error {
-	ldd, err := exec.LookPath("ldd")
+// pivotInto makes root the root directory and lets go of the host's files.
+func pivotInto(root string) error {
+	if err := os.Chdir(root); err != nil {
+		return err
+	}
+	const old = "real-root"
+	if err := os.Mkdir(old, 0); err != nil {
+		return err
+	}
+	if err := unix.PivotRoot(".", old); err != nil {
+		return fmt.Errorf("cannot pivot old root directory onto '%s': %w", filepath.Join(root, old), err)
+	}
+	if err := unix.Chroot("."); err != nil {
+		return fmt.Errorf("cannot change root directory to '%s': %w", root, err)
+	}
+	if err := unix.Unmount(old, unix.MNT_DETACH); err != nil {
+		return fmt.Errorf("cannot unmount real root filesystem: %w", err)
+	}
+	return os.Remove(old)
+}
+
+// closeOnExec keeps the builder from inheriting file descriptors from first
+// up.
+func closeOnExec(first uint) error {
+	err := unix.CloseRange(first, ^uint(0)>>1, unix.CLOSE_RANGE_CLOEXEC)
+	if err == nil {
+		return nil
+	}
+	// Kernels before 5.11.
+	fds, err := os.ReadDir("/proc/self/fd")
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command(ldd, bin).Output()
-	if err != nil {
-		return err
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, field := range strings.Fields(line) {
-			if !strings.HasPrefix(field, "/") {
-				continue
-			}
-			real, err := filepath.EvalSymlinks(field)
-			if err != nil {
-				real = field
-			}
-			if err := bindFileRO(real, root+real); err != nil {
-				return err
-			}
-			if real == field {
-				continue
-			}
-			link := root + field
-			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(filepath.Dir(field), real)
-			if err != nil {
-				return err
-			}
-			_ = os.Remove(link)
-			if err := os.Symlink(rel, link); err != nil && !os.IsExist(err) {
-				return err
-			}
+	for _, e := range fds {
+		var fd uint
+		if _, err := fmt.Sscan(e.Name(), &fd); err == nil && fd >= first {
+			unix.CloseOnExec(int(fd))
 		}
 	}
 	return nil
 }
 
-func copyOutputToHost(storeFD int, src, name string) error {
-	fi, err := os.Lstat(src)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+// limitBuilder takes away what this process may do and the builder may not,
+// and makes the process look the same on every machine.
+func limitBuilder(system string) error {
+	// The hard limit may already be lower, and then it stays.
+	core := unix.Rlimit{Cur: 0, Max: unix.RLIM_INFINITY}
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &core); err != nil {
+		if err := unix.Getrlimit(unix.RLIMIT_CORE, &core); err != nil {
+			return err
 		}
+		core.Cur = 0
+		if err := unix.Setrlimit(unix.RLIMIT_CORE, &core); err != nil {
+			return err
+		}
+	}
+	setPersonality(system)
+	if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0); err != nil {
 		return err
 	}
-	return copyAt(storeFD, name, src, fi)
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var caps [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &caps[0]); err != nil {
+		return err
+	}
+	caps[0].Inheritable, caps[1].Inheritable = 0, 0
+	if err := unix.Capset(&hdr, &caps[0]); err != nil {
+		return err
+	}
+	return filterSyscalls()
 }
 
-func copyAt(dirfd int, name, src string, fi os.FileInfo) error {
-	if fi.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(src)
-		if err != nil {
-			return err
-		}
-		return unix.Symlinkat(target, dirfd, name)
+// setPersonality turns off address space randomisation, and makes uname name a
+// 32-bit machine for the 32-bit systems. As in Nix, a kernel that refuses the
+// first is no error.
+func setPersonality(system string) {
+	const (
+		query         = 0xffffffff
+		linux32       = 0x0008
+		noRandomize   = 0x0040000
+		personalityNr = unix.SYS_PERSONALITY
+	)
+	switch system {
+	case "i686-linux", "armv7l-linux", "armv6l-linux", "armv5tel-linux":
+		_, _, _ = unix.Syscall(personalityNr, linux32, 0, 0)
 	}
-	if fi.IsDir() {
-		if err := unix.Mkdirat(dirfd, name, uint32(fi.Mode().Perm())); err != nil && !os.IsExist(err) {
-			return err
+	if cur, _, errno := unix.Syscall(personalityNr, query, 0, 0); errno == 0 {
+		_, _, _ = unix.Syscall(personalityNr, cur|noRandomize, 0, 0)
+	}
+}
+
+// syscallTable has the numbers of the system calls that a builder is refused.
+type syscallTable struct {
+	arch uint32
+	// chmods maps each call that sets a file mode to the index of its mode.
+	chmods map[uint32]uint32
+	xattrs []uint32
+}
+
+// x32 is the bit that marks a call of the x32 ABI.
+const x32 = 0x40000000
+
+// syscallTables are the ABIs that each kind of machine can run, as in Nix's
+// setupSeccomp.
+var syscallTables = map[string][]syscallTable{
+	"amd64": {
+		{
+			arch: unix.AUDIT_ARCH_X86_64,
+			chmods: map[uint32]uint32{
+				90: 1, 91: 1, 268: 2, 452: 2,
+				x32 | 90: 1, x32 | 91: 1, x32 | 268: 2, x32 | 452: 2,
+			},
+			xattrs: []uint32{188, 189, 190, 191, 192, 193, x32 | 188, x32 | 189, x32 | 190, x32 | 191, x32 | 192, x32 | 193},
+		},
+		{
+			arch:   unix.AUDIT_ARCH_I386,
+			chmods: map[uint32]uint32{15: 1, 94: 1, 306: 2, 452: 2},
+			xattrs: []uint32{226, 227, 228, 229, 230, 231},
+		},
+	},
+	"arm64": {
+		{
+			arch:   unix.AUDIT_ARCH_AARCH64,
+			chmods: map[uint32]uint32{52: 1, 53: 2, 452: 2},
+			xattrs: []uint32{5, 6, 7, 8, 9, 10},
+		},
+		{
+			arch:   unix.AUDIT_ARCH_ARM,
+			chmods: map[uint32]uint32{15: 1, 94: 1, 333: 2, 452: 2},
+			xattrs: []uint32{226, 227, 228, 229, 230, 231},
+		},
+	},
+}
+
+// syscallFilter is the seccomp program for tables. Setting a set-user-ID or
+// set-group-ID bit fails with EPERM, and reading or writing an extended
+// attribute with ENOTSUP: neither can be in a store object.
+func syscallFilter(tables []syscallTable) []unix.SockFilter {
+	const (
+		offNr, offArch, offArgs = 0, 4, 16 // in struct seccomp_data
+		load                    = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
+		ret                     = unix.BPF_RET | unix.BPF_K
+		ifEqual                 = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
+		ifAnyBit                = unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K
+	)
+	refuse := func(errno unix.Errno) unix.SockFilter {
+		return unix.SockFilter{Code: ret, K: unix.SECCOMP_RET_ERRNO | uint32(errno)}
+	}
+	allow := unix.SockFilter{Code: ret, K: unix.SECCOMP_RET_ALLOW}
+	prog := []unix.SockFilter{{Code: load, K: offArch}}
+	for _, t := range tables {
+		body := []unix.SockFilter{{Code: load, K: offNr}}
+		for _, nr := range t.xattrs {
+			body = append(body, unix.SockFilter{Code: ifEqual, K: nr, Jf: 1}, refuse(unix.ENOTSUP))
 		}
-		child, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY, 0)
-		if err != nil {
-			return err
+		for nr, arg := range t.chmods {
+			body = append(body,
+				unix.SockFilter{Code: ifEqual, K: nr, Jf: 4},
+				unix.SockFilter{Code: load, K: offArgs + 8*arg}, // the low half, on little-endian machines
+				unix.SockFilter{Code: ifAnyBit, K: unix.S_ISUID | unix.S_ISGID, Jf: 1},
+				refuse(unix.EPERM),
+				allow)
 		}
-		defer unix.Close(child)
-		entries, err := os.ReadDir(src)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			cfi, err := os.Lstat(filepath.Join(src, e.Name()))
-			if err != nil {
-				return err
-			}
-			if err := copyAt(child, e.Name(), filepath.Join(src, e.Name()), cfi); err != nil {
-				return err
-			}
-		}
+		body = append(body, allow)
+		prog = append(prog, unix.SockFilter{Code: ifEqual, K: t.arch, Jf: uint8(len(body))})
+		prog = append(prog, body...)
+	}
+	return append(prog, unix.SockFilter{Code: ret, K: unix.SECCOMP_RET_KILL_THREAD})
+}
+
+// filterSyscalls installs syscallFilter for this thread. A kernel that cannot
+// filter is no error, as in Nix when it builds as the calling user.
+func filterSyscalls() error {
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	tables := syscallTables[runtime.GOARCH]
+	if tables == nil {
 		return nil
 	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	fd, err := unix.Openat(dirfd, name, unix.O_CREAT|unix.O_WRONLY|unix.O_TRUNC, uint32(fi.Mode().Perm()))
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	buf := make([]byte, 32*1024)
-	for {
-		n, rerr := in.Read(buf)
-		if n > 0 {
-			if err := writeFull(fd, buf[:n]); err != nil {
-				return err
-			}
-		}
-		if rerr == io.EOF {
-			return nil
-		}
-		if rerr != nil {
-			return rerr
-		}
-	}
-}
-
-func writeFull(fd int, p []byte) error {
-	for len(p) > 0 {
-		n, err := unix.Write(fd, p)
-		if n > 0 {
-			p = p[n:]
-		}
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrShortWrite
-		}
-	}
+	filter := syscallFilter(tables)
+	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
+	_ = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&prog)), 0, 0)
+	runtime.KeepAlive(filter)
 	return nil
 }

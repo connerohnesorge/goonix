@@ -32,10 +32,10 @@ func (b *Builder) writeStructuredAttrsFiles(d *gonixdrv.Derivation, outPaths map
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(tmpDir, ".attrs.json"), []byte(body), 0o444); err != nil {
+	if err := os.WriteFile(filepath.Join(tmpDir, ".attrs.json"), []byte(body), 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(tmpDir, ".attrs.sh"), []byte(shell), 0o444)
+	return os.WriteFile(filepath.Join(tmpDir, ".attrs.sh"), []byte(shell), 0o644)
 }
 
 // structuredAttrsBodies renders .attrs.json and .attrs.sh. rewrite, when
@@ -100,16 +100,6 @@ func rewriteJSONStrings(v any, f func(string) string) any {
 		return t
 	default:
 		return v
-	}
-}
-
-func (b *Builder) structuredAttrsEnv(d *gonixdrv.Derivation, tmpDir string) []string {
-	if d == nil || d.Env["__json"] == "" {
-		return nil
-	}
-	return []string{
-		"NIX_ATTRS_JSON_FILE=" + filepath.Join(tmpDir, ".attrs.json"),
-		"NIX_ATTRS_SH_FILE=" + filepath.Join(tmpDir, ".attrs.sh"),
 	}
 }
 
@@ -242,7 +232,7 @@ func (b *Builder) expandExportReferencesGraph(d *gonixdrv.Derivation, doc map[st
 	if !ok {
 		return nil
 	}
-	inputs, err := b.logicalInputClosure(d)
+	inputs, err := b.inputClosure(d)
 	if err != nil {
 		return err
 	}
@@ -284,7 +274,9 @@ func (b *Builder) expandExportReferencesGraph(d *gonixdrv.Derivation, doc map[st
 	return nil
 }
 
-func (b *Builder) logicalInputClosure(d *gonixdrv.Derivation) (map[string]struct{}, error) {
+// inputClosure is the closure of the sources of d and of the outputs that it
+// takes from its input derivations: all that its builder may see.
+func (b *Builder) inputClosure(d *gonixdrv.Derivation) (map[string]struct{}, error) {
 	set := map[string]struct{}{}
 	var walk func(string) error
 	walk = func(p string) error {
