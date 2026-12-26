@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -350,5 +351,15 @@ func TestSandboxPathIsOutput(t *testing.T) {
 		if count != 2 {
 			t.Errorf("the substituter was asked %d times for the output", count)
 		}
+	}
+}
+
+// The comparison with nixpkgs runs once a week, so without this a change that
+// breaks its code would be noticed late.
+func TestNixpkgsParityCompiles(t *testing.T) {
+	cmd := exec.Command("go", "vet", "-tags", "nixpkgsparity", ".")
+	cmd.Env = append(os.Environ(), "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
