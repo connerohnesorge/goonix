@@ -82,11 +82,18 @@ func TestInstantiateMatchesNix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "packages.nix"), []byte(packagesNix), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Stores of their own: the user may not write to /nix/store.
+	nixArgs := []string{"--store", oracle.LocalStoreURI(filepath.Join(t.TempDir(), "nix"))}
+	goArgs := []string{"instantiate", "--store", filepath.Join(t.TempDir(), "goonix")}
+	// Two that run at once cannot both create Nix's store.
+	if init := runIn(t, dir, "", "nix-store", append(nixArgs[:len(nixArgs):len(nixArgs)], "--init")...); init.code != 0 {
+		t.Fatalf("nix-store --init: %+v", init)
+	}
 	compare := func(name string, args ...string) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			want := runIn(t, dir, "", "nix-instantiate", args...)
-			got := runIn(t, dir, "", bin, append([]string{"instantiate"}, args...)...)
+			want := runIn(t, dir, "", "nix-instantiate", append(nixArgs[:len(nixArgs):len(nixArgs)], args...)...)
+			got := runIn(t, dir, "", bin, append(goArgs[:len(goArgs):len(goArgs)], args...)...)
 			if got.stdout != want.stdout || got.code != want.code {
 				t.Errorf("goonix %+v, Nix %+v", got, want)
 			}
