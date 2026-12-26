@@ -656,7 +656,7 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 	set("_type", Str("flake", pos))
 	arg := Attrs(&AttrSet{})
 	lazySelf := lazy(pos, nil)
-	lazySelf.num = blackhole
+	lazySelf.evaluating = true
 	arg.Attrs().put(Attr{Sym: ev.Intern("self"), Value: lazySelf})
 	outputs, err := ev.call(outputsVal, pos, arg)
 	if err != nil {

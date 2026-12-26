@@ -214,7 +214,7 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	out := make([]Attr, set.Attrs().Len())
 	for i, a := range set.Attrs().All() {
 		name := Str(ev.symbolName(a.Sym), pos)
-		out[i] = Attr{Sym: a.Sym, Value: lazyCall(args[0], pos, name, a.Value)}
+		out[i] = Attr{Sym: a.Sym, Value: lazyCall(pos, args[0], name, a.Value)}
 	}
 	return Attrs(&AttrSet{out}), nil
 }
@@ -240,7 +240,7 @@ func builtinZipAttrsWith(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	out := make([]Attr, 0, len(values))
 	for sym, vs := range values {
 		name := Str(ev.symbolName(sym), pos)
-		out = append(out, Attr{Sym: sym, Value: lazyCall(args[0], pos, name, List(vs...))})
+		out = append(out, Attr{Sym: sym, Value: lazyCall(pos, args[0], name, List(vs...))})
 	}
 	return Attrs(newAttrSet(out)), nil
 }
@@ -258,7 +258,7 @@ func builtinFunctionArgs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		if formals := f.Lambda().Expr.Formals; formals != nil {
 			for i := range formals.Params {
 				p := &formals.Params[i]
-				out.Attrs().put(Attr{Sym: ev.symbol(p.Sym, p.Name), Value: Bool(p.Default != nil), Pos: p.P})
+				out.Attrs().put(Attr{Sym: Symbol(p.Sym), Value: Bool(p.Default != nil), Pos: p.P})
 			}
 		}
 	case VKBuiltin, VKPartialBuiltin:

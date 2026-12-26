@@ -45,6 +45,9 @@ type Var struct {
 	P    Pos
 	Name string
 	Sym  uint32 // see Names
+	// Where the value is, see Resolve: Level scopes further out, in that slot.
+	Level uint32
+	Slot  int32
 }
 
 func (*Var) exprNode()  {}
@@ -106,27 +109,24 @@ type AttrSet struct {
 	// one with n attributes is not O(n^2). See findStatic.
 	static    map[string]staticRef
 	inherited int // how many names Inherit has
-	defined   map[string]bool
+	// Static has the attributes whose names are known, in the order of their
+	// symbols, see Resolve. Their places are their slots in the scope of a rec or
+	// a let.
+	Static []Static
 }
 
-// Defines tells if the set has an attribute with a name that is known without
-// evaluating anything. It is not safe for concurrent use.
-func (e *AttrSet) Defines(name string) bool {
-	if e.defined == nil {
-		e.defined = make(map[string]bool, len(e.Binds)+e.inherited)
-		for i := range e.Binds {
-			if n := &e.Binds[i].Path[0]; n.Expr == nil {
-				e.defined[n.Name] = true
-			}
-		}
-		for i := range e.Inherit {
-			for j := range e.Inherit[i].Names {
-				e.defined[e.Inherit[i].Names[j].Name] = true
-			}
-		}
-	}
-	return e.defined[name]
+// Static is an attribute whose name is known.
+type Static struct {
+	Sym   uint32
+	Pos   Pos
+	From  int32 // an index into Inherit, or one of the constants below
+	Value Expr  // nil if From is an index
 }
+
+const (
+	FromHere    = -1 // name = value
+	FromOutside = -2 // inherit name
+)
 
 type staticRef struct {
 	bind int // index into Binds, or -1 for an inherited name
@@ -254,6 +254,9 @@ type With struct {
 	P     Pos
 	Attrs Expr
 	Body  Expr
+	// Outer leads to the scope of the with around this one: it is that many
+	// scopes further out, less one. It is 0 if there is none.
+	Outer uint32
 }
 
 func (*With) exprNode()  {}

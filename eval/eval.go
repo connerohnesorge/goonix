@@ -174,7 +174,7 @@ func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
 	if err := ev.CheckVars(expr); err != nil {
 		return nil, err
 	}
-	v, err := ev.evalExpr(expr, NewEnv())
+	v, err := ev.evalExpr(expr, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -273,9 +273,11 @@ func (ev *Evaluator) evalInner(expr parser.Expr, env *Env) (*Value, error) {
 		}
 		return ev.evalExpr(e.Body, env)
 	case *parser.With:
-		child := env.extend()
-		child.With = ev.maybeThunk(e.Attrs, env)
-		return ev.evalExpr(e.Body, child)
+		var outer *Env
+		if e.Outer > 0 {
+			outer = env.ancestor(e.Outer - 1)
+		}
+		return ev.evalExpr(e.Body, newWithEnv(env, ev.maybeThunk(e.Attrs, env), outer))
 	case *parser.Let:
 		return ev.evalLet(e, env)
 	case *parser.Lambda:
@@ -288,17 +290,6 @@ func (ev *Evaluator) evalInner(expr parser.Expr, env *Env) (*Value, error) {
 		// stub-scan: exempt — parser types are exhaustive; this line is the honest fallthrough if a new type appears.
 		return nil, evalErr(expr.Pos(), "unsupported expression %T", expr) // stub-scan: exempt
 	}
-}
-
-func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
-	val, err := ev.lookupEnv(env, ev.symbol(v.Sym, v.Name))
-	if err != nil {
-		return nil, err
-	}
-	if val == nil {
-		return nil, evalErr(v.P, "undefined variable '%s'", v.Name)
-	}
-	return val, nil
 }
 
 // evalOperand evaluates e for an operator or another part of an expression that
@@ -485,11 +476,7 @@ func (ev *Evaluator) evalOpUpdate(b *parser.BinaryOp, env *Env) (*Value, error) 
 func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 	switch x := e.(type) {
 	case *parser.Var:
-		sym := ev.symbol(x.Sym, x.Name)
-		if v := env.lookup(sym); v != nil {
-			return v
-		}
-		if v := ev.global(sym); v != nil {
+		if v := ev.lookup(x, env); v != nil {
 			return v
 		}
 	case *parser.Integer:
@@ -506,44 +493,6 @@ func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 		}
 	}
 	return thunkOf(e, env)
-}
-
-func thunkOf(e parser.Expr, env *Env) *Value {
-	return deferred(&Thunk{code: e, env: env})
-}
-
-// evalThunk evaluates v, which is not evaluated yet, and overwrites it with the
-// result. After an error v is as before, so that trying again gives the error
-// again.
-func (ev *Evaluator) evalThunk(v *Value) error {
-	t := v.thunk()
-	if v.num == blackhole {
-		return evalErr(t.code.Pos(), "infinite recursion encountered")
-	}
-	if err := ev.nest(); err != nil {
-		return err
-	}
-	v.num = blackhole
-	var r *Value
-	var err error
-	switch c := t.code.(type) {
-	case *lazyCode:
-		r, err = c.fn(ev)
-	case *callCode:
-		r, err = ev.call(c.f, c.pos, c.args...)
-	default:
-		r, err = ev.evalExpr(c.(parser.Expr), t.env)
-	}
-	if err == nil {
-		r, err = ev.forceValue(r)
-	}
-	ev.unnest()
-	if err != nil {
-		v.num = 0
-		return err
-	}
-	*v = *r
-	return nil
 }
 
 // ownCell gives a value that a new variable has. In Nix each variable has its

@@ -12,7 +12,8 @@ import (
 // Names calls create with the names in e, in the order in which Nix's parser
 // makes symbols of them, and keeps the symbols that it returns in e. A name
 // comes up as often as it is there. An evaluator that did not make the symbols
-// in e cannot evaluate it.
+// in e cannot evaluate it, and Resolve drops what is needed to do this again for
+// another evaluator.
 func Names(e Expr, create func(name string) uint32) {
 	namer{create}.expr(e)
 }

@@ -68,7 +68,7 @@ func builtinMap(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	}
 	out := make([]*Value, len(list))
 	for i, el := range list {
-		out[i] = lazyCall(f, pos, el)
+		out[i] = lazyCall(pos, f, el, nil)
 	}
 	return List(out...), nil
 }
@@ -248,7 +248,7 @@ func builtinGenList(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	}
 	out := make([]*Value, n)
 	for i := range out {
-		out[i] = lazyCall(f, pos, Int(int64(i)))
+		out[i] = lazyCall(pos, f, Int(int64(i)), nil)
 	}
 	return List(out...), nil
 }

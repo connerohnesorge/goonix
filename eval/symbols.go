@@ -5,12 +5,9 @@
 package eval
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 // Symbol is a number for the name of an attribute or a variable. The names of an
@@ -84,73 +81,5 @@ func (ev *Evaluator) internNixSymbols() {
 	for _, name := range slices.Concat(nixBuiltins, slices.Sorted(maps.Keys(ev.Builtins))) {
 		ev.Intern(name)
 		ev.Intern(strings.TrimPrefix(name, "__"))
-	}
-}
-
-// internNames makes symbols of the names in a file or expression, before
-// anything in it is evaluated.
-func (ev *Evaluator) internNames(expr parser.Expr) {
-	parser.Names(expr, func(name string) uint32 { return uint32(ev.Intern(name)) })
-}
-
-// symbol is the symbol of a name in an expression: sym, or a new one if the
-// expression has none yet.
-func (ev *Evaluator) symbol(sym uint32, name string) Symbol {
-	if sym != 0 {
-		return Symbol(sym)
-	}
-	return ev.Intern(name)
-}
-
-// scopeFiller binds the names of a scope as Nix does, which fills it in the order
-// of its symbols, the oldest first. The order only counts for a name that is
-// bound to another one of the same scope: y in let x = f 1; y = x; in y. If x is
-// the older one, y is the value of x. If not, y is a value of its own that is
-// not evaluated yet. Printing shows the difference, as «repeated» and <CODE>,
-// and so does == on functions.
-type scopeFiller struct {
-	ev        *Evaluator
-	env       *Env
-	defines   func(name string) bool // the names of the scope, or nil if it makes none
-	overrides bool                   // no name is the value of another one
-	aliases   []alias
-}
-
-// alias is a name that stands for the value of an older one.
-type alias struct {
-	sym, of Symbol
-	pos     parser.Pos
-}
-
-// sibling reports whether e is a variable that the scope itself defines.
-func (s *scopeFiller) sibling(e parser.Expr) (*parser.Var, bool) {
-	v, ok := e.(*parser.Var)
-	return v, ok && s.defines != nil && s.defines(v.Name)
-}
-
-// bind calls put with the binding of sym to e, now or in finish.
-func (s *scopeFiller) bind(sym Symbol, e parser.Expr, pos parser.Pos, put func(Attr)) {
-	if s.overrides {
-		put(Attr{sym, pos, thunkOf(e, s.env)})
-		return
-	}
-	v, ok := s.sibling(e)
-	if !ok {
-		put(Attr{sym, pos, s.ev.maybeThunk(e, s.env)})
-		return
-	}
-	if of := s.ev.symbol(v.Sym, v.Name); of < sym {
-		s.aliases = append(s.aliases, alias{sym, of, pos})
-		return
-	}
-	put(Attr{sym, pos, thunkOf(e, s.env)})
-}
-
-// finish binds the aliases, once all other names are there. An alias of an alias
-// comes after it.
-func (s *scopeFiller) finish(put func(Attr)) {
-	slices.SortFunc(s.aliases, func(a, b alias) int { return cmp.Compare(a.sym, b.sym) })
-	for _, a := range s.aliases {
-		put(Attr{a.sym, a.pos, s.env.local(a.of)})
 	}
 }
