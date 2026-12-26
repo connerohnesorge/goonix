@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestReadDerivationDrvPath(t *testing.T) {
@@ -32,7 +33,7 @@ func TestReadDerivationDrvPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.DrvPath(drv)
+	got, err := store.DrvPathFromDerivation(store.Config{}, "bash44-023", drv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,21 +44,24 @@ func TestReadDerivationDrvPath(t *testing.T) {
 }
 
 func TestDrvPathCustomStoreDir(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "4wvvbi4jwn0prsdxb7vs673qa5h9gr7x-foo.drv"))
+	// The paths are from Nix 2.24.9 with NIX_STORE_DIR=/tmp/gf/cs/store.
+	want := "/tmp/gf/cs/store/im02419g5f2rc6k4szv36b26fc4gaxi6-foo.drv"
+	const dir = "/tmp/gf/cs/store"
+	out := dir + "/299syw1v1wlrk5ka6gwm813g78i4w4wj-foo"
+	drv := &derivation.Derivation{
+		Outputs:          map[string]*derivation.Output{"out": {Path: out}},
+		InputDerivations: map[string][]string{dir + "/7cvp751nw4r1jjkhc9bg1c3i28kwnbkw-bar.drv": {"out"}},
+		Builder:          ":",
+		Platform:         ":",
+		Env: map[string]string{
+			"bar": dir + "/hylqp24wkwqqrw8lpkfr9pchimkvn3fj-bar", "builder": ":", "name": "foo", "out": out, "system": ":",
+		},
+	}
+	got, err := store.DrvPathFromDerivation(store.Config{StoreDir: dir}, "foo", drv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	drv, err := store.ReadDerivation(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := store.Config{StoreDir: "/goonix/store"}
-	got, err := store.DrvPathWithConfig(drv, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "/goonix/store/4wvvbi4jwn0prsdxb7vs673qa5h9gr7x-foo.drv"
 	if got != want {
-		t.Fatalf("DrvPathWithConfig = %q, want %q", got, want)
+		t.Fatalf("DrvPath = %q, want %q", got, want)
 	}
 }

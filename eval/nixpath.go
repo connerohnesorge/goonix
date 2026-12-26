@@ -94,16 +94,6 @@ func (np *NixPath) WithSearchPath(paths ...string) *NixPath {
 	return out
 }
 
-// Entries returns the search path as (prefix, path) pairs, as builtins.nixPath
-// shows them.
-func (np *NixPath) Entries() [][2]string {
-	out := make([][2]string, len(np.entries))
-	for i, e := range np.entries {
-		out[i] = [2]string{e.prefix, e.path}
-	}
-	return out
-}
-
 // WorkingDir is the working directory without symlinks. os.Getwd trusts $PWD,
 // which has them.
 func WorkingDir() (string, error) {
@@ -163,10 +153,7 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {
 		if dir := corepkgsDir(); dir != "" {
-			c := filepath.Join(dir, rest)
-			if _, err := os.Stat(c); err == nil {
-				return c, nil
-			}
+			return filepath.Join(dir, rest), nil // whether it exists or not
 		}
 	}
 	return "", thrownErr(parser.Pos{}, fmt.Sprintf("file '%s' was not found in the Nix search path (add it using $NIX_PATH or -I)", name))

@@ -220,7 +220,8 @@ var (
 )
 
 // diffError compares the message of an error. The trace that Nix prints
-// around it is not compared, as goonix prints none.
+// around it is not compared, as goonix prints only what comes from
+// builtins.addErrorContext.
 func (c langCase) diffError(err error) string {
 	want := c.want("err.exp")
 	heads := errorHead.FindAllStringIndex(want, -1)
@@ -231,7 +232,7 @@ func (c langCase) diffError(err error) string {
 	if tail := errorTail.FindStringIndex(want); tail != nil {
 		want = want[:tail[0]]
 	}
-	got := errorPos.ReplaceAllString(err.Error(), "")
+	got, _, _ := strings.Cut(errorPos.ReplaceAllString(err.Error(), ""), "\n… ")
 	return c.diff("error", strings.TrimSpace(want), strings.TrimSpace(got))
 }
 

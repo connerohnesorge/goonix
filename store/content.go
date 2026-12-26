@@ -27,17 +27,6 @@ import (
 	"github.com/nix-community/go-nix/pkg/storepath"
 )
 
-// TextHash returns the nixbase32 SHA-256 digest of s (text store object fingerprint).
-func TextHash(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return nixbase32.EncodeToString(h[:])
-}
-
-// MakeStorePath returns an absolute store path for digest and name under cfg.
-func (c Config) MakeStorePath(name string, digest []byte) (string, error) {
-	return c.MakeAbsolute(name, digest)
-}
-
 // StorePathForText builds the store path for a text file with the given name
 // and contents. refs are the store paths the text refers to; they are part of
 // the path's hash.
@@ -55,7 +44,7 @@ func (c Config) StorePathForText(name, contents string, refs ...string) (string,
 	}
 	payload := kind + ":sha256:" + hexHash + ":" + storeDir + ":" + name
 	digest := nixhash.CompressHash(sha256Sum([]byte(payload)), 20)
-	return c.MakeStorePath(name, digest)
+	return c.MakeAbsolute(name, digest)
 }
 
 func sha256Sum(b []byte) []byte {
@@ -77,7 +66,7 @@ func (c Config) StorePathForFilesystemPath(sourcePath, name string) (string, err
 	storeDir := c.storeDir()
 	storeHash := hashStringsModulo("source", "sha256", base16, storeDir, name)
 	digest := nixhash.CompressHash(storeHash, storepath.PathHashSize)
-	return c.MakeStorePath(name, digest)
+	return c.MakeAbsolute(name, digest)
 }
 
 // WriteTextToStore writes contents to storePath (must already be computed).

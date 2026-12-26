@@ -17,7 +17,7 @@ package eval
 import (
 	"errors"
 	"fmt"
-	"math"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,13 +36,20 @@ type EvalError struct {
 	// Thrown marks what builtins.throw and assert raise. builtins.tryEval
 	// catches nothing else.
 	Thrown bool
+	// Context says what was being evaluated, the outermost first. It comes
+	// from builtins.addErrorContext.
+	Context []string
 }
 
 func (e *EvalError) Error() string {
+	text := e.Msg
 	if e.Pos.File != "" {
-		return fmt.Sprintf("%s:%d:%d: %s", e.Pos.File, e.Pos.Line, e.Pos.Col, e.Msg)
+		text = fmt.Sprintf("%s: %s", e.Pos, text)
 	}
-	return e.Msg
+	for _, c := range e.Context {
+		text += "\n… " + c
+	}
+	return text
 }
 
 func evalErr(pos parser.Pos, msg string, args ...any) error {
@@ -55,8 +62,18 @@ func evalErr(pos parser.Pos, msg string, args ...any) error {
 	return e
 }
 
-func thrownErr(pos parser.Pos, msg string) error {
-	return &EvalError{Pos: pos, Msg: msg, Thrown: true}
+// atPos gives an error that has no position yet the position pos.
+func atPos(err error, pos parser.Pos) error {
+	var e *EvalError
+	var parse *parser.Error
+	if err == nil || errors.As(err, &e) || errors.As(err, &parse) {
+		return err
+	}
+	return evalErr(pos, "%v", err)
+}
+
+func thrownErr(pos parser.Pos, msg string, args ...any) error {
+	return &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...), Thrown: true}
 }
 
 func isThrown(err error) bool {
@@ -70,7 +87,6 @@ type Evaluator struct {
 	Effects  Effects
 	Builtins map[string]*Builtin
 	NixPath  *NixPath
-	StoreCfg storeConfig
 
 	// MaxCallDepth is how deep calls nest before it is an error, as Nix's
 	// max-call-depth setting.
@@ -82,21 +98,24 @@ type Evaluator struct {
 
 	// textRefs holds the references of files written by builtins.toFile.
 	textRefs map[string][]string
+	// foreignRefs holds the references of paths that were in the store before.
+	foreignRefs map[string][]string
 
 	copyPathTrace []CopyPathTraceEvent
-	copiedPaths   map[string]string // copyPathToStore's results by source path
+	copiedPaths   map[string]string      // copyPathToStore's results by source path
+	dirInfo       map[string]fs.FileInfo // the directories that lstat has seen
+	regexes       map[string]*regex
 
 	forceTrace  bool
 	forceFrames []string
 
-	drvStrictByPath  map[string]*DerivationValue
-	drvStrictByAttrs map[*AttrSet]*DerivationValue   // memo derivationStrict by drvAttrs attr set identity
-	strictDrvs       map[string]*gonixdrv.Derivation // every derivationStrict result, keyed by drvPath
-	moduloCache      *store.ModuloCache
+	drvStrictByPath map[string]*DerivationValue
+	added           map[string]bool                 // the store paths that this evaluation has added
+	foreign         map[string]bool                 // those that an expression names, see references
+	strictDrvs      map[string]*gonixdrv.Derivation // every derivationStrict result, keyed by drvPath
+	moduloCache     *store.ModuloCache
 
 	builtinsSet *Value // cached BuiltinAttrSet
-
-	verifyStrictMemo bool // recompute derivationStrict on memo hit and assert identical (tests)
 
 	// xp holds enabled experimental features (Nix --extra-experimental-features).
 	// flakes also enables fetch-tree, matching Nix 2.24.9.
@@ -109,10 +128,6 @@ type CopyPathTraceEvent struct {
 	Pos        parser.Pos
 }
 
-type storeConfig struct {
-	storeDir string
-}
-
 // NewEvaluator constructs an evaluator with default builtins and pure effects.
 func NewEvaluator() *Evaluator {
 	intern := data.NewInterner()
@@ -120,9 +135,10 @@ func NewEvaluator() *Evaluator {
 		Intern:       intern,
 		MaxCallDepth: 10000,
 		Effects:      defaultEffects(),
-		Builtins:     make(map[string]*Builtin),
 		NixPath:      NewNixPathFromEnv(),
 		importCache:  make(map[string]*Value),
+		dirInfo:      make(map[string]fs.FileInfo),
+		regexes:      make(map[string]*regex),
 	}
 	e.registerBuiltins()
 	if os.Getenv("GOONIX_TRACE_FORCE") != "" {
@@ -137,18 +153,9 @@ func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 	c.builtinsSet = nil // it depends on the settings
 	c.copiedPaths = nil // these effects may not have written them
 	c.Effects = coalesceEffects(eff)
-	if eff != nil {
-		c.StoreCfg.storeDir = eff.StoreDir()
-	}
-	if c.importCache == nil {
-		c.importCache = make(map[string]*Value)
-	} else {
-		cache := make(map[string]*Value, len(ev.importCache))
-		for k, v := range ev.importCache {
-			cache[k] = v
-		}
-		c.importCache = cache
-	}
+	c.importCache = make(map[string]*Value)
+	c.dirInfo = make(map[string]fs.FileInfo)
+	c.regexes = make(map[string]*regex)
 	return &c
 }
 
@@ -170,11 +177,7 @@ func (ev *Evaluator) WithExperimental(features ...string) *Evaluator {
 			c.xp["fetch-tree"] = true
 		}
 	}
-	c.Builtins = make(map[string]*Builtin, len(ev.Builtins)+4)
-	for name, b := range ev.Builtins {
-		c.Builtins[name] = b
-	}
-	c.syncExperimentalBuiltins()
+	c.registerBuiltins()
 	return &c
 }
 
@@ -194,7 +197,10 @@ func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ev.forceValue(v)
+	if v, err = ev.forceValue(v); err != nil {
+		return nil, err
+	}
+	return ownCell(v), nil
 }
 
 // SetCurFile sets the path of the expression being evaluated (for relative imports).
@@ -202,21 +208,10 @@ func (ev *Evaluator) SetCurFile(path string) {
 	ev.curFile = path
 }
 
-// EvalWithBuiltins evaluates expr with `builtins` in scope.
-func (ev *Evaluator) EvalWithBuiltins(expr parser.Expr) (*Value, error) {
-	if err := ev.CheckVars(expr); err != nil {
-		return nil, err
-	}
-	env := NewEnv()
-	env.bind(ev.Intern.Intern("builtins"), ev.BuiltinAttrSet())
-	v, err := ev.evalExpr(expr, env)
-	if err != nil {
-		return nil, err
-	}
-	return ev.forceValue(v)
-}
+// EvalWithBuiltins is Eval.
+func (ev *Evaluator) EvalWithBuiltins(expr parser.Expr) (*Value, error) { return ev.Eval(expr) }
 
-// ForceValue forces thunks (currently a no-op on plain values).
+// ForceValue evaluates v if that has not been done yet.
 func (ev *Evaluator) ForceValue(v *Value) (*Value, error) {
 	return ev.forceValue(v)
 }
@@ -255,22 +250,17 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 		}
 		return List(out...), nil
 	case *parser.AttrSet:
-		return ev.evalAttrSet(e, env, false)
+		return ev.evalAttrSet(e, env)
 	case *parser.Call:
 		return ev.evalCall(e, env)
 	case *parser.Select:
-		return ev.evalSelect(e, env, false, nil)
+		return ev.evalSelect(e.P, e.Expr, e.Path, nil, env)
 	case *parser.SelectOr:
-		v, err := ev.evalSelect(&parser.Select{P: e.P, Expr: e.Expr, Path: e.Path}, env, true, e.Default)
-		return v, err
+		return ev.evalSelect(e.P, e.Expr, e.Path, e.Default, env)
 	case *parser.HasAttr:
 		return ev.evalHasAttr(e, env)
 	case *parser.Not:
-		v, err := ev.evalExpr(e.Expr, env)
-		if err != nil {
-			return nil, err
-		}
-		b, err := ev.forceBool(ev, v, env)
+		b, err := ev.evalBool(e.Expr, env, e.P)
 		if err != nil {
 			return nil, err
 		}
@@ -278,54 +268,35 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	case *parser.BinaryOp:
 		return ev.evalBinary(e, env)
 	case *parser.If:
-		cv, err := ev.evalExpr(e.Cond, env)
+		b, err := ev.evalBool(e.Cond, env, e.P)
 		if err != nil {
 			return nil, err
 		}
-		c, err := ev.forceBool(ev, cv, env)
-		if err != nil {
-			return nil, err
-		}
-		if c {
+		if b {
 			return ev.evalExpr(e.Then, env)
 		}
 		return ev.evalExpr(e.Else, env)
 	case *parser.Assert:
-		cv, err := ev.evalExpr(e.Cond, env)
+		b, err := ev.evalBool(e.Cond, env, e.P)
 		if err != nil {
 			return nil, err
 		}
-		c, err := ev.forceBool(ev, cv, env)
-		if err != nil {
-			return nil, err
-		}
-		if !c {
-			return nil, thrownErr(e.P, "assertion failed")
+		if !b {
+			return nil, ev.assertionError(e, env)
 		}
 		return ev.evalExpr(e.Body, env)
 	case *parser.With:
 		child := env.extend()
-		t := ev.newThunk(e.Attrs, env, e.P)
-		child.With = Deferred(t)
+		child.With = ev.maybeThunk(e.Attrs, env)
 		return ev.evalExpr(e.Body, child)
 	case *parser.Let:
 		return ev.evalLet(e, env)
 	case *parser.Lambda:
-		return &Value{
-			Kind: VKLambda,
-			Lambda: &LambdaValue{
-				Expr:      e,
-				SimpleArg: e.Arg,
-				Formals:   e.Formals,
-				ArgFirst:  e.ArgFirst,
-				Body:      e.Body,
-				Env:       env,
-			},
-		}, nil
+		return &Value{Kind: VKLambda, Lambda: &LambdaValue{Expr: e, Env: env}}, nil
 	case *parser.ConcatStrings:
 		return ev.evalConcatStrings(e, env)
 	case *parser.CurPos:
-		return ev.posValue(e.P), nil
+		return ev.position(&e.P), nil
 	default:
 		// stub-scan: exempt — parser types are exhaustive; this line is the honest fallthrough if a new type appears.
 		return nil, evalErr(expr.Pos(), "unsupported expression %T", expr) // stub-scan: exempt
@@ -333,527 +304,94 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 }
 
 func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
-	sym := ev.Intern.Intern(v.Name)
-	if bind, ok, err := ev.lookupEnv(env, sym); err != nil {
-		return nil, err
-	} else if ok {
-		if bind.Thunk != nil {
-			return Deferred(bind.Thunk), nil
-		}
-		return bind.Value, nil
-	}
-	return nil, evalErr(v.P, "undefined variable %q", v.Name)
-}
-
-func (ev *Evaluator) evalAttrSet(a *parser.AttrSet, env *Env, fromLet bool) (*Value, error) {
-	_ = fromLet
-	av := Attrs(a.Recursive)
-	if err := ev.populateAttrSet(a, env, av); err != nil {
-		return nil, err
-	}
-	return av, nil
-}
-
-func (ev *Evaluator) populateAttrSet(a *parser.AttrSet, env *Env, av *Value) error {
-	bindEnv := env.extend()
-
-	applyInherit := func(inh parser.Inherit) error {
-		return ev.bindAttrInherit(inh, env, bindEnv, av, a.Recursive)
-	}
-	applyBind := func(bind parser.Binding) error {
-		return ev.insertBinding(av, bindEnv, bind, a.Recursive)
-	}
-
-	if len(a.Members) > 0 {
-		for _, m := range a.Members {
-			if m.Inherit != nil {
-				if err := applyInherit(*m.Inherit); err != nil {
-					return err
-				}
-			}
-			if m.Binding != nil {
-				if err := applyBind(*m.Binding); err != nil {
-					return err
-				}
-			}
-		}
-	} else {
-		for _, bind := range a.Binds {
-			if err := applyBind(bind); err != nil {
-				return err
-			}
-		}
-		for _, inh := range a.Inherit {
-			if err := applyInherit(inh); err != nil {
-				return err
-			}
-		}
-	}
-
-	if a.Recursive {
-		ev.syncRecTopLevel(av, bindEnv)
-	}
-	return nil
-}
-
-func (ev *Evaluator) bindAttrInherit(inh parser.Inherit, populateEnv, bindEnv *Env, av *Value, recursive bool) error {
-	for _, n := range inh.Names {
-		name := n.Name
-		if n.Expr != nil {
-			continue
-		}
-		sym := ev.Intern.Intern(name)
-		var expr parser.Expr
-		if inh.From != nil {
-			expr = &parser.Select{
-				P:    inh.Pos,
-				Expr: inh.From,
-				Path: []parser.AttrName{{Name: name}},
-			}
-		} else {
-			expr = &parser.Var{P: inh.Pos, Name: name}
-		}
-		lookupEnv := populateEnv
-		if inh.From != nil && recursive {
-			lookupEnv = bindEnv
-		}
-		namePos := n.Pos
-		if namePos.Line == 0 && namePos.File == "" && n.Expr != nil {
-			namePos = n.Expr.Pos()
-		}
-		if namePos.Line == 0 && namePos.File == "" {
-			namePos = inh.Pos
-		}
-		t := ev.newThunk(expr, lookupEnv, namePos)
-		av.Attrs.Binds[sym] = &AttrBinding{Thunk: t, Pos: &t.pos}
-		if inh.From != nil && recursive {
-			bindEnv.bindThunk(sym, t)
-		}
-	}
-	return nil
-}
-
-func (ev *Evaluator) bindingSym(b parser.Binding) data.Symbol {
-	if len(b.Path) != 1 || b.Path[0].Expr != nil {
-		return 0
-	}
-	return ev.Intern.Intern(b.Path[0].Name)
-}
-
-func (ev *Evaluator) evalLet(l *parser.Let, env *Env) (*Value, error) {
-	child := env.extend()
-	if l.Attrs != nil {
-		seen := make(map[data.Symbol]struct{})
-		bindOne := func(bind parser.Binding) {
-			sym := ev.bindingSym(bind)
-			if sym == 0 {
-				return
-			}
-			if _, ok := seen[sym]; ok {
-				return
-			}
-			seen[sym] = struct{}{}
-			t := ev.newThunk(bind.Value, child, bind.Pos)
-			child.bindThunk(sym, t)
-		}
-		if len(l.Attrs.Members) > 0 {
-			for _, m := range l.Attrs.Members {
-				if m.Inherit != nil {
-					if err := ev.bindLetInherit(*m.Inherit, env, child); err != nil {
-						return nil, err
-					}
-				}
-				if m.Binding != nil {
-					bindOne(*m.Binding)
-				}
-			}
-		} else {
-			for _, inh := range l.Attrs.Inherit {
-				if err := ev.bindLetInherit(inh, env, child); err != nil {
-					return nil, err
-				}
-			}
-		}
-		for _, bind := range l.Attrs.Binds {
-			bindOne(bind)
-		}
-	}
-	return ev.evalExpr(l.Body, child)
-}
-
-// bindLetInherit binds inherited names into the let scope. A plain inherit
-// x reads x from the enclosing scope outer (in Nix, let inherit x; is not
-// self-referential). inherit (e) x evaluates e in the let scope itself.
-func (ev *Evaluator) bindLetInherit(inh parser.Inherit, outer, env *Env) error {
-	for _, n := range inh.Names {
-		name := n.Name
-		if n.Expr != nil {
-			// inherit (from) ${name} — handled via dynamic name in inherit from set
-			continue
-		}
-		sym := ev.Intern.Intern(name)
-		var expr parser.Expr
-		if inh.From != nil {
-			expr = &parser.Select{
-				P:    inh.Pos,
-				Expr: inh.From,
-				Path: []parser.AttrName{{Name: name}},
-			}
-		} else {
-			expr = &parser.Var{P: inh.Pos, Name: name}
-		}
-		lookup := env
-		if inh.From == nil {
-			lookup = outer
-		}
-		t := ev.newThunk(expr, lookup, inh.Pos)
-		env.bindThunk(sym, t)
-	}
-	return nil
-}
-
-func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
-	fun, err := ev.evalExpr(c.Fun, env)
+	b, err := ev.lookupEnv(env, ev.Intern.Intern(v.Name))
 	if err != nil {
 		return nil, err
 	}
-	ff, err := ev.mustWHNF(fun, c.P)
-	if err != nil {
-		return nil, err
+	if b == nil {
+		return nil, evalErr(v.P, "undefined variable '%s'", v.Name)
 	}
-	if !ev.isCallableValue(ff, c.P) {
-		return nil, evalErr(c.P, "attempt to call non-function")
-	}
-	args := make([]*Value, len(c.Args))
-	for i, a := range c.Args {
-		args[i] = ev.maybeThunk(a, env)
-	}
-	if ev.isCallableValue(ff, c.P) {
-		return ev.applyCallableN(ff, args, c.P)
-	}
-	return nil, evalErr(c.P, "attempt to call non-function")
+	return b.unforced(), nil
 }
 
-func (ev *Evaluator) applyLambda(l *LambdaValue, args []*Value, pos parser.Pos) (*Value, error) {
-	if statsOn && l.Body != nil {
-		countLambda(l.Body.Pos())
-	}
-	if l == nil {
-		return nil, evalErr(pos, "invalid lambda")
-	}
-	child := l.Env.extend()
-	if l.Formals == nil && l.SimpleArg != "" {
-		if len(args) != 1 {
-			return nil, evalErr(pos, "function expects 1 argument, got %d", len(args))
-		}
-		sym := ev.Intern.Intern(l.SimpleArg)
-		child.bind(sym, args[0])
-		return ev.evalExpr(l.Body, child)
-	}
-	if l.Formals != nil {
-		return ev.applyFormals(l, args, child, pos)
-	}
-	return nil, evalErr(pos, "invalid lambda formals")
-}
-
-func (ev *Evaluator) applyFormals(l *LambdaValue, args []*Value, child *Env, pos parser.Pos) (*Value, error) {
-	named := make(map[string]*Value)
-	var rest []*Value
-	if len(args) == 1 {
-		fa, err := ev.forceAttrs(args[0], pos)
-		if err != nil {
-			return nil, err
-		}
-		if l.SimpleArg != "" {
-			if l.ArgFirst {
-				child.bind(ev.Intern.Intern(l.SimpleArg), fa)
-			} else {
-				child.bind(ev.Intern.Intern(l.SimpleArg), args[0])
-			}
-		}
-		if l.Formals != nil {
-			for _, f := range l.Formals.Params {
-				formalSym := ev.Intern.Intern(f.Name)
-				if b, ok := fa.Attrs.Binds[formalSym]; ok {
-					if b.Thunk != nil {
-						child.bindThunk(formalSym, b.Thunk)
-					} else {
-						child.bind(formalSym, b.Value)
-					}
-					continue
-				}
-				if f.Default != nil {
-					child.bindThunk(formalSym, ev.newThunk(f.Default, child, pos))
-					continue
-				}
-				return nil, evalErr(pos, "argument %q missing", f.Name)
-			}
-			if l.Formals.Ellipsis {
-				// Rest formal: pass the full attribute set (WHNF head only).
-				rest = []*Value{args[0]}
-			}
-		}
-	} else {
-		rest = args
-	}
-	if l.Formals == nil {
-		return ev.evalExpr(l.Body, child)
-	}
-	for _, f := range l.Formals.Params {
-		formalSym := ev.Intern.Intern(f.Name)
-		if _, ok := child.lookup(formalSym); ok {
-			continue
-		}
-		if v, ok := named[f.Name]; ok {
-			child.bind(formalSym, v)
-			delete(named, f.Name)
-			continue
-		}
-		if f.Default != nil {
-			child.bindThunk(formalSym, ev.newThunk(f.Default, child, pos))
-			continue
-		}
-		if len(rest) > 0 {
-			child.bind(formalSym, rest[0])
-			rest = rest[1:]
-			continue
-		}
-		return nil, evalErr(pos, "argument %q missing", f.Name)
-	}
-	if !l.Formals.Ellipsis && (len(named) > 0 || len(rest) > 0) {
-		return nil, evalErr(pos, "too many arguments")
-	}
-	return ev.evalExpr(l.Body, child)
-}
-
-func (ev *Evaluator) evalSelect(s *parser.Select, env *Env, hasDefault bool, defaultExpr parser.Expr) (*Value, error) {
-	base, err := ev.evalExpr(s.Expr, env)
+func (ev *Evaluator) evalBool(e parser.Expr, env *Env, pos parser.Pos) (bool, error) {
+	v, err := ev.evalExpr(e, env)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	var fb *Value
-	if hasDefault {
-		fb, err = ev.forceWHNF(base, s.P)
-	} else {
-		fb, err = ev.mustWHNF(base, s.P)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for i, seg := range s.Path {
-		name := seg.Name
-		if seg.Expr != nil {
-			nv, err := ev.evalExpr(seg.Expr, env)
-			if err != nil {
-				return nil, err
-			}
-			ns, err := ev.forceString(nv)
-			if err != nil {
-				return nil, err
-			}
-			name = ns
-		}
-		sym := ev.Intern.Intern(name)
-		if fb.Kind != VKAttrs {
-			if hasDefault {
-				return ev.evalExpr(defaultExpr, env)
-			}
-			return nil, evalErr(s.P, "value is not an attribute set")
-		}
-		if fb.Kind == VKAttrs {
-			b, ok := fb.Attrs.Binds[sym]
-			if !ok {
-				if hasDefault {
-					return ev.evalExpr(defaultExpr, env)
-				}
-				if fb.Attrs.Blackhole {
-					return blackholeAttrs(), nil
-				}
-				return nil, evalErr(s.P, "attribute '%s' missing", name)
-			}
-			if i == len(s.Path)-1 {
-				if b.Thunk != nil {
-					fb = Deferred(b.Thunk)
-				} else {
-					fb = b.Value
-				}
-				break
-			}
-			var next *Value
-			if b.Thunk != nil {
-				next, err = ev.mustWHNF(Deferred(b.Thunk), s.P)
-			} else {
-				next, err = ev.mustWHNF(b.Value, s.P)
-			}
-			if err != nil {
-				return nil, err
-			}
-			fb = next
-			continue
-		}
-	}
-	return fb, nil
-}
-
-func (ev *Evaluator) evalHasAttr(h *parser.HasAttr, env *Env) (*Value, error) {
-	base, err := ev.evalExpr(h.Expr, env)
-	if err != nil {
-		return nil, err
-	}
-	fb, err := ev.forceWHNF(base, h.P)
-	if err != nil {
-		return nil, err
-	}
-	if fb.Kind != VKAttrs {
-		return Bool(false), nil
-	}
-	for i, seg := range h.Path {
-		name := seg.Name
-		if seg.Expr != nil {
-			nv, err := ev.evalExpr(seg.Expr, env)
-			if err != nil {
-				return nil, err
-			}
-			ns, err := ev.forceString(nv)
-			if err != nil {
-				return nil, err
-			}
-			name = ns
-		}
-		sym := ev.Intern.Intern(name)
-		b, ok := fb.Attrs.Binds[sym]
-		if !ok {
-			return Bool(false), nil
-		}
-		if i == len(h.Path)-1 {
-			return Bool(true), nil
-		}
-		if b.Thunk != nil {
-			fb, err = ev.forceWHNF(Deferred(b.Thunk), h.P)
-		} else {
-			fb, err = ev.forceWHNF(b.Value, h.P)
-		}
-		if err != nil {
-			return Bool(false), nil
-		}
-		if fb.Kind != VKAttrs {
-			return Bool(false), nil
-		}
-	}
-	return Bool(true), nil
+	return ev.forceBool(v, pos)
 }
 
 func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
 	switch b.Op {
-	case "||":
-		l, err := ev.evalExpr(b.Left, env)
+	case "||", "&&", "->":
+		left, err := ev.evalBool(b.Left, env, b.P)
 		if err != nil {
 			return nil, err
 		}
-		lb, err := ev.forceBool(ev, l, env)
-		if err != nil {
-			return nil, err
-		}
-		if lb {
+		switch {
+		case b.Op == "||" && left, b.Op == "->" && !left:
 			return Bool(true), nil
-		}
-		r, err := ev.evalExpr(b.Right, env)
-		if err != nil {
-			return nil, err
-		}
-		rb, err := ev.forceBool(ev, r, env)
-		if err != nil {
-			return nil, err
-		}
-		return Bool(rb), nil
-	case "&&":
-		l, err := ev.evalExpr(b.Left, env)
-		if err != nil {
-			return nil, err
-		}
-		lb, err := ev.forceBool(ev, l, env)
-		if err != nil {
-			return nil, err
-		}
-		if !lb {
+		case b.Op == "&&" && !left:
 			return Bool(false), nil
 		}
-		r, err := ev.evalExpr(b.Right, env)
+		right, err := ev.evalBool(b.Right, env, b.P)
 		if err != nil {
 			return nil, err
 		}
-		rb, err := ev.forceBool(ev, r, env)
-		if err != nil {
-			return nil, err
-		}
-		return Bool(rb), nil
-	case "->":
-		l, err := ev.evalExpr(b.Left, env)
-		if err != nil {
-			return nil, err
-		}
-		lb, err := ev.forceBool(ev, l, env)
-		if err != nil {
-			return nil, err
-		}
-		if !lb {
-			return Bool(true), nil
-		}
-		r, err := ev.evalExpr(b.Right, env)
-		if err != nil {
-			return nil, err
-		}
-		rb, err := ev.forceBool(ev, r, env)
-		if err != nil {
-			return nil, err
-		}
-		return Bool(rb), nil
-	case "++":
-		l, err := ev.evalExpr(b.Left, env)
-		if err != nil {
-			return nil, err
-		}
-		r, err := ev.evalExpr(b.Right, env)
-		if err != nil {
-			return nil, err
-		}
-		ls, err := forceList(ev, b.P, l)
-		if err != nil {
-			return nil, err
-		}
-		rs, err := forceList(ev, b.P, r)
-		if err != nil {
-			return nil, err
-		}
-		// As in Nix, ++ with an empty list is the other list itself.
-		switch {
-		case len(ls) == 0:
-			return List(rs...), nil
-		case len(rs) == 0:
-			return List(ls...), nil
-		}
-		return List(slices.Concat(ls, rs)...), nil
+		return Bool(right), nil
 	case "//":
 		return ev.evalOpUpdate(b, env)
+	}
+	l, r, err := ev.evalOperands(b, env)
+	if err != nil {
+		return nil, err
+	}
+	switch b.Op {
+	case "++":
+		return ev.concatLists([]*Value{l, r}, b.P)
 	case "==", "!=":
-		l, err := ev.evalExpr(b.Left, env)
-		if err != nil {
-			return nil, err
-		}
-		r, err := ev.evalExpr(b.Right, env)
-		if err != nil {
-			return nil, err
-		}
 		eq, err := ev.equalValues(l, r)
 		if err != nil {
 			return nil, err
 		}
-		if b.Op == "!=" {
-			eq = !eq
-		}
-		return Bool(eq), nil
+		return Bool(eq == (b.Op == "==")), nil
 	}
 	return nil, evalErr(b.P, "unknown operator %q", b.Op)
+}
+
+func (ev *Evaluator) evalOperands(b *parser.BinaryOp, env *Env) (l, r *Value, err error) {
+	if l, err = ev.evalExpr(b.Left, env); err != nil {
+		return nil, nil, err
+	}
+	if l, err = ev.forceValue(l); err != nil {
+		return nil, nil, err
+	}
+	if r, err = ev.evalExpr(b.Right, env); err != nil {
+		return nil, nil, err
+	}
+	r, err = ev.forceValue(r)
+	return l, r, err
+}
+
+// concatLists joins lists. If only one of them has elements, the result is
+// that list itself, as in Nix.
+func (ev *Evaluator) concatLists(lists []*Value, pos parser.Pos) (*Value, error) {
+	var out []*Value
+	for _, l := range lists {
+		elems, err := ev.forceList(l, pos)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case len(elems) == 0:
+		case out == nil:
+			out = slices.Clip(elems) // so that appending copies it
+		default:
+			out = append(out, elems...)
+		}
+	}
+	return List(out...), nil
 }
 
 // evalConcatStrings is Nix's ExprConcatStrings::eval, for a + b and for
@@ -914,12 +452,18 @@ func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Valu
 }
 
 func (ev *Evaluator) evalOpUpdate(b *parser.BinaryOp, env *Env) (*Value, error) {
-	l, err := ev.evalAttrs(b.Left, env, b.P)
+	l, err := ev.evalExpr(b.Left, env)
 	if err != nil {
 		return nil, err
 	}
-	r, err := ev.evalAttrs(b.Right, env, b.P)
+	if l, err = ev.forceAttrs(l, b.P); err != nil {
+		return nil, err
+	}
+	r, err := ev.evalExpr(b.Right, env)
 	if err != nil {
+		return nil, err
+	}
+	if r, err = ev.forceAttrs(r, b.P); err != nil {
 		return nil, err
 	}
 	return mergeAttrBindMaps(l, r), nil
@@ -933,57 +477,59 @@ func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 	switch x := e.(type) {
 	case *parser.Var:
 		if b, ok := env.lookup(ev.Intern.Intern(x.Name)); ok {
-			if b.Thunk != nil {
-				return Deferred(b.Thunk)
-			}
-			if b.Value != nil {
-				return b.Value
-			}
+			return b.unforced()
 		}
-	case *parser.Integer, *parser.Float:
-		if v, err := ev.evalExpr(e, env); err == nil {
-			return v
+		if b := ev.global(x.Name); b != nil {
+			return b.unforced()
 		}
+	case *parser.Integer:
+		return Int(x.Value)
+	case *parser.Float:
+		return Float(x.Value)
 	case *parser.String:
 		return Str(x.Text, x.P)
+	case *parser.Path:
+		return Path(x.Text)
+	case *parser.List:
+		if len(x.Elems) == 0 {
+			return List()
+		}
 	}
-	return Deferred(ev.newThunk(e, env, e.Pos()))
+	return thunkOf(e, env)
 }
 
-func (ev *Evaluator) newThunk(expr parser.Expr, env *Env, pos parser.Pos) *Thunk {
-	if pos.File == "" && expr != nil {
-		pos = expr.Pos()
+// maybeThunkIn is maybeThunk where the innermost frame of env is still being
+// filled. Those of its variables that are not there yet need a thunk, unlike
+// all others: whether two names stand for the same value in memory shows in ==.
+func (ev *Evaluator) maybeThunkIn(e parser.Expr, env *Env, defines func(string) bool) *Value {
+	x, ok := e.(*parser.Var)
+	if !ok {
+		return ev.maybeThunk(e, env)
 	}
-	return &Thunk{expr: expr, env: env, pos: pos}
+	if b, ok := env.local(ev.Intern.Intern(x.Name)); ok {
+		return b.unforced()
+	}
+	if defines(x.Name) {
+		return thunkOf(e, env)
+	}
+	return ev.maybeThunk(e, env)
 }
 
-// deferredApplyCall returns a lazy list element / map result without applying f yet (Nix map laziness).
-func (ev *Evaluator) deferredApplyCall(f, arg *Value, pos parser.Pos) *Value {
-	fCap, argCap := f, arg
-	posCap := pos
-	t := &Thunk{
-		pos: posCap,
-		lazy: func(ev *Evaluator) (*Value, error) {
-			return ev.applyCallable(fCap, argCap, posCap)
-		},
-	}
-	return Deferred(t)
+func thunkOf(e parser.Expr, env *Env) *Value {
+	return Deferred(&Thunk{expr: e, env: env, pos: e.Pos()})
 }
 
 func (ev *Evaluator) forceThunk(t *Thunk) (*Value, error) {
-	if t == nil {
-		return Null(), nil
+	if t.memo != nil {
+		return t.memo, nil
 	}
 	if ev.forceTrace {
 		ev.forceFrames = append(ev.forceFrames, ev.describeThunk(t))
 		defer func() { ev.forceFrames = ev.forceFrames[:len(ev.forceFrames)-1] }()
 	}
-	if t.memo != nil && !t.locked {
-		return t.memo, nil
-	}
 	if t.locked {
-		msg := fmt.Sprintf("infinite recursion encountered at %s:%d:%d", t.pos.File, t.pos.Line, t.pos.Col)
-		if ev.forceTrace && len(ev.forceFrames) > 0 {
+		msg := "infinite recursion encountered"
+		if ev.forceTrace {
 			msg += "\nforce stack (innermost last):\n  " + strings.Join(ev.forceFrames, "\n  ")
 		}
 		return nil, evalErr(t.pos, "%s", msg)
@@ -992,15 +538,16 @@ func (ev *Evaluator) forceThunk(t *Thunk) (*Value, error) {
 		countThunk(t.pos)
 	}
 	t.locked = true
-	defer func() {
-		t.locked = false
-	}()
+	defer func() { t.locked = false }()
 	var v *Value
 	var err error
 	if t.lazy != nil {
 		v, err = t.lazy(ev)
 	} else {
 		v, err = ev.evalExpr(t.expr, t.env)
+	}
+	if err == nil {
+		v, err = ev.forceValue(v)
 	}
 	if err != nil {
 		// GOONIX_TRACE_FORCE: attach the force stack once, at the innermost
@@ -1010,98 +557,32 @@ func (ev *Evaluator) forceThunk(t *Thunk) (*Value, error) {
 		}
 		return nil, err
 	}
-	if v != nil && v.Kind == VKDeferred && v.Deferred == t {
-		return nil, evalErr(t.pos, "infinite recursion encountered at %s:%d:%d", t.pos.File, t.pos.Line, t.pos.Col)
-	}
-	t.memo = v
+	t.memo = ownCell(v)
+	v = t.memo
+	t.expr, t.env, t.lazy = nil, nil, nil // not needed again
 	return v, nil
 }
 
-func (ev *Evaluator) forceValue(v *Value) (*Value, error) {
-	if v == nil {
-		return Null(), nil
-	}
-	seen := make(map[*Thunk]struct{})
-	for v != nil && v.Kind == VKDeferred && v.Deferred != nil {
-		t := v.Deferred
-		if t.locked {
-			msg := fmt.Sprintf("infinite recursion encountered at %s:%d:%d", t.pos.File, t.pos.Line, t.pos.Col)
-			if ev.forceTrace && len(ev.forceFrames) > 0 {
-				msg += "\nforce stack (innermost last):\n  " + strings.Join(ev.forceFrames, "\n  ")
-			}
-			return nil, evalErr(t.pos, "%s", msg)
-		}
-		if _, ok := seen[t]; ok {
-			return nil, evalErr(t.pos, "infinite recursion encountered at %s:%d:%d", t.pos.File, t.pos.Line, t.pos.Col)
-		}
-		seen[t] = struct{}{}
-		if t.memo != nil {
-			v = t.memo
-			continue
-		}
-		var err error
-		v, err = ev.forceThunk(t)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return v, nil
-}
-
-func (ev *Evaluator) forceBool(e *Evaluator, v *Value, env *Env) (bool, error) {
-	if v == nil {
-		return false, nil
-	}
-	pos := parser.Pos{}
-	if v.Kind == VKDeferred && v.Deferred != nil {
-		pos = v.Deferred.pos
-	}
-	fv, err := ev.mustWHNF(v, pos)
-	if err != nil {
-		return false, err
-	}
-	return ev.valueToBool(fv)
-}
-
-func (ev *Evaluator) valueToBool(v *Value) (bool, error) {
+// ownCell gives a value that a new variable has. In Nix each variable has its
+// own copy of a value. That shows because == takes a value to be equal to
+// itself, even one that is not equal to its copy, as a function or NaN, or that
+// fails when looked into, as a set or a list may.
+func ownCell(v *Value) *Value {
 	switch v.Kind {
-	case VKBool:
-		return v.Bool, nil
-	case VKNull:
-		return false, nil
-	case VKInt:
-		return v.Int != 0, nil
-	case VKString:
-		return v.String != "", nil
-	case VKList:
-		return len(v.List) > 0, nil
-	case VKAttrs:
-		return len(v.Attrs.Binds) > 0, nil
+	case VKLambda, VKBuiltin, VKPartialBuiltin, VKAttrs, VKList, VKFloat:
+		c := *v
+		return &c
 	default:
-		return true, nil
+		return v
 	}
 }
 
-func (ev *Evaluator) forceString(v *Value) (string, error) {
-	pos := parser.Pos{}
-	if v != nil && v.Kind == VKDeferred && v.Deferred != nil {
-		pos = v.Deferred.pos
+// forceValue evaluates v if that has not been done yet.
+func (ev *Evaluator) forceValue(v *Value) (*Value, error) {
+	if v.Kind != VKDeferred {
+		return v, nil
 	}
-	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos})
-	if err != nil {
-		return "", err
-	}
-	return sv.String, nil
-}
-
-// forceStringCopied is forceString for the builtins that copy a path to the
-// store and use the store path.
-func (ev *Evaluator) forceStringCopied(v *Value, pos parser.Pos) (string, error) {
-	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
-	if err != nil {
-		return "", err
-	}
-	return sv.String, nil
+	return ev.forceThunk(v.Deferred)
 }
 
 // mergeAttrBindMaps returns lhs // rhs attribute bindings without forcing values.
@@ -1131,114 +612,6 @@ func mergeAttrBindMaps(lhs, rhs *Value) *Value {
 	return &Value{Kind: VKAttrs, Attrs: &AttrSet{Binds: binds}}
 }
 
-func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
-	pos := parser.Pos{}
-	fa, err := ev.mustWHNF(a, pos)
-	if err != nil {
-		return false, err
-	}
-	fb, err := ev.mustWHNF(b, pos)
-	if err != nil {
-		return false, err
-	}
-	if fa == fb {
-		if fa.Kind == VKFloat && math.IsNaN(fa.Float) {
-			return false, nil
-		}
-		return true, nil
-	}
-	if fa.Kind == VKNull || fb.Kind == VKNull {
-		return fa.Kind == VKNull && fb.Kind == VKNull, nil
-	}
-	// Nix compares an integer and a float numerically.
-	if fa.Kind == VKInt && fb.Kind == VKFloat {
-		return float64(fa.Int) == fb.Float, nil
-	}
-	if fa.Kind == VKFloat && fb.Kind == VKInt {
-		return fa.Float == float64(fb.Int), nil
-	}
-	if fa.Kind != fb.Kind {
-		return false, nil
-	}
-	switch fa.Kind {
-	case VKBool:
-		return fa.Bool == fb.Bool, nil
-	case VKInt:
-		return fa.Int == fb.Int, nil
-	case VKFloat:
-		return fa.Float == fb.Float, nil
-	case VKString:
-		return fa.String == fb.String, nil
-	case VKPath:
-		return fa.Path == fb.Path, nil
-	case VKList:
-		if len(fa.List) != len(fb.List) {
-			return false, nil
-		}
-		for i := range fa.List {
-			eq, err := ev.equalValues(fa.List[i], fb.List[i])
-			if err != nil || !eq {
-				return eq, err
-			}
-		}
-		return true, nil
-	case VKAttrs:
-		if fb.Kind != VKAttrs {
-			return false, nil
-		}
-		// Nix: if both sets have type = "derivation", compare their
-		// outPaths when both have one; otherwise compare attribute by
-		// attribute.
-		drvA, err := ev.isDerivationType(fa)
-		if err != nil {
-			return false, err
-		}
-		drvB, err := ev.isDerivationType(fb)
-		if err != nil {
-			return false, err
-		}
-		if drvA && drvB {
-			outSym := ev.Intern.Intern("outPath")
-			ia, ja := fa.Attrs.Binds[outSym], fb.Attrs.Binds[outSym]
-			if ia != nil && ja != nil {
-				va, err := ev.attrBindingValue(ia)
-				if err != nil {
-					return false, err
-				}
-				vb, err := ev.attrBindingValue(ja)
-				if err != nil {
-					return false, err
-				}
-				return ev.equalValues(va, vb)
-			}
-		}
-		if len(fa.Attrs.Binds) != len(fb.Attrs.Binds) {
-			return false, nil
-		}
-		for sym, bindA := range fa.Attrs.Binds {
-			bindB := fb.Attrs.Binds[sym]
-			if bindB == nil {
-				return false, nil
-			}
-			va, err := ev.attrBindingValue(bindA)
-			if err != nil {
-				return false, err
-			}
-			vb, err := ev.attrBindingValue(bindB)
-			if err != nil {
-				return false, err
-			}
-			eq, err := ev.equalValues(va, vb)
-			if err != nil || !eq {
-				return eq, err
-			}
-		}
-		return true, nil
-	default:
-		return false, nil
-	}
-}
-
 func (ev *Evaluator) describeThunk(t *Thunk) string {
 	if t == nil {
 		return "<nil>"
@@ -1261,42 +634,4 @@ func (ev *Evaluator) describeThunk(t *Thunk) string {
 		}
 	}
 	return fmt.Sprintf("thunk@%s:%d:%d", t.pos.File, t.pos.Line, t.pos.Col)
-}
-
-// isDerivationType is Nix's isDerivation: the set has a type attribute that
-// evaluates to the string "derivation". Errors forcing type propagate.
-func (ev *Evaluator) isDerivationType(v *Value) (bool, error) {
-	b := v.Attrs.Binds[ev.Intern.Intern("type")]
-	if b == nil {
-		return false, nil
-	}
-	tv, err := ev.attrBindingValue(b)
-	if err != nil {
-		return false, err
-	}
-	tv, err = ev.forceValue(tv)
-	if err != nil {
-		return false, err
-	}
-	return tv.Kind == VKString && tv.String == "derivation", nil
-}
-
-// ForceAttrBinding evaluates a set/let binding, forcing thunks when present.
-func (ev *Evaluator) ForceAttrBinding(b *AttrBinding) (*Value, error) {
-	return ev.attrBindingValue(b)
-}
-
-func (ev *Evaluator) attrBindingValue(b *AttrBinding) (*Value, error) {
-	if b == nil {
-		return Null(), nil
-	}
-	if b.Thunk != nil {
-		return ev.forceThunk(b.Thunk)
-	}
-	return b.Value, nil
-}
-
-// attrsBindingForce is an alias used by derivation and attr coercion call sites.
-func (ev *Evaluator) attrsBindingForce(b *AttrBinding) (*Value, error) {
-	return ev.attrBindingValue(b)
 }

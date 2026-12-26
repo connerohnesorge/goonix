@@ -15,11 +15,14 @@
 package eval
 
 import (
+	"cmp"
 	"fmt"
+	"path"
 	"strconv"
 
 	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // ValueKind classifies runtime values during evaluation.
@@ -72,10 +75,31 @@ type Value struct {
 	Deferred *Thunk
 }
 
+// output is the name of the output that a reference to a derivation names.
+func (e StringContextElem) output() string { return cmp.Or(e.Output, "out") }
+
+// String is how Nix writes the element inside a string.
+func (e StringContextElem) String() string {
+	switch {
+	case e.AllOutputs:
+		return "=" + path.Base(e.DrvPath)
+	case e.DrvPath != "":
+		return "!" + e.output() + "!" + path.Base(e.DrvPath)
+	default:
+		return path.Base(e.StorePath)
+	}
+}
+
+func contextOf(v *Value) []StringContextElem {
+	if v == nil {
+		return nil
+	}
+	return v.Ctx
+}
+
 // AttrSet holds attribute bindings, optionally lazy/recursive.
 type AttrSet struct {
 	Recursive bool
-	Blackhole bool // in-progress fixpoint placeholder
 	Binds     map[data.Symbol]*AttrBinding
 }
 
@@ -90,19 +114,14 @@ type AttrBinding struct {
 
 // LambdaValue is a user-defined function closure.
 type LambdaValue struct {
-	Expr      *parser.Lambda // source node, for its position in messages
-	SimpleArg string
-	Formals   *parser.Formals
-	ArgFirst  bool
-	Body      parser.Expr
-	Env       *Env
+	Expr *parser.Lambda
+	Env  *Env
 }
 
 // DerivationValue holds evaluated derivation fields.
 type DerivationValue struct {
-	// structuredHash holds the outputHash* attributes when they are in __json
-	// and not in Env.
-	structuredHash map[string]string
+	// fixed has the hash of a fixed-output derivation, or is nil.
+	fixed *gonixdrv.Output
 
 	Name             string
 	System           string
@@ -227,23 +246,13 @@ func List(elems ...*Value) *Value {
 // Deferred is the value of thunk t: its result once it has been forced,
 // otherwise one wrapper per thunk, so attribute lookups do not allocate.
 func Deferred(t *Thunk) *Value {
-	// cellOf tells short lists apart by their thunk.
-	if t.memo != nil && !t.locked && !t.memo.isShortList() {
+	if t.memo != nil && !t.locked {
 		return t.memo
 	}
 	if t.self == nil {
 		t.self = &Value{Kind: VKDeferred, Deferred: t}
 	}
 	return t.self
-}
-
-// isShortList reports whether v is a list whose elements Nix keeps in the value
-// itself, so that a copy of the value is another list.
-func (v *Value) isShortList() bool {
-	for v.Kind == VKDeferred && v.Deferred.memo != nil {
-		v = v.Deferred.memo
-	}
-	return v.Kind == VKList && len(v.List) <= 2
 }
 
 func Attrs(recursive bool) *Value {
@@ -253,102 +262,5 @@ func Attrs(recursive bool) *Value {
 			Recursive: recursive,
 			Binds:     make(map[data.Symbol]*AttrBinding),
 		},
-	}
-}
-
-func blackholeAttrs() *Value {
-	return &Value{
-		Kind: VKAttrs,
-		Attrs: &AttrSet{
-			Blackhole: true,
-			Binds:     make(map[data.Symbol]*AttrBinding),
-		},
-	}
-}
-
-// ToData converts a forced eval Value into data.Value (shallow for containers).
-func ToData(v *Value, intern *data.Interner) *data.Value {
-	if v == nil {
-		return data.NullV()
-	}
-	switch v.Kind {
-	case VKNull:
-		return data.NullV()
-	case VKBool:
-		return data.BoolV(v.Bool)
-	case VKInt:
-		return data.IntV(v.Int)
-	case VKFloat:
-		return data.FloatV(v.Float)
-	case VKString:
-		return data.StringV(v.String, data.Pos{})
-	case VKPath:
-		return data.PathV(v.Path)
-	case VKList:
-		elems := make([]*data.Value, len(v.List))
-		for i, el := range v.List {
-			elems[i] = ToData(el, intern)
-		}
-		return data.ListV(elems...)
-	case VKAttrs:
-		m := make(map[data.Symbol]*data.Value, len(v.Attrs.Binds))
-		for sym, bind := range v.Attrs.Binds {
-			if bind.Value != nil {
-				m[sym] = ToData(bind.Value, intern)
-			} else {
-				m[sym] = data.NullV()
-			}
-		}
-		return data.AttrSetV(m)
-	case VKLambda:
-		if v.Lambda != nil && v.Lambda.SimpleArg != "" {
-			return &data.Value{
-				Kind: data.KindLambda,
-				Lambda: &data.Lambda{
-					Param: intern.Intern(v.Lambda.SimpleArg),
-					Body:  data.NullV(),
-				},
-			}
-		}
-		return &data.Value{Kind: data.KindLambda}
-	case VKBuiltin:
-		return &data.Value{Kind: data.KindPrimOp}
-	default:
-		return data.NullV()
-	}
-}
-
-// FromData lifts simple data values into eval values (no lambdas/thunks).
-func FromData(d *data.Value) *Value {
-	if d == nil {
-		return Null()
-	}
-	switch d.Kind {
-	case data.KindNull:
-		return Null()
-	case data.KindBool:
-		return Bool(d.Bool)
-	case data.KindInt:
-		return Int(d.Int)
-	case data.KindFloat:
-		return Float(d.Float)
-	case data.KindString:
-		return Str(d.String, parser.Pos{})
-	case data.KindPath:
-		return Path(d.Path)
-	case data.KindList:
-		elems := make([]*Value, len(d.List))
-		for i, el := range d.List {
-			elems[i] = FromData(el)
-		}
-		return List(elems...)
-	case data.KindAttrSet:
-		av := Attrs(false)
-		for sym, val := range d.Attrs {
-			av.Attrs.Binds[sym] = &AttrBinding{Value: FromData(val)}
-		}
-		return av
-	default:
-		return Null()
 	}
 }

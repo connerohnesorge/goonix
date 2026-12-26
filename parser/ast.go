@@ -14,6 +14,11 @@
 
 package parser
 
+import (
+	"fmt"
+	"slices"
+)
+
 // Pos is a source position.
 type Pos struct {
 	File string
@@ -27,6 +32,8 @@ const stringFile = "«string»"
 // InFile reports whether the position is in a file, and not in source text
 // such as an -E argument.
 func (p Pos) InFile() bool { return p.File != "" && p.File != stringFile }
+
+func (p Pos) String() string { return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col) }
 
 // Expr is the root interface for Nix expression AST nodes.
 type Expr interface {
@@ -272,13 +279,32 @@ type Formals struct {
 	Ellipsis bool
 }
 
+// Has tells if there is a formal argument with that name.
+func (f *Formals) Has(name string) bool {
+	return slices.ContainsFunc(f.Params, func(p Formal) bool { return p.Name == name })
+}
+
 // Lambda is a function.
 type Lambda struct {
 	P        Pos
+	Name     string // of the attribute or variable it is bound to, or empty
 	Arg      string // simple arg name, or empty if only formals
 	Formals  *Formals
 	Body     Expr
 	ArgFirst bool // true when written arg @ formals :
+}
+
+// NameLambda names the function e, and the functions it returns, after what it
+// is bound to.
+func NameLambda(e Expr, name string) {
+	for {
+		fn, ok := e.(*Lambda)
+		if !ok {
+			return
+		}
+		fn.Name = name
+		e = fn.Body
+	}
 }
 
 func (*Lambda) exprNode()  {}

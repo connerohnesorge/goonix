@@ -29,7 +29,7 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 	}
 	intern := ev.Intern
 	if b := attrsV.Attrs.Binds[intern.Intern("__ignoreNulls")]; b != nil {
-		iv, err := ev.attrsBindingForce(b)
+		iv, err := ev.attrBindingValue(b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestBootstrapXgccStrictEnvOmitsNullDrvAttrs(t *testing.T) {
 		t.Fatal("drvAttrs missing __ignoreNulls")
 	}
 	if b := attrsV.Attrs.Binds[intern.Intern("libcCross")]; b != nil {
-		lv, err := ev.attrsBindingForce(b)
+		lv, err := ev.attrBindingValue(b)
 		if err != nil {
 			t.Fatal(err)
 		}

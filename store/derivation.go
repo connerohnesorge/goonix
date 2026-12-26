@@ -20,13 +20,3 @@ import (
 
 // Derivation is a parsed .drv file.
 type Derivation = gonixdrv.Derivation
-
-// DrvPath returns the store path for d using the default /nix/store prefix.
-func DrvPath(d *Derivation) (string, error) {
-	return DrvPathFromDerivation(Config{}, d)
-}
-
-// DrvPathWithConfig returns the store path for d, rewriting the prefix to cfg.
-func DrvPathWithConfig(d *Derivation, cfg Config) (string, error) {
-	return DrvPathFromDerivation(cfg, d)
-}

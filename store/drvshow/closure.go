@@ -48,7 +48,7 @@ func BuildClosure(rootDrvPath string, load Loader) (Document, error) {
 		if err != nil {
 			return fmt.Errorf("load %q: %w", drvPath, err)
 		}
-		out.Derivations[key] = FromDerivation(d)
+		out.Derivations[key] = FromDerivation(drvPath, d)
 		paths := make([]string, 0, len(d.InputDerivations))
 		for p := range d.InputDerivations {
 			paths = append(paths, p)

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/connerohnesorge/goonix/parser"
 )
@@ -93,12 +94,12 @@ func (p *jsonPrinter) value(v *Value) error {
 		p.ctx.add(fv.Ctx)
 		return p.string(fv.String)
 	case VKPath:
-		s, err := p.ev.copyPathToStore(fv.Path, parser.Pos{})
+		s, ctx, err := p.ev.jsonCopiedPath(fv.Path)
 		if err != nil {
 			return err
 		}
-		p.ctx.add(s.Ctx)
-		return p.string(s.String)
+		p.ctx.add(ctx)
+		return p.string(s)
 	case VKList:
 		return p.list(fv.List)
 	case VKAttrs:
@@ -110,10 +111,10 @@ func (p *jsonPrinter) value(v *Value) error {
 }
 
 func (p *jsonPrinter) string(s string) error {
-	if i := invalidUTF8(s); i >= 0 {
+	if !utf8.ValidString(s) {
 		p.write(`"`)
 		if p.invalid == nil {
-			p.invalid = fmt.Errorf("[json.exception.type_error.316] invalid UTF-8 byte at index %d: 0x%02X", i, s[i])
+			p.invalid = invalidUTF8Error(s)
 		}
 		return nil
 	}
@@ -164,7 +165,7 @@ func (p *jsonPrinter) set(set *Value) error {
 		if err != nil {
 			return err
 		}
-		result, err := ev.applyCallable(f, set, parser.Pos{})
+		result, err := ev.call(f, parser.Pos{}, set)
 		if err != nil {
 			return err
 		}
@@ -178,7 +179,7 @@ func (p *jsonPrinter) set(set *Value) error {
 		return p.string(s.String)
 	}
 	if b := set.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
-		return p.value(bindingValue(b))
+		return p.value(b.unforced())
 	}
 	p.write("{")
 	for i, name := range attrNames(ev, set) {
@@ -189,10 +190,18 @@ func (p *jsonPrinter) set(set *Value) error {
 			return err
 		}
 		p.write(":")
-		if err := p.value(bindingValue(set.Attrs.Binds[ev.Intern.Intern(name)])); err != nil {
+		if err := p.value(set.Attrs.Binds[ev.Intern.Intern(name)].unforced()); err != nil {
 			return err
 		}
 	}
 	p.write("}")
 	return nil
+}
+
+func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {
+	v, err := ev.copyPathToStore(p, parser.Pos{})
+	if err != nil {
+		return "", nil, err
+	}
+	return v.String, v.Ctx, nil
 }

@@ -60,7 +60,12 @@ func TestToFileReturnsStringContextLikeNix(t *testing.T) {
 
 func goEvalString(t *testing.T, expr string) (string, error) {
 	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: t.TempDir()})
+	return goEvalStringWith(t, eval.ChrootIOEffects{PhysRoot: t.TempDir()}, expr)
+}
+
+func goEvalStringWith(t *testing.T, effects eval.Effects, expr string) (string, error) {
+	t.Helper()
+	ev := eval.NewEvaluator().WithEffects(effects)
 	parsed, err := parser.ParseString(expr)
 	if err != nil {
 		return "", err

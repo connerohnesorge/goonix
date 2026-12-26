@@ -12,6 +12,7 @@ import (
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
 // derivationStrict rungs: drvPath and .drv ATerm bytes vs Nix 2.24.9.
@@ -100,7 +101,7 @@ func assertDerivationStrictRungInStore(t *testing.T, storeRoot, attrs string) {
 
 func assertATermMatchesDrvPath(t *testing.T, wantPath string, aterm []byte) error {
 	t.Helper()
-	got, err := store.DrvPathFromATermBytes(store.Config{}, aterm)
+	got, err := store.DrvPathFromATermBytes(store.Config{}, drvshow.LogicalName(strings.TrimSuffix(wantPath, ".drv")), aterm)
 	if err != nil {
 		return fmt.Errorf("DrvPath from ATerm bytes: %w", err)
 	}

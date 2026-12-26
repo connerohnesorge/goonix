@@ -27,7 +27,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
-| Language | 159 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
+| Language | All of Nix's 204 language tests pass. About 6,500 expressions, among them every built-in function applied to a value of each type, give the same value as Nix or the same error | `ladder.TestNixLanguageSuite`, `eval.TestExpressionsMatchNix` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
@@ -42,9 +42,10 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: leftmost-longest regular expressions, `tryEval` giving the error text
-  as its value, deep recursion in `deepSeq` and printing, numbers accepted where
-  Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
+- Language: deep recursion in `deepSeq` and printing, and which of two errors
+  comes first where Nix goes by the age of the attribute names.
+- Only `goonix build` builds during evaluation. For the other commands, reading a
+  file of a derivation that is not built yet is an error.
 - `goonix eval` takes a variable that refers to a later binding of the same `let`
   or `rec` for that binding. In Nix it is a value of its own, which prints as
   `<CODE>` until it is evaluated, and never as `«repeated»`.

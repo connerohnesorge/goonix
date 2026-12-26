@@ -240,7 +240,7 @@ func writeDrv(st *local.Store, d *gonixdrv.Derivation, cache *store.ModuloCache)
 	if cache == nil {
 		cache = store.NewModuloCache()
 	}
-	outPaths, err := store.OutputPathsModulo(st.Config(), d, cache)
+	outPaths, err := store.OutputPathsModulo(st.Config(), d.Env["name"], d, cache)
 	if err != nil {
 		return "", err
 	}

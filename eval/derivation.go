@@ -16,39 +16,26 @@ package eval
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func computeDerivationPaths(ev *Evaluator, cfg store.Config, drv *DerivationValue) (drvPath string, outPaths map[string]string, err error) {
-	if err := store.ValidateDerivationName(drv.Name); err != nil {
-		return "", nil, err
-	}
-	for outName := range drv.Outputs {
-		if err := store.ValidateOutputName(outName); err != nil {
-			return "", nil, err
-		}
-	}
 	d, err := derivationValueToGoNix(drv)
 	if err != nil {
 		return "", nil, err
 	}
-	cache := ev.moduloCache
-	if cache == nil {
-		cache = store.NewModuloCache()
-		ev.moduloCache = cache
-	}
+	cache := ev.modulo()
 	if isFixedOutputDerivation(d) {
-		outPaths, err = store.FixedOutputPaths(cfg, d)
+		outPaths, err = store.FixedOutputPaths(cfg, drv.Name, d)
 	} else {
-		outPaths, err = store.OutputPathsModulo(cfg, d, cache)
+		outPaths, err = store.OutputPathsModulo(cfg, drv.Name, d, cache)
 	}
 	if err != nil {
 		return "", nil, err
@@ -63,7 +50,7 @@ func computeDerivationPaths(ev *Evaluator, cfg store.Config, drv *DerivationValu
 		d.Env[name] = path
 		drv.Env[name] = path
 	}
-	drvPath, err = store.DrvPathFromDerivation(cfg, d)
+	drvPath, err = store.DrvPathFromDerivation(cfg, drv.Name, d)
 	if err != nil {
 		return "", nil, err
 	}
@@ -96,10 +83,7 @@ func (ev *Evaluator) rememberStrictDerivation(drv *DerivationValue) {
 		ev.strictDrvs = make(map[string]*gonixdrv.Derivation)
 	}
 	ev.strictDrvs[drv.DrvPath] = gd
-	if ev.moduloCache == nil {
-		ev.moduloCache = store.NewModuloCache()
-	}
-	ev.moduloCache.Register(drv.DrvPath, gd)
+	ev.modulo().Register(drv.DrvPath, gd)
 	ev.persistStrictDrvToChroot(drv.DrvPath, gd)
 }
 
@@ -133,31 +117,16 @@ func derivationValueToGoNix(drv *DerivationValue) (*gonixdrv.Derivation, error) 
 	for k, v := range drv.Env {
 		d.Env[k] = v
 	}
-	if drv.Name != "" && d.Env["__json"] == "" {
-		d.Env["name"] = drv.Name
-	}
 
 	outputs := drv.Outputs
 	if len(outputs) == 0 {
 		outputs = map[string]struct{}{"out": {}}
 	}
-	hashAttrs := drv.Env
-	if drv.structuredHash != nil {
-		hashAttrs = drv.structuredHash
-	}
-	hash, fixed := hashAttrs["outputHash"]
-	if _, out := outputs["out"]; fixed && (len(outputs) != 1 || !out) {
-		return nil, errors.New("multiple outputs are not supported in fixed-output derivations")
-	}
 	for out := range outputs {
-		o := &gonixdrv.Output{Path: ""}
-		if fixed && out == "out" {
-			var err error
-			if o.Hash, o.HashAlgorithm, err = store.ParseFixedOutputHash(hash, hashAttrs["outputHashAlgo"], hashAttrs["outputHashMode"]); err != nil {
-				return nil, err
-			}
-		}
-		d.Outputs[out] = o
+		d.Outputs[out] = &gonixdrv.Output{}
+	}
+	if drv.fixed != nil {
+		d.Outputs["out"] = &gonixdrv.Output{Hash: drv.fixed.Hash, HashAlgorithm: drv.fixed.HashAlgorithm}
 	}
 	for out := range outputs {
 		if _, ok := d.Env[out]; !ok {
@@ -179,25 +148,6 @@ func isFixedOutputDerivation(d *gonixdrv.Derivation) bool {
 	return true
 }
 
-// WriteDerivation serialises a derivation value to a .drv file at its drvPath.
-func WriteDerivation(cfg store.Config, drv *DerivationValue) error {
-	if drv.DrvPath == "" {
-		var err error
-		drv.DrvPath, drv.OutPaths, err = computeDerivationPaths(nil, cfg, drv)
-		if err != nil {
-			return err
-		}
-	}
-	body, err := derivationFileBody(drv)
-	if err != nil {
-		return err
-	}
-	dest := derivationOnDisk(drv.DrvPath)
-	// A previous realisation may have left the .drv read-only.
-	_ = os.Remove(dest)
-	return store.WriteTextToStore(dest, body)
-}
-
 func derivationFileBody(drv *DerivationValue) (string, error) {
 	d, err := derivationValueToGoNix(drv)
 	if err != nil {
@@ -216,17 +166,6 @@ func derivationFileBody(drv *DerivationValue) (string, error) {
 		return "", err
 	}
 	return content.String(), nil
-}
-
-// derivationOnDisk is the filesystem path for a logical .drv. When evaluation
-// is using a chroot store, the logical path stays /nix/store/... and the bytes
-// are written under that root.
-func derivationOnDisk(logical string) string {
-	root := chrootPhysRootFromEnv()
-	if root != "" && strings.HasPrefix(logical, store.DefaultStoreDir+"/") {
-		return local.PhysicalPath(root, logical)
-	}
-	return logical
 }
 
 // SerializeDerivation returns the ATerm bytes for d (same as a .drv file body).
@@ -284,14 +223,20 @@ func (s *stringsBuilder) String() string {
 
 func (s *stringsBuilder) Bytes() []byte { return s.b }
 
+// AttrsToDerivation makes the derivation that attrs describes, as
+// derivationStrict does.
 func (ev *Evaluator) AttrsToDerivation(attrs *Value) (*DerivationValue, error) {
-	return ev.attrsToDerivation(attrs)
+	attrs, err := ev.forceAttrs(attrs, parser.Pos{})
+	if err != nil {
+		return nil, err
+	}
+	return ev.strictDerivation(attrs, parser.Pos{})
 }
 
 // InstantiateDerivation evaluates attrs and writes the resulting .drv and every
 // dependency .drv to the store.
 func (ev *Evaluator) InstantiateDerivation(attrs *Value) (string, error) {
-	drv, err := ev.attrsToDerivation(attrs)
+	drv, err := ev.AttrsToDerivation(attrs)
 	if err != nil {
 		return "", err
 	}
@@ -350,13 +295,44 @@ func (ev *Evaluator) writeDrvClosure(cfg store.Config, drv *DerivationValue, see
 	for inp := range drv.InputDerivations {
 		dep, ok := ev.drvStrictByPath[inp]
 		if !ok {
-			return fmt.Errorf("derivation %s depends on %s, which was not registered", drv.DrvPath, inp)
+			if err := ev.copyStoredDerivation(inp, seen); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := ev.writeDrvClosure(cfg, dep, seen); err != nil {
 			return err
 		}
 	}
 	return ev.writeDerivationFile(cfg, drv)
+}
+
+// copyStoredDerivation writes a derivation that is not from this evaluation, and
+// those it depends on, to the store unless they are there. It may have been read
+// from the store of this machine.
+func (ev *Evaluator) copyStoredDerivation(drvPath string, seen map[string]bool) error {
+	if seen[drvPath] {
+		return nil
+	}
+	seen[drvPath] = true
+	drv, err := ev.Derivation(drvPath)
+	if err != nil {
+		return err
+	}
+	phys := ev.physicalStorePath(drvPath)
+	if _, err := os.Lstat(phys); err == nil {
+		return nil
+	}
+	for input := range drv.InputDerivations {
+		if err := ev.copyStoredDerivation(input, seen); err != nil {
+			return err
+		}
+	}
+	body, err := SerializeGoNixDerivation(drv)
+	if err != nil {
+		return err
+	}
+	return store.WriteTextToStore(phys, string(body))
 }
 
 func (ev *Evaluator) writeDerivationFile(cfg store.Config, drv *DerivationValue) error {
@@ -391,71 +367,13 @@ func PrepareDerivationPaths(ev *Evaluator, cfg store.Config, drv *DerivationValu
 	return nil
 }
 
-// ForceStrictDrvPath returns drvPath from a derivationStrict attribute set.
+// ForceStrictDrvPath returns the drvPath of the derivation v.
 func ForceStrictDrvPath(ev *Evaluator, v *Value) (string, error) {
-	fv, err := ev.ForceValue(v)
+	set, err := ev.forceAttrs(v, parser.Pos{})
 	if err != nil {
 		return "", err
 	}
-	if fv.Kind != VKAttrs {
-		return "", fmt.Errorf("not an attribute set")
-	}
-	b, ok := fv.Attrs.Binds[ev.Intern.Intern("drvPath")]
-	if !ok {
-		return "", fmt.Errorf("missing drvPath")
-	}
-	dv, err := ev.ForceAttrBinding(b)
-	if err != nil {
-		return "", err
-	}
-	return ev.forceString(dv)
-}
-
-// ForceDerivationAttrs ensures attrs describe a derivation and returns drvPath.
-func ForceDerivationAttrs(ev *Evaluator, v *Value) (string, error) {
-	fv, err := ev.ForceValue(v)
-	if err != nil {
-		return "", err
-	}
-	if fv.Kind != VKAttrs {
-		return "", fmt.Errorf("not an attribute set")
-	}
-	typeSym := ev.Intern.Intern("type")
-	b, ok := fv.Attrs.Binds[typeSym]
-	if !ok {
-		return "", fmt.Errorf("missing type attribute")
-	}
-	var tv *Value
-	if b.Thunk != nil {
-		tv, err = ev.forceThunk(b.Thunk)
-	} else {
-		tv = b.Value
-	}
-	if err != nil {
-		return "", err
-	}
-	ts, err := ev.forceString(tv)
-	if err != nil {
-		return "", err
-	}
-	if ts != "derivation" {
-		return "", fmt.Errorf("not a derivation")
-	}
-	drvSym := ev.Intern.Intern("drvPath")
-	db, ok := fv.Attrs.Binds[drvSym]
-	if !ok {
-		return "", fmt.Errorf("missing drvPath")
-	}
-	var dv *Value
-	if db.Thunk != nil {
-		dv, err = ev.forceThunk(db.Thunk)
-	} else {
-		dv = db.Value
-	}
-	if err != nil {
-		return "", err
-	}
-	return ev.forceString(dv)
+	return getAttrString(ev, set, "drvPath")
 }
 
 // AttrString returns the string attribute name of the attribute set v, or
