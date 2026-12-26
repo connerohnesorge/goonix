@@ -6,6 +6,7 @@ package substituter
 
 import (
 	"compress/bzip2"
+	"compress/gzip"
 	"fmt"
 	"io"
 
@@ -17,7 +18,7 @@ import (
 // names, so a NAR streams from the network without being held in memory.
 func decompressReader(r io.Reader, compression string) (io.ReadCloser, error) {
 	switch compression {
-	case "", "none":
+	case "none":
 		return io.NopCloser(r), nil
 	case "xz":
 		xr, err := xz.NewReader(r)
@@ -31,6 +32,8 @@ func decompressReader(r io.Reader, compression string) (io.ReadCloser, error) {
 			return nil, err
 		}
 		return dec.IOReadCloser(), nil
+	case "gzip":
+		return gzip.NewReader(r)
 	case "bzip2":
 		return io.NopCloser(bzip2.NewReader(r)), nil
 	default:

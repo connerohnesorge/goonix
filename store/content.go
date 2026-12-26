@@ -114,8 +114,18 @@ func placeInStore(storePath string, write func(tmp string) error) error {
 	if err := write(tmp); err != nil {
 		return err
 	}
-	if err := removeTree(storePath); err != nil {
-		return err
+	// Moving what was there out of the way first, and not deleting it in
+	// place, keeps it whole until it is gone. A directory has to be writable
+	// for that.
+	if fi, err := os.Lstat(storePath); err == nil {
+		if fi.IsDir() {
+			if err := os.Chmod(storePath, 0o755); err != nil {
+				return err
+			}
+		}
+		if err := os.Rename(storePath, filepath.Join(tmpDir, "old")); err != nil {
+			return err
+		}
 	}
 	return os.Rename(tmp, storePath)
 }

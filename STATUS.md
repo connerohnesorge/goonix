@@ -33,7 +33,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
-| Binary cache | Downloads and verifies closures from cache.nixos.org | `substituter` |
+| Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
 
 ## Known gaps
 
@@ -47,7 +47,8 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Builders run as the user who runs goonix. Nix has build users when root runs
   it. goonix makes the kernel's settings in `/proc` read-only instead, and then a
   builder cannot make a sandbox of its own.
-- Cache URLs with a query string do not work.
+- A cache has to sign every path. Nix takes a content-addressed path without a
+  signature.
 - Mercurial fetches run `hg`, and are not compared with Nix. Git fetches run
   `git`.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.

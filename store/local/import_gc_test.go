@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,10 @@ func narOf(t *testing.T, dir string) ([]byte, string) {
 	return buf.Bytes(), h
 }
 
+func importNAR(st *Store, p string, nar []byte, hash string) error {
+	return st.ImportPath(PathInfo{Path: p, PathMeta: PathMeta{NarHash: hash, NarSize: int64(len(nar))}}, bytes.NewReader(nar))
+}
+
 func TestImportNARStreamsAndChecksHash(t *testing.T) {
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "f"), []byte("hi"), 0o644); err != nil {
@@ -35,7 +40,7 @@ func TestImportNARStreamsAndChecksHash(t *testing.T) {
 	t.Cleanup(func() { _ = RemoveStoreTree(st.Root) })
 
 	bad := "/nix/store/00000000000000000000000000000000-bad"
-	if err := st.ImportNAR(bad, bytes.NewReader(nar), strings.Repeat("0", len(hash))); err == nil {
+	if err := importNAR(st, bad, nar, strings.Repeat("0", len(hash))); err == nil {
 		t.Fatal("wrong hash accepted")
 	}
 	if _, err := os.Lstat(PhysicalPath(st.Root, bad)); err == nil {
@@ -46,7 +51,7 @@ func TestImportNARStreamsAndChecksHash(t *testing.T) {
 	}
 
 	good := "/nix/store/11111111111111111111111111111111-good"
-	if err := st.ImportNAR(good, bytes.NewReader(nar), hash); err != nil {
+	if err := importNAR(st, good, nar, hash); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(PhysicalPath(st.Root, good), "f"))
@@ -81,7 +86,7 @@ func TestCollectGarbageDeletesReadOnlyDirectory(t *testing.T) {
 	}
 	defer st.DB.Close()
 	p := "/nix/store/22222222222222222222222222222222-dir"
-	if err := st.ImportNAR(p, bytes.NewReader(nar), hash); err != nil {
+	if err := importNAR(st, p, nar, hash); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(filepath.Join(PhysicalPath(st.Root, p), "sub")); err != nil || fi.Mode().Perm()&0o200 != 0 {
@@ -96,5 +101,43 @@ func TestCollectGarbageDeletesReadOnlyDirectory(t *testing.T) {
 	}
 	if _, err := os.Lstat(PhysicalPath(st.Root, p)); err == nil {
 		t.Fatal("store directory still on disk")
+	}
+}
+
+// A NAR of another size than announced, and a path whose reference is missing,
+// are not imported.
+func TestImportPathRefusals(t *testing.T) {
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "f"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nar, hash := narOf(t, src)
+	size := int64(len(nar))
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	t.Cleanup(func() { _ = RemoveStoreTree(st.Root) })
+	const p, missing = "/nix/store/00000000000000000000000000000000-p", "/nix/store/11111111111111111111111111111111-missing"
+	for _, c := range []struct {
+		name string
+		meta PathMeta
+		nar  []byte
+		want string
+	}{
+		{"too long", PathMeta{NarHash: hash, NarSize: size - 1}, nar, "size mismatch"},
+		{"too short", PathMeta{NarHash: hash, NarSize: size + 1}, nar, "size mismatch"},
+		{"cut off", PathMeta{NarHash: hash, NarSize: size}, nar[:len(nar)-1], "unexpected EOF"},
+		{"trailing data", PathMeta{NarHash: hash, NarSize: size + 1}, append(slices.Clone(nar), 0), "hash mismatch"},
+		{"missing reference", PathMeta{NarHash: hash, NarSize: size, Refs: []string{p, missing}}, nar, missing},
+	} {
+		err := st.ImportPath(PathInfo{Path: p, PathMeta: c.meta}, bytes.NewReader(c.nar))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+		if _, err := os.Lstat(PhysicalPath(st.Root, p)); err == nil {
+			t.Errorf("%s: left in the store", c.name)
+		}
 	}
 }

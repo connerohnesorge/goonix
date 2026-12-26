@@ -52,7 +52,7 @@ func CompressHash(input []byte, size int) []byte {
 // RecursivePathHash returns the nixbase32 SHA-256 hash of path's NAR representation.
 func RecursivePathHash(path string) (string, error) {
 	h := sha256.New()
-	if err := dumpNAR(h, path, nil); err != nil {
+	if err := dumpNAR(h, path); err != nil {
 		return "", err
 	}
 	return nixbase32.EncodeToString(h.Sum(nil)), nil
@@ -60,5 +60,5 @@ func RecursivePathHash(path string) (string, error) {
 
 // DumpPath writes the NAR encoding of path to w.
 func DumpPath(w io.Writer, path string) error {
-	return dumpNAR(w, path, nil)
+	return dumpNAR(w, path)
 }
