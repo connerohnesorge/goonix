@@ -20,8 +20,3 @@ import (
 
 // Derivation is a parsed .drv file.
 type Derivation = gonixdrv.Derivation
-
-// OutputPaths computes output store paths for d.
-func OutputPaths(d *Derivation, inputReplacements map[string]string) (map[string]string, error) {
-	return d.CalculateOutputPaths(inputReplacements)
-}
