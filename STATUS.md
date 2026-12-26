@@ -44,7 +44,6 @@ on macOS, and newer versions of Nix or nixpkgs.
   Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
 - `goonix eval --json` prints goonix's own representation. Wrap the expression in
   `builtins.toJSON`.
-- Builds run one at a time.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
   is an error.
 - Native Windows builds ignore `exportReferencesGraph` outside of structured

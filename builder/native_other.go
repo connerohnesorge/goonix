@@ -6,12 +6,15 @@
 
 package builder
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // nativeBuilds is false where builds run in the Linux sandbox.
 const nativeBuilds = false
 
-func spawnNative(*nativeSpawn) error {
+func spawnNative(context.Context, *nativeSpawn) error {
 	return errors.New("native builds run only on Windows")
 }
 

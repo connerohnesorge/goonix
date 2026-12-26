@@ -5,6 +5,8 @@
 package builder
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,7 +21,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,11 +63,42 @@ type Builder struct {
 	Store  *local.Store
 	Config Config
 	Load   Loader
+
+	slots chan struct{} // has one item for each build that runs
 }
 
-// log is where builders write. As in Nix their output, standard output
-// included, goes to the standard error of goonix.
-func (b *Builder) log() io.Writer { return os.Stderr }
+// log is where a builder writes. As in Nix its output, standard output
+// included, goes to the standard error of goonix, in whole lines.
+func (b *Builder) log() *lineWriter { return &lineWriter{w: os.Stderr} }
+
+// lineWriter passes on whole lines, so that those of builders that run at the
+// same time do not mix.
+type lineWriter struct {
+	w    io.Writer
+	line []byte
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.line = append(l.line, p...)
+	end := bytes.LastIndexByte(l.line, '\n') + 1
+	if end == 0 && len(l.line) < 1<<16 {
+		return len(p), nil
+	}
+	if end == 0 {
+		end = len(l.line)
+	}
+	_, err := l.w.Write(l.line[:end])
+	l.line = append(l.line[:0], l.line[end:]...)
+	return len(p), err
+}
+
+// flush writes what is left of a line without an end.
+func (l *lineWriter) flush() {
+	if len(l.line) > 0 {
+		_, _ = l.w.Write(append(l.line, '\n'))
+		l.line = nil
+	}
+}
 
 // buildSpawn is everything needed to start a builder on Linux.
 type buildSpawn struct {
@@ -105,108 +137,21 @@ func (b *Builder) BuildRealisation(rootDrv string) error {
 	if _, err := TopoSort(rootDrv, b.Load); err != nil {
 		return err
 	}
-	r := &realiser{b: b, built: map[string]bool{}}
-	return r.realise(rootDrv, nil)
-}
-
-// realiser makes derivation outputs valid the way Nix's goals do: a wanted
-// output that is already valid or can be substituted is done, and only a
-// derivation that has to be built has its inputs realised. So a cached
-// package is fetched with its runtime closure, and its build-time inputs
-// (the compiler, the bootstrap stages) are never fetched or built.
-type realiser struct {
-	b     *Builder
-	built map[string]bool
-}
-
-// realise makes the outputs in wanted valid (every output when wanted is
-// empty), substituting or building drvPath as needed.
-func (r *realiser) realise(drvPath string, wanted []string) error {
-	b := r.b
-	d, err := b.Load(drvPath)
+	r, err := b.newRealiser()
 	if err != nil {
 		return err
 	}
-	outPaths, err := store.LogicalOutputPaths(d)
-	if err != nil {
-		return err
-	}
-	cfg := b.Store.Config()
-	for name, p := range outPaths {
-		outPaths[name] = cfg.RewriteDefaultStoreDir(p)
-	}
-	names := wanted
-	if len(names) == 0 {
-		for name := range outPaths {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	substitute, err := substitutesAllowed(drvPath, d)
-	if err != nil {
-		return err
-	}
-	done := true
-	for _, name := range names {
-		p, ok := outPaths[name]
-		if !ok {
-			return fmt.Errorf("derivation '%s' does not have wanted outputs '%s'", drvPath, name)
-		}
-		valid, err := b.Store.HasPath(p)
-		if err != nil {
-			return err
-		}
-		if valid || substitute && b.trySubstitutePath(p) {
-			continue
-		}
-		done = false
-		break
-	}
-	if done {
-		return nil
-	}
-	if r.built[drvPath] {
-		return fmt.Errorf("build %s: outputs %v are not valid after building", drvPath, names)
-	}
-	r.built[drvPath] = true
-	inputs := make([]string, 0, len(d.InputDerivations))
-	for inp := range d.InputDerivations {
-		inputs = append(inputs, inp)
-	}
-	sort.Strings(inputs)
-	for _, inp := range inputs {
-		if err := r.realise(inp, d.InputDerivations[inp]); err != nil {
-			return err
-		}
-	}
-	if err := b.buildOne(drvPath, d, outPaths); err != nil {
-		return fmt.Errorf("build %s: %w", drvPath, err)
-	}
-	for _, name := range names {
-		valid, err := b.Store.HasPath(outPaths[name])
-		if err != nil {
-			return err
-		}
-		if !valid {
-			return fmt.Errorf("build %s: output '%s' is not valid after building", drvPath, name)
-		}
-	}
-	return nil
+	return r.run(rootDrv)
 }
 
 // buildOne builds d. Outputs that are already valid are left alone; when
 // every output is valid there is nothing to do.
-func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) buildOne(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	missing, err := b.missingOutputs(outPaths)
 	if err != nil {
 		return err
 	}
 	if len(missing) == 0 {
-		return nil
-	}
-	if substitute, err := substitutesAllowed(drvPath, d); err != nil {
-		return err
-	} else if substitute && b.trySubstituteOutputs(missing) {
 		return nil
 	}
 	// From here on only this process may write the outputs. Another one may
@@ -215,7 +160,7 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	for _, p := range outPaths {
 		locked = append(locked, p)
 	}
-	unlock, err := b.Store.LockPaths(locked...)
+	unlock, err := b.lockPaths(ctx, locked...)
 	if err != nil {
 		return err
 	}
@@ -233,13 +178,15 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	if err := b.checkRequirements(drvPath, d); err != nil {
 		return err
 	}
-	switch {
-	case d.Builder == builtinUnpack:
-		return b.buildBuiltinUnpack(drvPath, d, outPaths)
-	case d.Builder == "builtin:fetchurl" && isFixedOutput(d):
-		return b.buildFetchurl(drvPath, d, outPaths)
-	}
-	return b.runBuilder(drvPath, d, outPaths)
+	return within(ctx, b.slots, func() error {
+		switch {
+		case d.Builder == builtinUnpack:
+			return b.buildBuiltinUnpack(ctx, drvPath, d, outPaths)
+		case d.Builder == "builtin:fetchurl" && isFixedOutput(d):
+			return b.buildFetchurl(ctx, drvPath, d, outPaths)
+		}
+		return b.runBuilder(ctx, drvPath, d, outPaths)
+	})
 }
 
 // missingOutputs is the part of outPaths that is not valid.
@@ -273,15 +220,6 @@ func (b *Builder) trySubstitutePath(p string) bool {
 	return ok
 }
 
-func (b *Builder) trySubstituteOutputs(outPaths map[string]string) bool {
-	for _, p := range outPaths {
-		if !b.trySubstitutePath(p) {
-			return false
-		}
-	}
-	return true
-}
-
 func isFixedOutput(d *gonixdrv.Derivation) bool {
 	if len(d.Outputs) != 1 {
 		return false
@@ -290,12 +228,12 @@ func isFixedOutput(d *gonixdrv.Derivation) bool {
 	return ok && o != nil && o.HashAlgorithm != ""
 }
 
-func (b *Builder) buildFetchurl(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) buildFetchurl(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	physOuts := map[string]string{"out": local.PhysicalPath(b.Store.Root, outPaths["out"])}
 	if err := local.RemoveStoreTree(physOuts["out"]); err != nil {
 		return err
 	}
-	if err := b.fetchFixedOutputURL(drvPath, d, physOuts["out"]); err != nil {
+	if err := b.fetchFixedOutputURL(ctx, drvPath, d, physOuts["out"]); err != nil {
 		return err
 	}
 	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, physOuts)
@@ -389,7 +327,7 @@ func verifyTextOutput(logical, phys, want, algo string) error {
 	return local.VerifyFlatOutput(phys, want, raw)
 }
 
-func (b *Builder) fetchFixedOutputURL(drvPath string, d *gonixdrv.Derivation, phys string) error {
+func (b *Builder) fetchFixedOutputURL(ctx context.Context, drvPath string, d *gonixdrv.Derivation, phys string) error {
 	urls := fetchURLs(d)
 	if len(urls) == 0 {
 		return fmt.Errorf("fixed-output fetchurl missing url")
@@ -399,7 +337,7 @@ func (b *Builder) fetchFixedOutputURL(drvPath string, d *gonixdrv.Derivation, ph
 	// outcome is what the caller verifies and reports.
 	var errs []string
 	for i, rawURL := range urls {
-		err := b.fetchOneURL(d, rawURL, phys)
+		err := b.fetchOneURL(ctx, d, rawURL, phys)
 		if err == nil && i < len(urls)-1 {
 			err = checkFixedOutput(drvPath, d, d.Outputs["out"].Path, phys)
 		}
@@ -440,13 +378,17 @@ type transientFetchError struct{ err error }
 
 func (e transientFetchError) Error() string { return e.err.Error() }
 
-func (b *Builder) fetchOneURL(d *gonixdrv.Derivation, rawURL, phys string) error {
+func (b *Builder) fetchOneURL(ctx context.Context, d *gonixdrv.Derivation, rawURL, phys string) error {
 	var err error
 	for attempt := 0; attempt < fetchAttempts; attempt++ {
 		if attempt > 0 {
-			time.Sleep(fetchRetryBase << (attempt - 1))
+			select {
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			case <-time.After(fetchRetryBase << (attempt - 1)):
+			}
 		}
-		err = b.fetchOneURLOnce(d, rawURL, phys)
+		err = b.fetchOneURLOnce(ctx, d, rawURL, phys)
 		var te transientFetchError
 		if err == nil || !errors.As(err, &te) {
 			return err
@@ -468,7 +410,7 @@ func transientStatus(code int) bool {
 	return code >= 500
 }
 
-func (b *Builder) fetchOneURLOnce(d *gonixdrv.Derivation, rawURL, phys string) error {
+func (b *Builder) fetchOneURLOnce(ctx context.Context, d *gonixdrv.Derivation, rawURL, phys string) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return err
@@ -482,7 +424,11 @@ func (b *Builder) fetchOneURLOnce(d *gonixdrv.Derivation, rawURL, phys string) e
 		}
 		r = f
 	default:
-		resp, err := http.Get(rawURL)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return transientFetchError{err}
 		}
@@ -577,9 +523,9 @@ func fileURLPath(u *url.URL) string {
 	return filepath.FromSlash(p)
 }
 
-func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	if nativeBuilds {
-		return b.runNativeBuilder(drvPath, d, outPaths)
+		return b.runNativeBuilder(ctx, drvPath, d, outPaths)
 	}
 	cfg := b.Store.Config()
 	if cfg.LogicalStoreDir() != store.DefaultStoreDir && !b.Config.AllowRelocated {
@@ -609,12 +555,12 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 			return err
 		}
 	}
-	err = b.buildInSandbox(drvPath, d, outPaths, missingPhys, tmpDir)
+	err = b.buildInSandbox(ctx, drvPath, d, outPaths, missingPhys, tmpDir)
 	if errors.Is(err, errMountFallback) {
 		if !b.Config.AllowRelocated {
 			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (set AllowRelocated for tests only, or enable user namespaces for bind mount)", err)
 		} else {
-			err = b.buildRelocated(drvPath, d, outPaths, physOuts, missing, tmpDir)
+			err = b.buildRelocated(ctx, drvPath, d, outPaths, physOuts, missing, tmpDir)
 		}
 	}
 	if err != nil {
@@ -626,7 +572,7 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 
 // buildInSandbox runs the builder of d in a sandbox and moves the outputs in
 // physOuts to their physical paths.
-func (b *Builder) buildInSandbox(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string, tmpDir string) error {
+func (b *Builder) buildInSandbox(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string, tmpDir string) error {
 	inputs, err := b.inputClosure(d)
 	if err != nil {
 		return err
@@ -660,7 +606,7 @@ func (b *Builder) buildInSandbox(drvPath string, d *gonixdrv.Derivation, outPath
 	if err := os.Mkdir(root, 0o750); err != nil {
 		return err
 	}
-	if err := b.runSandboxed(s, root); err != nil {
+	if err := b.runSandboxed(ctx, s, root); err != nil {
 		return err
 	}
 	// The builder owned these directories. Following a link would leave the
@@ -705,7 +651,7 @@ func checkBuiltOutput(drvPath, name, logical, phys string) error {
 
 // buildRelocated runs the builder of d without a sandbox, against the physical
 // store. Tests use it where there are no user namespaces.
-func (b *Builder) buildRelocated(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string) error {
+func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string) error {
 	rewrite := func(s string) string { return b.rewriteValuePhys(s, d, outPaths, physOuts) }
 	args := make([]string, 0, len(d.Arguments))
 	for _, a := range d.Arguments {
@@ -715,11 +661,13 @@ func (b *Builder) buildRelocated(drvPath string, d *gonixdrv.Derivation, outPath
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(d.Builder, args...)
+	cmd := exec.CommandContext(ctx, d.Builder, args...)
 	cmd.Dir = tmpDir
 	cmd.Env = env
-	cmd.Stdout = b.log()
-	cmd.Stderr = b.log()
+	log := b.log()
+	defer log.flush()
+	cmd.Stdout = log
+	cmd.Stderr = log
 	restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
 	if err != nil {
 		return err

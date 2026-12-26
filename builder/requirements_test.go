@@ -5,6 +5,7 @@
 package builder
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -29,6 +30,21 @@ func TestCPULevels(t *testing.T) {
 		if !slices.Equal(got, all[:want]) {
 			t.Errorf("%q: %v, want %d levels", flags, got, want)
 		}
+	}
+}
+
+func TestJobs(t *testing.T) {
+	for value, want := range map[string]int{"": -1, "0": 0, "12": 12, "auto": runtime.NumCPU(), "-1": -1, "many": -1, "4000000000": 4000000000, "99999999999": -1} {
+		got, err := nixSettings{"max-jobs": value}.maxJobs()
+		if err != nil {
+			got = -1
+		}
+		if got != want {
+			t.Errorf("%q: %d, %v, want %d", value, got, err, want)
+		}
+	}
+	if got, err := (nixSettings{}).maxJobs(); got != 1 || err != nil {
+		t.Errorf("not set: %d, %v", got, err)
 	}
 }
 

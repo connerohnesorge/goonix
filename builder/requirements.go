@@ -12,6 +12,7 @@ import (
 	"path"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
@@ -52,6 +53,13 @@ func (b *Builder) checkRequirements(drvPath string, d *gonixdrv.Derivation) erro
 	// tests run the same scripts everywhere.
 	if nativeBuilds || b.Config.AllowRelocated && runtime.GOOS != "linux" {
 		able = true
+	}
+	jobs, err := settings.maxJobs()
+	if err != nil {
+		return err
+	}
+	if jobs == 0 {
+		return errors.New("Unable to start any build; either increase '--max-jobs' or enable remote builds.\n\nFor more information run 'man nix.conf' and search for '/machines'.") //nolint:staticcheck // Nix's words
 	}
 	for _, f := range required {
 		able = able && slices.Contains(features, f)
@@ -138,6 +146,22 @@ func (s nixSettings) list(name string, byDefault func() []string) []string {
 		set[w] = struct{}{}
 	}
 	return slices.Sorted(maps.Keys(set))
+}
+
+// maxJobs is how many builds run at once.
+func (s nixSettings) maxJobs() (int, error) {
+	v, ok := s["max-jobs"]
+	switch {
+	case !ok:
+		return 1, nil
+	case v == "auto":
+		return runtime.NumCPU(), nil
+	}
+	n, err := strconv.ParseUint(v, 10, 32)
+	if err != nil {
+		return 0, errors.New("configuration setting 'max-jobs' should be 'auto' or an integer")
+	}
+	return int(n), nil
 }
 
 // substitutesAllowed reports whether the outputs of d may come from a cache.

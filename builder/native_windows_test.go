@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store/local"
@@ -101,4 +102,40 @@ func TestNativeBuilderRelativeStoreRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Builds of one derivation for two stores have the same build directory, which
+// is named after the output, and take turns.
+func TestNativeBuildsOfOneOutputTakeTurns(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := range 2 {
+		st, err := local.OpenStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := realiseAttrs(t, st, `{
+			  name = "turns";
+			  system = "x86_64-windows";
+			  builder = "C:\\Windows\\System32\\cmd.exe";
+			  args = [ "/c" "if exist mine exit 3" "&" "echo hi> mine" "&" "C:\\Windows\\System32\\ping.exe -n 3 127.0.0.1 >nul" "&" "type mine> %out%" ];
+			}`, false)
+			if err != nil {
+				t.Errorf("build %d: %v", i, err)
+				return
+			}
+			matches, _ := filepath.Glob(filepath.Join(st.Root, "store", "*-turns"))
+			if len(matches) != 1 {
+				t.Errorf("build %d: outputs %v", i, matches)
+				return
+			}
+			if body, err := os.ReadFile(matches[0]); err != nil || string(body) != "hi\r\n" {
+				t.Errorf("build %d: out %q, %v", i, body, err)
+			}
+		}()
+	}
+	wg.Wait()
 }

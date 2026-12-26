@@ -57,6 +57,7 @@ func userConfFiles() []string {
 var settingAliases = map[string]string{
 	"build-chroot-dirs":   "sandbox-paths",
 	"build-cores":         "cores",
+	"build-max-jobs":      "max-jobs",
 	"build-sandbox-paths": "sandbox-paths",
 	"build-use-chroot":    "sandbox",
 	"build-use-sandbox":   "sandbox",
