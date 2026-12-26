@@ -148,6 +148,9 @@ func (ev *Evaluator) global(name string) *AttrBinding {
 	return ev.BuiltinAttrSet().Attrs.Binds[ev.Intern.Intern(name)]
 }
 
+// age is less for a name whose symbol is older.
+func (ev *Evaluator) age(name string) int { return int(ev.Intern.Intern(name)) }
+
 func (ev *Evaluator) isGlobal(name string) bool { return ev.global(name) != nil }
 
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
@@ -155,5 +158,5 @@ func (ev *Evaluator) isGlobal(name string) bool { return ev.global(name) != nil 
 // Nix's parser, it makes symbols of the names in expr.
 func (ev *Evaluator) CheckVars(expr parser.Expr) error {
 	ev.internNames(expr)
-	return parser.CheckVars(expr, ev.isGlobal)
+	return parser.CheckVars(expr, ev.isGlobal, ev.age)
 }
