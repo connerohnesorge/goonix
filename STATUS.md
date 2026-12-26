@@ -14,7 +14,7 @@ Nix, and not from hand-written values.
 3. 50 packages built from source, and stdenv from the bootstrap seeds, match the
    output hashes of a Nix build.
 4. `goonix eval` prints what `nix-instantiate --eval` prints, `--json` included.
-5. The native Windows build of `hello` keeps matching its published hash.
+5. The native Windows build of `hello` (`pkgs/windows`) keeps matching its published hash.
 6. Evaluating a NixOS system takes at most twice Nix's time and memory.
 7. Every acceptance box in issues #2 to #14 is ticked with a test, or struck out
    with a reason. [docs/acceptance.md](docs/acceptance.md) lists the tests.
@@ -41,7 +41,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Build order | On random graphs builds run in Nix's order, and of several failures the same one is reported | `builder.TestBuildOrderMatchesNix`, `TestFirstFailureMatchesNix` |
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error and exit status, as Nix | `builder.TestOutputChecksMatchNix` |
-| Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
+| Windows | The `hello` in `pkgs/windows`, which comes from NovaNix, builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Store paths | 171 texts, sources, derivations and `<nix/fetchurl.nix>` calls give Nix's path or its error | `eval.TestSourcePathsMatchNix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
@@ -57,7 +57,12 @@ on macOS, and newer versions of Nix or nixpkgs.
   "bad optional access".
 - Only `goonix build` builds during evaluation. For the other commands, reading a
   file of a derivation that is not built yet is an error.
-- There is no setting that turns the sandbox off. A derivation with `__noChroot`
+- The commands have few of Nix's options. There is no `--option`, `--dry-run`,
+  `--keep-going`, `-j` or `--show-trace`, for example. `goonix build` prints
+  `out=/nix/store/...`, and makes no `result` link.
+- There is no setting that turns the sandbox off, apart from
+  `--allow-relocated-store`, which is for tests: it builds without a sandbox where
+  the system does not allow one. A derivation with `__noChroot`
   is an error.
 - Native Windows builds ignore `exportReferencesGraph` outside of structured
   attributes.
@@ -81,7 +86,7 @@ on macOS, and newer versions of Nix or nixpkgs.
   `<nix/derivation-internal.nix>`.
 - `getFlake` gives a flake no inputs but `self`, and does not read `flake.lock`.
   It does not refuse unknown attributes in `flake.nix`.
-- `goonix eval` does not write to the store. What it fetches stays in goonix's
+- `goonix eval` does not write to the store without `--read-write-mode`. What it fetches stays in goonix's
   cache, under `trees`, and nothing removes it from there.
 - goonix does not read the configuration of a Mercurial repository that it
   fetches (`.hg/hgrc`), since that can name programs to run. Nix reads it.
@@ -89,7 +94,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## How it is checked
 
-Every pull request is checked with:
+Every pull request is checked with these, some of them by hand for now:
 
 | Job | Checks |
 |-----|--------|
@@ -97,7 +102,7 @@ Every pull request is checked with:
 | `test` | Build, short tests and `go vet` on Linux and macOS, and no cgo |
 | `race` | The race detector on store, builder, substituter, commands and parser |
 | `windows` | The native `hello` build, and store, builder and substituter tests |
-| `ladder` | The full suite next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt` |
+| `ladder` | The tests next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt` |
 | `nix-2-35` | A few comparisons with Nix 2.35.1. May fail |
 
 The nightly run compares every package's `.drv` path with Nix, apart from the
@@ -106,5 +111,7 @@ recurse into, and the NixOS tests. It also fuzzes the parser, the `.drv` reader
 and the archive reader for ten minutes each.
 
 The `lint`, `race` and nightly jobs and the coverage floor are not in
-`.github/workflows` yet. Until they are, they are run by hand. All packages were
+`.github/workflows` yet. Until they are, they are run by hand, and so are the tests of
+`parser`, `fetch` and `substituter` that compare with Nix: the `ladder` job there
+has only one test of `substituter`. All packages were
 last compared on 2026-12-26.

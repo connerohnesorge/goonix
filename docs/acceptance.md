@@ -11,7 +11,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 | No package with cgo files | `scripts/check-cgo.sh`, in CI |
 | Lint | `golangci-lint run ./...` reports nothing, for Linux, Windows and macOS. It is run by hand until CI has the job for it |
 | A script regenerates the expected files, and the versions are in one place | `scripts/update-goldens.sh`, `internal/oracle/pins.go` |
-| Nix's language tests are kept here | Partly: `testdata/lang` has 28 of the files, with their license (LGPL). `ladder.TestNixLanguageSuite` runs all of them, and downloads them pinned by hash |
+| Nix's language tests are kept here | Struck out: they are LGPL. `testdata/lang` has 28 of the files, with their license (LGPL). `ladder.TestNixLanguageSuite` runs all of them, and downloads them pinned by hash |
 | A test with an expected file runs without Nix | `ladder.TestInstantiateClosureMatchesGolden`, `ladder.TestParityCasesMatchGolden` |
 | License | `LICENSE` |
 
@@ -33,14 +33,14 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 | 300 expressions, and nixpkgs' tests of `lib` | `eval.TestExpressionsMatchNix` (about 6,500), `ladder.TestNixpkgsLibTests` |
 | Infinite recursion | `eval.TestInfiniteRecursionBlackhole`, `eval.TestEndlessRecursionMatchesNix` |
 | `derivationStrict` with the required attributes | `eval.TestExpressionsMatchNix`, in `derivations.nix` |
-| Pure mode | Not built: goonix has no `--pure-eval`. `nix-instantiate`, which it is compared with, is not pure either unless asked |
-| No Go pointers with handles | Does not apply: the evaluator uses pointers, see [values.md](decisions/values.md) |
+| Pure mode | Struck out, since it was not built: goonix has no `--pure-eval`. `nix-instantiate`, which it is compared with, is not pure either unless asked |
+| No Go pointers with handles | Struck out: the evaluator uses pointers, see [values.md](decisions/values.md) |
 
 ## [#5](https://github.com/connerohnesorge/goonix/issues/5) Representation of values
 
 | Box | Tests |
 |-----|-------|
-| Two prototypes and a small benchmark | In part: `data/bench_test.go` builds and reads small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
+| Two prototypes and a small benchmark | Struck out, since only a part was done: `data/bench_test.go` builds and reads small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
 | Decision written down | [values.md](decisions/values.md) |
 | Symbols are the same in each run, and no data races | `data.TestInternerIsDeterministic`, and `go test -race`, by hand until CI has the job for it |
 
@@ -110,7 +110,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 | `derivation` with only the required attributes | `eval.TestSourcePathsMatchNix` |
 | Copied paths, `builtins.path`, `filterSource` and `toFile` | `eval.TestSourcePathsMatchNix`, `eval.TestSourceInsideTheStore` |
 | `<nixpkgs>` and `<nix/fetchurl.nix>` with `-I` and `NIX_PATH` | `cmd/goonix.TestNixPathMatchesNix`, `cmd/goonix.TestDefaultSearchPathMatchesNix` |
-| A list of the builtins that packages use | Does not apply: goonix has every builtin of Nix. `eval.TestBuiltinNamesMatchNix224` compares the names, and `eval.TestEveryBuiltinIsCompared` checks that a test calls each of them |
+| A list of the builtins that packages use | Struck out: goonix has every builtin of Nix. `eval.TestBuiltinNamesMatchNix224` compares the names, and `eval.TestEveryBuiltinIsCompared` checks that a test calls each of them |
 
 ## [#13](https://github.com/connerohnesorge/goonix/issues/13) Test ladder
 

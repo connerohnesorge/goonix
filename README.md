@@ -1,9 +1,9 @@
 # goonix
 
-Nix in pure Go, without cgo. For every x86_64-linux package in nixpkgs
-**`50ab793786d9de88ee30ec4e4c24fb4236fc2674`** (nixos-24.11), goonix computes the same `.drv` path
-as **Nix 2.24.9**. 65 of them, and `stdenv` from its seeds, were built from source with the hashes
-of Nix's builds. [STATUS.md](STATUS.md) says what is
+Nix in pure Go, without cgo. goonix computes the same `.drv` paths as **Nix 2.24.9** for the
+x86_64-linux packages of nixpkgs **`50ab793786d9de88ee30ec4e4c24fb4236fc2674`** (nixos-24.11): more
+than 187,000, with the sets for Python, Perl, Haskell and Node. 65 of them, and `stdenv` from its
+seeds, were built from source with the hashes of Nix's builds. [STATUS.md](STATUS.md) says what is
 checked and how, and lists the known gaps.
 
 ## Install
@@ -23,8 +23,11 @@ goonix instantiate --store ./store /path/to/nixpkgs -A hello
 goonix build --store ./store /path/to/nixpkgs -A hello
 ```
 
-The options are those of `nix-instantiate` and `nix-build`. `goonix --help` lists them. Builds run
-in a sandbox on Linux. `hello` also builds natively on Windows.
+The options that choose an expression, `-E`, `-A`, `-I`, `--arg` and `--argstr`, are those of
+`nix-instantiate`. Most of the others of Nix do not exist. `goonix --help` lists the options.
+
+Builds run in a sandbox, on Linux. On Windows, goonix builds the `hello` in `pkgs/windows`, which
+comes from NovaNix, without WSL.
 
 ## Build & test
 
@@ -34,6 +37,9 @@ go build ./...
 go test ./...
 bash scripts/check-cgo.sh   # must print OK (no cgo packages in graph)
 ```
+
+Most tests compare with Nix. Without Nix 2.24.9 on `PATH` and nixpkgs in `testdata/nixpkgs`, they use
+stored results or are skipped.
 
 Regenerate oracle goldens (needs `nix-instantiate` on PATH):
 
@@ -57,6 +63,7 @@ The versions are in `internal/nixversion` and `internal/oracle/pins.go`. See [CO
 | `substituter/` | 6 | HTTP binary cache client |
 | `builder/` | 5 | Linux sandbox, native Windows builds, `builtin:fetchurl` |
 | `cmd/goonix` | — | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |
+| `pkgs/windows` | — | The packages for native Windows builds, from NovaNix |
 | `ladder/` | 7 / 13 | Integration tests vs committed goldens |
 
 ## Oracle pair
@@ -68,6 +75,5 @@ CI downloads nixpkgs for ladder jobs; it is not vendored in git (see `.gitignore
 
 ## Prior art & license
 
-Apache-2.0. Design references: NovaNix (Apache-2.0), nix-community/go-nix (Apache-2.0). **Do not copy** Profpatsch/gonix (LGPL-2.1) sources.
-
-The tests in `testdata/lang` that come from Nix are under the LGPL.
+Apache-2.0, apart from the files that [NOTICE](NOTICE) lists: two small Nix files inside goonix, and some
+tests, come from Nix and are under the LGPL 2.1. Design references: NovaNix (Apache-2.0), nix-community/go-nix (Apache-2.0). **Do not copy** Profpatsch/gonix (LGPL-2.1) sources.
