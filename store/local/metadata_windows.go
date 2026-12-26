@@ -4,6 +4,8 @@
 
 package local
 
+import "os"
+
 // setStoreMetadata does nothing on Windows, where stores follow NovaNix and
 // not Nix.
-func setStoreMetadata(string) error { return nil }
+func setStoreMetadata(string, os.FileInfo) error { return nil }

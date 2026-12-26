@@ -39,6 +39,9 @@ func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err e
 	if err := os.WriteFile(phys, []byte(contents), 0o444); err != nil {
 		return "", err
 	}
+	if err := MakeReadOnly(phys); err != nil {
+		return "", err
+	}
 	return logicalPath, s.registerPath(logicalPath, "", 0, refs)
 }
 
@@ -50,6 +53,9 @@ func (s *Store) AddToStoreFlat(sourceFile, name string) (logicalPath string, err
 	}
 	phys := PhysicalPath(s.Root, logicalPath)
 	if err := copyFile(sourceFile, phys); err != nil {
+		return "", err
+	}
+	if err := MakeReadOnly(phys); err != nil {
 		return "", err
 	}
 	narHash, narSize, err := FlatNarHashAndSize(sourceFile)
@@ -75,6 +81,9 @@ func (s *Store) AddToStoreRecursive(sourceDir, name string) (logicalPath string,
 	}
 	phys := PhysicalPath(s.Root, logicalPath)
 	if err := store.CopyPathToStore(sourceDir, phys); err != nil {
+		return "", err
+	}
+	if err := MakeReadOnly(phys); err != nil {
 		return "", err
 	}
 	narHash, narSize, err := NarHashAndSize(phys)

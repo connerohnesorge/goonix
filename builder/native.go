@@ -361,10 +361,5 @@ func (b *Builder) runNativeBuilder(drvPath string, d *gonixdrv.Derivation, outPa
 		removePhysOutputs(missingPhys)
 		return fmt.Errorf("builder for '%s' failed to produce output path for output '%s'", drvPath, strings.Join(absent, "', '"))
 	}
-	for _, p := range missingPhys {
-		if err := local.MakeReadOnly(p); err != nil {
-			return err
-		}
-	}
 	return b.registerRunOutputs(drvPath, d, outPaths, missing, missingPhys)
 }

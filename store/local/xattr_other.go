@@ -6,4 +6,13 @@
 
 package local
 
-func removeXattrs(string) error { return nil }
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+// There is no portable way to leave the access time alone.
+var keepAccessTime = unix.Timespec{Sec: 1}
+
+func removeXattrs(string, os.FileInfo) error { return nil }

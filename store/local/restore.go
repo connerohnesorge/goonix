@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -184,59 +183,46 @@ func makeLink(l pendingLink) error {
 // files 0555 when executable and 0444 otherwise, the modification time is one
 // second after the epoch, and there are no extended attributes. A builder can
 // see all of these on its inputs. It fails for anything but files, directories
-// and symlinks, which a NAR cannot hold.
-func MakeReadOnly(root string) error {
-	var dirs []string
-	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			dirs = append(dirs, p)
-			return nil
-		}
-		// Links are not followed, neither here nor in setStoreMetadata.
-		if d.Type()&os.ModeSymlink == 0 {
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("file '%s' has an unsupported type", p)
-			}
-			mode := os.FileMode(0o444)
-			// As in Nix, only the owner bit makes a file executable.
-			if info.Mode().Perm()&0o100 != 0 {
-				mode = 0o555
-			}
-			// Removing an attribute needs write permission.
-			if err := os.Chmod(p, mode|0o200); err != nil {
-				return err
-			}
-			if err := setStoreMetadata(p); err != nil {
-				return err
-			}
-			return os.Chmod(p, mode)
-		}
-		return setStoreMetadata(p)
-	})
+// and symlinks, which a NAR cannot hold. Links are not followed.
+func MakeReadOnly(path string) error {
+	fi, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	// Children first: a read-only directory still lists, but the walk above
-	// must finish before any directory is locked.
-	for _, dir := range slices.Backward(dirs) {
-		if err := os.Chmod(dir, 0o755); err != nil {
-			return err
-		}
-		if err := setStoreMetadata(dir); err != nil {
-			return err
-		}
-		if err := os.Chmod(dir, 0o555); err != nil {
-			return err
-		}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return setStoreMetadata(path, fi)
 	}
-	return nil
+	mode := os.FileMode(0o444)
+	switch {
+	case fi.IsDir():
+		mode = 0o555
+		if fi.Mode().Perm()&0o500 != 0o500 {
+			if err := os.Chmod(path, 0o700); err != nil {
+				return err
+			}
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if err := MakeReadOnly(filepath.Join(path, e.Name())); err != nil {
+				return err
+			}
+		}
+	case !fi.Mode().IsRegular():
+		return fmt.Errorf("file '%s' has an unsupported type", path) // stub-scan: exempt (Nix's message for sockets, devices and fifos)
+	case fi.Mode().Perm()&0o100 != 0: // As in Nix, only the owner bit counts.
+		mode = 0o555
+	}
+	if err := setStoreMetadata(path, fi); err != nil {
+		return err
+	}
+	// The steps above may have changed the mode.
+	if fi, err = os.Lstat(path); err != nil || fi.Mode()&^os.ModeType == mode {
+		return err
+	}
+	return os.Chmod(path, mode)
 }
 
 // RestoreNAR unpacks the NAR in r at dest, which must not exist, and makes

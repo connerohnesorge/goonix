@@ -27,8 +27,11 @@ func writeMetadataTree(t *testing.T, root string) {
 	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(root, "sealed"), 0o500); err != nil {
+		t.Fatal(err)
+	}
 	for name, mode := range map[string]os.FileMode{
-		"plain": 0o600, "owner-x": 0o700, "group-x": 0o654, "dir/none": 0, "dir/all": 0o777,
+		"plain": 0o600, "owner-x": 0o700, "group-x": 0o654, "dir/read": 0o400, "dir/all": 0o777,
 	} {
 		p := filepath.Join(root, name)
 		if err := os.WriteFile(p, []byte(name), 0o600); err != nil {
@@ -102,6 +105,26 @@ func TestMakeReadOnlyMatchesNix(t *testing.T) {
 		if n, err := unix.Llistxattr(filepath.Join(src, "plain"), nil); err != nil || n != 0 {
 			t.Errorf("%d bytes of extended attributes left (%v)", n, err)
 		}
+	}
+}
+
+// A builder may leave directories that not even their owner can list.
+func TestMakeReadOnlyOpensDirectories(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "dir")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = RemoveStoreTree(dir) })
+	if err := MakeReadOnly(dir); err != nil {
+		t.Fatal(err)
+	}
+	const entry = "%s dr-xr-xr-x 1000000000\n"
+	if got, want := listMetadata(t, dir), fmt.Sprintf(entry+entry, ".", "sub"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 

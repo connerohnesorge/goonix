@@ -110,6 +110,9 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 	// The path names the content, so a file that is already there is left
 	// alone. Windows also refuses to rename over a read-only file.
 	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
+		if err := MakeReadOnly(phys); err != nil {
+			return err
+		}
 		return s.registerPath(drvPath, "", 0, refs)
 	}
 	unlock, err := s.LockPaths(drvPath)
@@ -122,6 +125,9 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 		if err := store.WriteTextToStore(phys, string(content)); err != nil {
 			return err
 		}
+	}
+	if err := MakeReadOnly(phys); err != nil {
+		return err
 	}
 	return s.registerPath(drvPath, "", 0, refs)
 }
