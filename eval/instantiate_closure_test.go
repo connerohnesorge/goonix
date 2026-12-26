@@ -39,9 +39,28 @@ func TestWriteDerivationsWritesInputs(t *testing.T) {
 	for dep := range top.InputDerivations {
 		written = append(written, dep)
 	}
+	files := map[string]string{}
 	for _, p := range written {
-		if _, err := os.Stat(filepath.Join(root, "store", filepath.Base(p))); err != nil {
-			t.Error(err)
+		file := filepath.Join(root, "store", filepath.Base(p))
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[file] = string(text)
+		// As after a crash of the machine.
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ev.WriteDerivations(); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range files {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Errorf("%s was damaged and is now %q, %v", file, got, err)
 		}
 	}
 }

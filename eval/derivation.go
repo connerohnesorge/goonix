@@ -5,6 +5,7 @@
 package eval
 
 import (
+	"bytes"
 	"maps"
 	"os"
 	"slices"
@@ -17,7 +18,7 @@ import (
 // those that they depend on, to the store.
 func (ev *Evaluator) WriteDerivations() error {
 	seen := map[string]bool{}
-	for _, p := range ev.newDrvs {
+	for _, p := range slices.Sorted(maps.Keys(ev.made)) {
 		if err := ev.writeDerivation(p, seen); err != nil {
 			return err
 		}
@@ -26,15 +27,16 @@ func (ev *Evaluator) WriteDerivations() error {
 }
 
 // writeDerivation writes a derivation and those it depends on, unless they are
-// there or in seen. One that is not from this evaluation may have been read from
-// the store of this machine.
+// there or in seen. A file that is not what this evaluation made of it is
+// written again. A derivation that it did not make may have been read from the
+// store of this machine.
 func (ev *Evaluator) writeDerivation(drvPath string, seen map[string]bool) error {
 	if seen[drvPath] {
 		return nil
 	}
 	seen[drvPath] = true
 	phys := ev.store.physical(drvPath)
-	if _, err := os.Lstat(phys); err == nil {
+	if _, err := os.Lstat(phys); err == nil && !ev.made[drvPath] {
 		return nil
 	}
 	drv, err := ev.Derivation(drvPath)
@@ -46,7 +48,11 @@ func (ev *Evaluator) writeDerivation(drvPath string, seen map[string]bool) error
 			return err
 		}
 	}
-	return place.Text(phys, string(store.ATerm(drv)))
+	text := store.ATerm(drv)
+	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, text) {
+		return nil
+	}
+	return place.Text(phys, string(text))
 }
 
 // ForceStrictDrvPath returns the drvPath of the derivation v.

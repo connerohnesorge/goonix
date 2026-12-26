@@ -331,7 +331,7 @@ func (b *derivationBuilder) finish() (drvPath string, err error) {
 	if drvPath, err = ev.derivations().SetPaths(ev.store.config(), b.name, drv); err != nil {
 		return "", evalErr(b.pos, "%s", err)
 	}
-	ev.newDrvs = append(ev.newDrvs, drvPath)
+	ev.made[drvPath] = true
 	return drvPath, nil
 }
 

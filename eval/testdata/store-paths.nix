@@ -42,3 +42,6 @@ let out = builtins.unsafeDiscardStringContext (drv "v" { }).outPath; in builtins
 let out = builtins.unsafeDiscardStringContext (drv "v" { }).outPath; in builtins.toFile "goonix-v.drv" ''Derive([("out","${out}","r:sha256","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")],[],[],"s","b",[],[("out","${out}")])''
 (drv "y" { a = builtins.appendContext "x" { ${builtins.unsafeDiscardStringContext (drv "x" { }).drvPath} = { outputs = [ "nope" ]; }; }; }).drvPath
 builtins.scopedImport { a = 1; } (builtins.toFile "goonix-file.nix" "a")
+builtins.toFile "goonix-x.drv" ''Derive([("dev","/nix/store/00000000000000000000000000000000-x","r:sha256","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")],[],[],"s","b",[],[])''
+builtins.toFile "goonix-x.drv" ''Derive([("dev","/nix/store/00000000000000000000000000000000-x","r:sha256","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),("out","/nix/store/00000000000000000000000000000000-x","r:sha256","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")],[],[],"s","b",[],[])''
+builtins.toFile "goonix-x.drv" ''Derive([("dev","/nix/store/00000000000000000000000000000000-x","",""),("out","/nix/store/00000000000000000000000000000000-x","r:sha256","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")],[],[],"s","b",[],[])''

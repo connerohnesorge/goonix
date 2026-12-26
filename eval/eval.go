@@ -111,7 +111,7 @@ type Evaluator struct {
 	regexes     map[string]*regex
 	searchDirs  map[string]string // what resolveEntry downloaded
 
-	newDrvs []string        // the derivations that this evaluation has made
+	made    map[string]bool // the derivations that this evaluation has made
 	added   map[string]bool // the store paths that this evaluation has added
 	foreign map[string]bool // those that an expression names, see references
 	drvs    store.Derivations
@@ -135,6 +135,7 @@ func NewEvaluator() *Evaluator {
 		regexes:      make(map[string]*regex),
 		searchDirs:   make(map[string]string),
 		xp:           make(map[string]bool),
+		made:         make(map[string]bool),
 	}
 	e.registerBuiltins()
 	e.internNixSymbols()

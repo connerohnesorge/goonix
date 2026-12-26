@@ -90,6 +90,21 @@ func (ev *Evaluator) Derivation(drvPath string) (*store.Derivation, error) {
 // its own files where those of the right one belong.
 func (ev *Evaluator) checkOutputPaths(drvPath string, drv *store.Derivation) error {
 	name := strings.TrimSuffix(storePathName(drvPath), ".drv")
+	fixed := 0
+	for _, o := range drv.Outputs {
+		if o.Hash != "" {
+			fixed++
+		}
+	}
+	switch {
+	case fixed == 0:
+	case fixed < len(drv.Outputs):
+		return errors.New("can't mix derivation output types")
+	case fixed > 1:
+		return errors.New("only one fixed output is allowed for now")
+	case drv.Outputs["out"] == nil:
+		return errors.New(`single fixed output must be named "out"`)
+	}
 	var byHash map[string]string
 	for _, output := range slices.Sorted(maps.Keys(drv.Outputs)) {
 		o := drv.Outputs[output]

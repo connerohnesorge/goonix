@@ -125,7 +125,8 @@ const usage = `goonix — Nix in pure Go
 
 Usage:
   goonix parse FILE
-  goonix eval [--strict] [--json | --xml [--no-location] | --raw] [--read-write-mode] [EXPR OPTIONS] [FILE...]
+  goonix eval [--strict] [--json | --xml [--no-location] | --raw] [--read-write-mode] [--store DIR]
+              [EXPR OPTIONS] [FILE...]
   goonix instantiate [--store DIR] [EXPR OPTIONS] [FILE...]
   goonix build [--store DIR] [--substituter URL] [--trusted-key KEY]... [EXPR OPTIONS] [FILE...]
   goonix derivation-show [--go-eval FILE | --nix-drv PATH | --nix-instantiate FILE]
