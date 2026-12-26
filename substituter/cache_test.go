@@ -2,6 +2,7 @@ package substituter_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
@@ -105,12 +106,14 @@ func (c *fakeCache) add(t *testing.T, name, contents string, refs []string, edit
 	return path
 }
 
+func (c *fakeCache) trusted() []signature.PublicKey { return []signature.PublicKey{c.public} }
+
 func (c *fakeCache) client() *substituter.Client { return c.clientAt(c.URL) }
 
 func (c *fakeCache) clientAt(cacheURL string) *substituter.Client {
 	return substituter.NewClient(substituter.Config{
 		CacheURL:    cacheURL,
-		TrustedKeys: []signature.PublicKey{c.public},
+		TrustedKeys: c.trusted(),
 		RetryDelay:  time.Millisecond,
 		// Long enough for a busy machine, and only one test waits for it.
 		StallTimeout: 2 * time.Second,
@@ -160,7 +163,7 @@ func TestSubstituteRecordsNarInfo(t *testing.T) {
 		ni.CA = "fixed:sha256:1094wph9z4nwlgvsd53abfz8i117ykiv5dwnq9nnhz846s7xqd7d" // not signed, and wrong
 	})
 	st := openStore(t)
-	if ok, err := c.client().TrySubstitute(st, top); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), st, top); err != nil || !ok {
 		t.Fatalf("substitute: %v, %v", ok, err)
 	}
 	ni, err := c.client().FetchNarInfo(top)
@@ -187,7 +190,7 @@ func TestCacheURLWithQuery(t *testing.T) {
 	p := c.add(t, "p", "p", nil, func(ni *substituter.NarInfo) { ni.URL += "?sig=a%2Fb&x=1" })
 	// Settings of the store are not part of the address.
 	for _, u := range []string{c.URL, c.URL + "/", c.URL + "?priority=10", c.URL + "/?priority=10&want-mass-query=true"} {
-		if ok, err := c.clientAt(u).TrySubstitute(openStore(t), p); err != nil || !ok {
+		if ok, err := c.clientAt(u).TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 			t.Errorf("%s: %v, %v", u, ok, err)
 		}
 	}
@@ -207,7 +210,7 @@ func TestAbsoluteNARURL(t *testing.T) {
 			other.files[strings.TrimPrefix(uri, "/"+other.URL)] = body
 		}
 	}
-	if ok, err := c.client().TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("%v, %v", ok, err)
 	}
 }
@@ -222,7 +225,7 @@ func TestPathTheCacheLacks(t *testing.T) {
 		st := openStore(t)
 		const p = "/nix/store/00000000000000000000000000000000-p"
 		for range 2 {
-			if ok, err := c.client().TrySubstitute(st, p); ok || err != nil {
+			if ok, err := c.client().TrySubstitute(context.Background(), st, p); ok || err != nil {
 				t.Errorf("HTTP %d: %v, %v", code, ok, err)
 			}
 		}
@@ -238,7 +241,7 @@ func TestReferenceTheCacheLacks(t *testing.T) {
 	const missing = "00000000000000000000000000000000-missing"
 	dep := c.add(t, "dep", "dep", []string{missing}, nil)
 	p := c.add(t, "p", "p", []string{base(dep)}, nil)
-	ok, err := c.client().TrySubstitute(openStore(t), p)
+	ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p)
 	if ok || err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("%v, %v", ok, err)
 	}
@@ -286,7 +289,7 @@ func TestSubstituteRefusals(t *testing.T) {
 				c.files[file] = []byte(tc.change(string(c.files[file])))
 			}
 			st := openStore(t)
-			ok, err := c.client().TrySubstitute(st, p)
+			ok, err := c.client().TrySubstitute(context.Background(), st, p)
 			if ok || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("%v, %v; want %q", ok, err, tc.want)
 			}
@@ -306,12 +309,12 @@ func TestSignatureNotRequired(t *testing.T) {
 	file := "/" + narInfoName(p)
 	text := string(c.files[file])
 	c.files[file] = []byte(text[:strings.Index(text, "Sig:")])
-	if ok, err := c.clientAt(c.URL+"?trusted=true").TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := c.clientAt(c.URL+"?trusted=true").TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("trusted cache: %v, %v", ok, err)
 	}
 	no := false
 	client := substituter.NewClient(substituter.Config{CacheURL: c.URL, RequireSig: &no})
-	if ok, err := client.TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := client.TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("RequireSig false: %v, %v", ok, err)
 	}
 }
@@ -320,11 +323,11 @@ func TestAnswerForAnotherPath(t *testing.T) {
 	c := newFakeCache(t)
 	p, q := c.add(t, "p", "p", nil, nil), c.add(t, "q", "q", nil, nil)
 	c.files["/"+narInfoName(p)] = c.files["/"+narInfoName(q)]
-	if ok, err := c.client().TrySubstitute(openStore(t), p); ok || err == nil {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p); ok || err == nil {
 		t.Errorf("%v, %v", ok, err)
 	}
 	// The same hash with another name is not the same path.
-	if ok, err := c.client().TrySubstitute(openStore(t), q+"-2"); ok || err == nil {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), q+"-2"); ok || err == nil {
 		t.Errorf("another name: %v, %v", ok, err)
 	}
 }
@@ -333,12 +336,12 @@ func TestCacheForAnotherStoreDir(t *testing.T) {
 	c := newFakeCache(t)
 	p := c.add(t, "p", "p", nil, nil)
 	c.files["/nix-cache-info"] = []byte("WantMassQuery: 1\nStoreDir: /gnu/store\n")
-	ok, err := c.client().TrySubstitute(openStore(t), p)
+	ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p)
 	if ok || err == nil || !strings.Contains(err.Error(), "/gnu/store") {
 		t.Errorf("%v, %v", ok, err)
 	}
 	delete(c.files, "/nix-cache-info")
-	if ok, err := c.client().TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("no nix-cache-info: %v, %v", ok, err)
 	}
 }
@@ -362,7 +365,7 @@ func TestRetries(t *testing.T) {
 		}
 		return true
 	}
-	if ok, err := c.client().TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("%v, %v", ok, err)
 	}
 }
@@ -376,12 +379,12 @@ func TestCacheThatIsDown(t *testing.T) {
 		return true
 	}
 	client, st := c.client(), openStore(t)
-	ok, err := client.TrySubstitute(st, "/nix/store/00000000000000000000000000000000-p")
+	ok, err := client.TrySubstitute(context.Background(), st, "/nix/store/00000000000000000000000000000000-p")
 	if ok || !substituter.IsNetworkUnavailable(err) {
 		t.Errorf("first path: %v, %v", ok, err)
 	}
 	n := c.requests("")
-	if ok, err := client.TrySubstitute(st, "/nix/store/11111111111111111111111111111111-q"); ok || err != nil {
+	if ok, err := client.TrySubstitute(context.Background(), st, "/nix/store/11111111111111111111111111111111-q"); ok || err != nil {
 		t.Errorf("second path: %v, %v", ok, err)
 	}
 	if n != 5 || c.requests("") != n {
@@ -399,7 +402,7 @@ func TestNarInfoIsRemembered(t *testing.T) {
 		if _, err := st.CollectGarbage(); err != nil {
 			t.Fatal(err)
 		}
-		return client.TrySubstitute(st, p)
+		return client.TrySubstitute(context.Background(), st, p)
 	}
 	for range 3 {
 		if ok, err := fetch(c.client()); err != nil || !ok {
@@ -452,7 +455,7 @@ func TestSubstituteLargeClosure(t *testing.T) {
 	}
 	st := openStore(t)
 	top := paths[len(paths)-1]
-	if ok, err := c.client().TrySubstitute(st, top); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), st, top); err != nil || !ok {
 		t.Fatalf("%v, %v", ok, err)
 	}
 	for _, p := range paths {
@@ -475,13 +478,13 @@ func TestReferenceCycle(t *testing.T) {
 	if again := c.add(t, "p", "p", []string{base(p), base(q)}, nil); again != p {
 		t.Fatalf("%s and %s", p, again)
 	}
-	ok, err := c.client().TrySubstitute(openStore(t), p)
+	ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p)
 	if ok || err == nil || !strings.Contains(err.Error(), "cycle detected") {
 		t.Errorf("%v, %v", ok, err)
 	}
 	self := c.add(t, "self", "self", nil, nil)
 	c.add(t, "self", "self", []string{base(self)}, nil)
-	if ok, err := c.client().TrySubstitute(openStore(t), self); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), self); err != nil || !ok {
 		t.Errorf("a path that refers to itself: %v, %v", ok, err)
 	}
 }
@@ -503,7 +506,7 @@ func TestCacheThatGoesDown(t *testing.T) {
 			return true
 		}
 		client, st := c.client(), openStore(t)
-		ok, err := client.TrySubstitute(st, top)
+		ok, err := client.TrySubstitute(context.Background(), st, top)
 		if ok || !substituter.IsNetworkUnavailable(err) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%s: %v, %v", kind, ok, err)
 		}
@@ -520,7 +523,7 @@ func TestCacheThatGoesDown(t *testing.T) {
 		if limit := 5*25 + 1; n > limit {
 			t.Errorf("%s: %d requests, want at most %d", kind, n, limit)
 		}
-		if ok, err := client.TrySubstitute(st, top); ok || err != nil {
+		if ok, err := client.TrySubstitute(context.Background(), st, top); ok || err != nil {
 			t.Errorf("%s: asked again: %v, %v", kind, ok, err)
 		}
 	}
@@ -547,7 +550,7 @@ func TestStalledDownload(t *testing.T) {
 	defer stalled.Close()
 	file := "/" + narInfoName(p)
 	c.files[file] = []byte(strings.Replace(string(c.files[file]), "URL: ", "URL: "+stalled.URL+"/", 1))
-	if ok, err := c.client().TrySubstitute(openStore(t), p); err != nil || !ok {
+	if ok, err := c.client().TrySubstitute(context.Background(), openStore(t), p); err != nil || !ok {
 		t.Errorf("%v, %v", ok, err)
 	}
 	if c.hits["stalled"] != 2 {
@@ -567,11 +570,11 @@ func TestWrongNarInfoIsForgotten(t *testing.T) {
 	} {
 		st := openStore(t)
 		c.files[file] = []byte(bad)
-		if ok, err := c.client().TrySubstitute(st, p); ok || err == nil {
+		if ok, err := c.client().TrySubstitute(context.Background(), st, p); ok || err == nil {
 			t.Errorf("wrong narinfo: %v, %v", ok, err)
 		}
 		c.files[file] = []byte(good)
-		if ok, err := c.client().TrySubstitute(st, p); err != nil || !ok {
+		if ok, err := c.client().TrySubstitute(context.Background(), st, p); err != nil || !ok {
 			t.Errorf("after it was repaired: %v, %v", ok, err)
 		}
 	}
@@ -579,7 +582,7 @@ func TestWrongNarInfoIsForgotten(t *testing.T) {
 
 func TestCacheURLWithoutScheme(t *testing.T) {
 	ok, err := substituter.NewClient(substituter.Config{CacheURL: "cache.example.org"}).
-		TrySubstitute(openStore(t), "/nix/store/00000000000000000000000000000000-p")
+		TrySubstitute(context.Background(), openStore(t), "/nix/store/00000000000000000000000000000000-p")
 	if ok || err == nil || substituter.IsNetworkUnavailable(err) {
 		t.Errorf("%v, %v", ok, err)
 	}
