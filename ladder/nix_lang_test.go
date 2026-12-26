@@ -299,7 +299,8 @@ func (c langCase) eval(xml bool) (string, error) {
 	if err := ev.ForceDeep(v); err != nil {
 		return "", err
 	}
-	return ev.PrintValue(v) + "\n", nil
+	s, err := ev.PrintValue(v)
+	return s + "\n", err
 }
 
 // captureStderr returns what f writes to standard error, where builtins.trace

@@ -107,6 +107,10 @@ func (p *xmlPrinter) evaluated(v *Value) (*Value, error) {
 }
 
 func (p *xmlPrinter) value(v *Value) error {
+	if err := p.ev.nest(); err != nil {
+		return err
+	}
+	defer p.ev.unnest()
 	fv, err := p.evaluated(v)
 	if err != nil {
 		return err
@@ -241,15 +245,11 @@ func (p *xmlPrinter) function(l *LambdaValue) {
 	}
 }
 
-// maxPrintDepth is how deep sets and lists may nest in JSON and XML. Nix
-// reports a stack overflow between 50,000 and 100,000.
-const maxPrintDepth = 1 << 16
-
 // enterNested notes that the set or list key is being printed and returns the
 // function that ends it. Something inside itself has no end.
 func enterNested(printing map[any]bool, key any) (func(), error) {
-	if printing[key] || len(printing) >= maxPrintDepth {
-		return nil, errors.New("stack overflow (possible infinite recursion)")
+	if printing[key] {
+		return nil, errStackOverflow
 	}
 	printing[key] = true
 	return func() { delete(printing, key) }, nil

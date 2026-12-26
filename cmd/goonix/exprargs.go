@@ -179,7 +179,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 			values[arg.name] = eval.Str(arg.value, parser.Pos{})
 			continue
 		}
-		e, err := parser.ParseString(arg.value)
+		e, err := ev.ParseString(arg.value)
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 }
 
 func evalSource(ev *eval.Evaluator, src string) (*eval.Value, error) {
-	e, err := parser.ParseString(src)
+	e, err := ev.ParseString(src)
 	if err != nil {
 		return nil, err
 	}

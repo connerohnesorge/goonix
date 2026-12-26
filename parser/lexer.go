@@ -53,6 +53,8 @@ const (
 	tokAnd
 	tokOr
 	tokImpl
+	tokPipeFrom
+	tokPipeInto
 	tokUpdate
 	tokConcat
 	tokEllipsis
@@ -70,7 +72,7 @@ var tokenNames = map[tokenType]string{
 	tokElse: "ELSE", tokAssert: "ASSERT", tokWith: "WITH", tokLet: "LET",
 	tokIn: "IN_KW", tokRec: "REC", tokInherit: "INHERIT", tokOrKW: "OR_KW",
 	tokEq: "EQ", tokNeq: "NEQ", tokLeq: "LEQ", tokGeq: "GEQ", tokAnd: "AND",
-	tokOr: "OR", tokImpl: "IMPL", tokUpdate: "UPDATE", tokConcat: "CONCAT",
+	tokOr: "OR", tokImpl: "IMPL", tokPipeFrom: "PIPE_FROM", tokPipeInto: "PIPE_INTO", tokUpdate: "UPDATE", tokConcat: "CONCAT",
 	tokEllipsis: "ELLIPSIS", tokDollarCurly: "DOLLAR_CURLY",
 	tokIndOpen: "IND_STRING_OPEN", tokIndClose: "IND_STRING_CLOSE",
 }
@@ -100,6 +102,7 @@ type source struct {
 	file  string
 	src   string
 	lines []int
+	pipes bool // the operators <| and |> are allowed
 }
 
 func newSource(file, src string) *source {
@@ -264,7 +267,11 @@ func (l *lexer) lexExpr() error {
 			case tokIndOpen:
 				l.push(stIndString)
 				l.emit(typ, 2+matchBlankLine(rest[2:]))
-			case tokInvalid:
+			case tokPipeFrom, tokPipeInto:
+				if l.pipes {
+					l.emit(typ, 2)
+					return nil
+				}
 				return l.errorAt(l.i, "experimental Nix feature 'pipe-operators' is disabled; add '--extra-experimental-features pipe-operators' to enable it")
 			default:
 				l.emit(typ, 2)
@@ -298,7 +305,7 @@ var twoCharTokens = map[[2]byte]tokenType{
 	{'=', '='}: tokEq, {'!', '='}: tokNeq, {'<', '='}: tokLeq, {'>', '='}: tokGeq,
 	{'&', '&'}: tokAnd, {'|', '|'}: tokOr, {'-', '>'}: tokImpl, {'/', '/'}: tokUpdate,
 	{'+', '+'}: tokConcat, {'$', '{'}: tokDollarCurly, {'\'', '\''}: tokIndOpen,
-	{'<', '|'}: tokInvalid, {'|', '>'}: tokInvalid,
+	{'<', '|'}: tokPipeFrom, {'|', '>'}: tokPipeInto,
 }
 
 // skipBlank skips white space and comments.
