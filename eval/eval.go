@@ -124,6 +124,7 @@ func NewEvaluator() *Evaluator {
 		importCache:  make(map[string]*Value),
 	}
 	e.registerBuiltins()
+	e.internNixSymbols()
 	if os.Getenv("GOONIX_TRACE_FORCE") != "" {
 		e.forceTrace = true
 	}
@@ -562,12 +563,12 @@ func (ev *Evaluator) applyFormals(l *LambdaValue, args []*Value, child *Env, pos
 		if err != nil {
 			return nil, err
 		}
+		argValue := args[0]
 		if l.SimpleArg != "" {
 			if l.ArgFirst {
-				child.bind(ev.Intern.Intern(l.SimpleArg), fa)
-			} else {
-				child.bind(ev.Intern.Intern(l.SimpleArg), args[0])
+				argValue = fa
 			}
+			child.bind(ev.Intern.Intern(l.SimpleArg), argValue)
 		}
 		if l.Formals != nil {
 			for _, f := range l.Formals.Params {
@@ -578,6 +579,11 @@ func (ev *Evaluator) applyFormals(l *LambdaValue, args []*Value, child *Env, pos
 					} else {
 						child.bind(formalSym, b.Value)
 					}
+					continue
+				}
+				if v, ok := f.Default.(*parser.Var); ok && v.Name == l.SimpleArg {
+					// The argument itself is bound before the names in it.
+					child.bind(formalSym, argValue)
 					continue
 				}
 				if f.Default != nil {

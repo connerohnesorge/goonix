@@ -138,7 +138,7 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 		case *parser.String:
 			return Str(e.Text, e.P)
 		case *parser.Var:
-			if slices.Contains(vars, t) {
+			if slices.Contains(vars, t) || ev.refersAhead(t, e) {
 				return nil
 			}
 			vars = append(vars, t)

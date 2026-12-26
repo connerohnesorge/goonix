@@ -137,7 +137,7 @@ func (ev *Evaluator) cellOf(v *Value) any {
 			return t
 		}
 		b, ok := t.env.lookup(ev.Intern.Intern(e.Name))
-		if !ok || slices.Contains(vars, t) {
+		if !ok || slices.Contains(vars, t) || ev.refersAhead(t, e) {
 			return t
 		}
 		vars = append(vars, t)

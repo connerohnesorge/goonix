@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -234,6 +235,8 @@ var evalCases = [][]string{
 	{"-E", "let x = { a = x; }; in x"},
 	{"-E", "let x = { a = x; }; in x", "--strict"},
 	{"-E", "let x = [ x ]; in x", "--strict"},
+	{"-E", "let x1 = c; c = [ x1 c ]; in [ x1 c c ]", "--strict"},
+	{"-E", "rec { type = [ 1 2 3 ]; y1 = [ 0 map ]; map = y1; z1 = [ y1 ]; }", "--strict"},
 	{"-E", "rec { x = [ x ]; }", "-A", "x", "--strict"},
 	{"-E", "rec { x = [ x ]; }", "-A", "x.0", "--strict"},
 	{"-E", "rec { x = [ x ]; }", "-A", "x"},
@@ -332,6 +335,50 @@ var printCases = []string{
 	`builtins.trace "to stderr" 1`,
 }
 
+// scopeCases have variables that refer to names around them. Nix binds names in
+// the order in which it saw them first, its own names before all others, and
+// that shows in what is printed.
+var scopeCases = []string{
+	`let a = b; b = [ 1 ]; in { inherit a b; }`,
+	`let a = b; b = 1; in builtins.seq b { inherit a b; }`,
+	`let a = b; b = 1; in builtins.seq b [ a b ]`,
+	`let a = b; b = [ 1 ]; in builtins.seq b [ a b ]`,
+	`rec { a = b; b = 1; }`,
+	`let x = { a = 1; b = [ x.a ]; }; in builtins.seq x.a x`,
+	`{ inherit ({ l = [ 1 ]; }) l; }`,
+	`let f = l: { a = l; b = l; }; in f [ 1 ]`,
+	`let x = 1; in { a = x; b = { c = x; }; }`,
+	`rec { x = 1; name = x; }`,
+	`rec { pname = name; name = "x"; }`,
+	`let x = 1; name = x; in { inherit name; }`,
+	`let f = { zz ? 1, name ? zz }: { inherit name; }; in f { }`,
+	`let f = { zz ? 1, yy ? zz }: { inherit yy; }; in f { }`,
+	`let f = { yy ? zz, zz ? 1 }: { inherit yy; }; in f { }`,
+	`let f = { yy ? zz, zz }: { inherit yy zz; }; in f { zz = 1; }`,
+	`let f = { yy ? all, ... }@all: { inherit yy all; }; in f { }`,
+	`let f = all@{ yy ? all, ... }: { inherit yy all; }; in f { }`,
+	`let c = 1; in rec { a = b; b = c; d = b; }`,
+	`{ z = 1; r = rec { a = z; z = 2; }; }`,
+	`rec { a.b = c; c = 1; }`,
+	`rec { a = c; c.d = 1; }`,
+	`let f = b: { }; in rec { a = b; b = 1; }`,
+	`let q = rec { a = b; b = [ 1 ]; c = a; d = b; }; in q`,
+	`[ (rec { a = b; b = 1; }) (rec { b = a; a = 1; }) ]`,
+	`let a = b; b = c; c = [ 1 ]; in [ a b c a ]`,
+	`rec { a = b; b = { q = 1; }; }`,
+	`rec { a = b; b = [ 1 2 3 ]; }`,
+	`rec { "a" = b; "b" = 1; }`,
+	`rec { map = filter; filter = 1; }`,
+	`rec { add = sub; sub = 1; }`,
+	`rec { filter = map; map = 1; }`,
+	`rec { typeOf = head; head = 1; }`,
+	`rec { head = typeOf; typeOf = 1; }`,
+	`rec { name = map; map = 1; }`,
+	`rec { drv = derivation; derivation = 1; }`,
+	`rec { a = b; b = 1; c = 1; d = 1; e = 1; f = 1; g = 1; h = 1; i = 1; j = a; k = b; }`,
+	`rec { a.b = z; c = y; a.d = y; y = 1; z = 2; }`,
+}
+
 // evalVariants are the ways to print a value.
 var evalVariants = [][]string{
 	{}, {"--strict"},
@@ -372,7 +419,7 @@ func TestEvalPrintingMatchesNix(t *testing.T) {
 	bin := goonixBinary(t)
 	dir := evalFixture(t)
 	for _, variant := range evalVariants {
-		for _, expr := range printCases {
+		for _, expr := range slices.Concat(printCases, scopeCases) {
 			t.Run(strings.Join(append(variant[:len(variant):len(variant)], expr), " "), func(t *testing.T) {
 				t.Parallel()
 				compareEval(t, bin, dir, append([]string{"-E", expr}, variant...))

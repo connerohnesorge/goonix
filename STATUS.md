@@ -43,9 +43,6 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: leftmost-longest regular expressions, `tryEval` giving the error text
   as its value, deep recursion in `deepSeq` and printing, numbers accepted where
   Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
-- `goonix eval` takes a variable that refers to a later binding of the same `let`
-  or `rec` for that binding. In Nix it is a value of its own, which prints as
-  `<CODE>` until it is evaluated, and never as `«repeated»`.
 - Builds run one at a time.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
   is an error.

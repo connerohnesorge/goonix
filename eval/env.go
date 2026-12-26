@@ -207,7 +207,9 @@ func (ev *Evaluator) isGlobal(name string) bool {
 }
 
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
-// finds it before it evaluates anything, even in code that is never used.
+// finds it before it evaluates anything, even in code that is never used. Like
+// Nix's parser, it makes symbols of the names in expr.
 func (ev *Evaluator) CheckVars(expr parser.Expr) error {
+	ev.internNames(expr)
 	return parser.CheckVars(expr, ev.isGlobal)
 }
