@@ -33,7 +33,7 @@ in builtins.typeOf self.pkgset
 	if err != nil {
 		t.Fatalf("forceValue: %v", err)
 	}
-	if fv.Kind != VKString || fv.String != "set" {
+	if fv.Kind != VKString || fv.Text() != "set" {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -60,7 +60,7 @@ in r.success
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != VKBool || !fv.Bool {
+	if fv.Kind != VKBool || !fv.Bool() {
 		t.Fatalf("tryEval should succeed without deep forcing b, got %v", fv)
 	}
 }

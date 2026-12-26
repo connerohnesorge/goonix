@@ -35,13 +35,13 @@ func constant(v *Value) BuiltinFunc {
 
 func allBuiltins() []*Builtin {
 	return []*Builtin{
-		{Name: "currentSystem", Fn: constant(Str(currentSystemString(), parser.Pos{}))},
+		{Name: "currentSystem", Fn: constant(Str(currentSystemString(), 0))},
 		{Name: "currentTime", Fn: func(*Evaluator, parser.Pos, []*Value) (*Value, error) { return Int(time.Now().Unix()), nil }},
 		{Name: "derivation", Fn: builtinDerivation},
 		{Name: "false", Fn: constant(Bool(false))},
 		{Name: "langVersion", Fn: constant(Int(6))},
 		{Name: "nixPath", Fn: builtinNixPath},
-		{Name: "nixVersion", Fn: constant(Str(nixversion.Version, parser.Pos{}))},
+		{Name: "nixVersion", Fn: constant(Str(nixversion.Version, 0))},
 		{Name: "null", Fn: constant(Null())},
 		{Name: "storeDir", Fn: func(ev *Evaluator, pos parser.Pos, _ []*Value) (*Value, error) {
 			return Str(ev.Effects.StoreDir(), pos), nil
@@ -170,7 +170,7 @@ func (ev *Evaluator) registerBuiltins() {
 			ev.Builtins[b.Name] = b
 		}
 	}
-	ev.builtinsSet = nil
+	ev.builtinsSet, ev.globals = nil, nil
 }
 
 // BuiltinAttrSet is the value of builtins.
@@ -178,17 +178,17 @@ func (ev *Evaluator) BuiltinAttrSet() *Value {
 	if ev.builtinsSet != nil {
 		return ev.builtinsSet
 	}
-	set := Attrs(false)
+	set := Attrs(&AttrSet{})
 	put := func(name string, v *Value) {
-		set.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v}
+		set.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v})
 	}
 	put("builtins", set)
 	for name, b := range ev.Builtins {
 		if b.Arity > 0 {
-			put(name, &Value{Kind: VKBuiltin, Builtin: b})
+			put(name, builtinValue(b))
 			continue
 		}
-		v, err := b.Fn(ev, parser.Pos{}, nil)
+		v, err := b.Fn(ev, 0, nil)
 		if err != nil {
 			panic(fmt.Sprintf("builtins.%s: %v", name, err)) // derivation.nix is broken
 		}

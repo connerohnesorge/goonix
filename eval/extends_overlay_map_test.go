@@ -44,7 +44,7 @@ func TestExtendsOverlayMapNamesDoesNotForceAllSuperDuringFixpoint(t *testing.T) 
 	if err != nil {
 		t.Fatalf("force fixpoint: %v", err)
 	}
-	if fv == nil || fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv == nil || fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("expected ok=1, got %v", fv)
 	}
 }
@@ -69,7 +69,7 @@ in self.x
 	if err != nil {
 		t.Fatalf("force: %v", err)
 	}
-	if fv == nil || fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv == nil || fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("expected 1, got %v", fv)
 	}
 }

@@ -52,7 +52,7 @@ in scope ? callPackage
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("expected callPackage on scope, got %s", fv.DisplayString(ev, ev.Intern))
 	}
 }

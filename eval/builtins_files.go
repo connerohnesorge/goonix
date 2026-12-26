@@ -30,10 +30,10 @@ func (ev *Evaluator) coerceToPath(v *Value, pos parser.Pos) (string, []StringCon
 	}
 	switch v.Kind {
 	case VKPath:
-		return v.Path, nil, nil
+		return v.Path(), nil, nil
 	case VKAttrs:
-		if b := v.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
-			s, err := ev.call(b.unforced(), pos, v)
+		if b := v.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+			s, err := ev.call(b.Value, pos, v)
 			if err != nil {
 				return "", nil, err
 			}
@@ -44,10 +44,10 @@ func (ev *Evaluator) coerceToPath(v *Value, pos parser.Pos) (string, []StringCon
 	if err != nil {
 		return "", nil, err
 	}
-	if !strings.HasPrefix(s.String, "/") && !filepath.IsAbs(s.String) {
-		return "", nil, evalErr(pos, "string '%s' doesn't represent an absolute path", s.String)
+	if !strings.HasPrefix(s.Text(), "/") && !filepath.IsAbs(s.Text()) {
+		return "", nil, evalErr(pos, "string '%s' doesn't represent an absolute path", s.Text())
 	}
-	return filepath.Clean(s.String), s.Ctx, nil
+	return filepath.Clean(s.Text()), s.Ctx(), nil
 }
 
 func (ev *Evaluator) isStoredDerivation(p string) bool {
@@ -101,14 +101,14 @@ func builtinScopedImport(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		return nil, err
 	}
 	env := NewEnv()
-	for sym, b := range scope.Attrs.Binds {
-		env.set(sym, *b)
+	for _, b := range scope.Attrs().All() {
+		env.bind(b.Sym, b.Value)
 	}
 	if p, err = ev.resolveExprPath(p); err != nil {
 		return nil, atPos(err, pos)
 	}
 	return ev.evalFile(p, env, func(name string) bool {
-		return scope.Attrs.Binds[ev.Intern.Intern(name)] != nil || ev.isGlobal(name)
+		return scope.Attrs().Get(ev.Intern.Intern(name)) != nil || ev.isGlobal(name)
 	})
 }
 
@@ -130,8 +130,6 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err := parser.CheckVars(expr, known, ev.age); err != nil {
 		return nil, err
 	}
-	prev := ev.curFile
-	defer func() { ev.curFile = prev }()
 	v, err := ev.evalExpr(expr, env)
 	if err != nil {
 		return nil, err
@@ -146,7 +144,7 @@ func builtinPathExists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	if err != nil {
 		return nil, err
 	}
-	mustBeDir := v.Kind == VKString && (strings.HasSuffix(v.String, "/") || strings.HasSuffix(v.String, "/."))
+	mustBeDir := v.Kind == VKString && (strings.HasSuffix(v.Text(), "/") || strings.HasSuffix(v.Text(), "/."))
 	follow := parentSymlinks
 	if mustBeDir {
 		follow = allSymlinks
@@ -270,12 +268,12 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		if err != nil {
 			return nil, err
 		}
-		if b := set.Attrs.Binds[ev.Intern.Intern("prefix")]; b != nil {
-			if entries[i].prefix, err = ev.forceString(b.unforced(), pos); err != nil {
+		if b := set.Attrs().Get(ev.Intern.Intern("prefix")); b != nil {
+			if entries[i].prefix, err = ev.forceString(b.Value, pos); err != nil {
 				return nil, err
 			}
 		}
-		v, err := ev.getAttr(set, "path", pos)
+		v, err := ev.getAttr(set, ev.Intern.Intern("path"), pos)
 		if err != nil {
 			return nil, err
 		}
@@ -283,7 +281,7 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		if err != nil {
 			return nil, err
 		}
-		entries[i].path = p.String
+		entries[i].path = p.Text()
 	}
 	name, err := ev.forceString(args[1], pos)
 	if err != nil {
@@ -318,11 +316,11 @@ func builtinBaseNameOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	if err != nil {
 		return nil, err
 	}
-	s := v.String
+	s := v.Text()
 	if len(s) > 1 {
 		s = strings.TrimSuffix(s, "/")
 	}
-	return StrWithContext(s[strings.LastIndex(s, "/")+1:], v.Ctx, pos), nil
+	return StrWithContext(s[strings.LastIndex(s, "/")+1:], v.Ctx(), pos), nil
 }
 
 func builtinDirOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -331,23 +329,23 @@ func builtinDirOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 		return nil, err
 	}
 	if v.Kind == VKPath {
-		return Path(filepath.Dir(v.Path)), nil
+		return Path(filepath.Dir(v.Path())), nil
 	}
 	if v, err = ev.coerceToString(v, CoerceContext{Pos: pos}); err != nil {
 		return nil, err
 	}
 	dir := "."
-	if i := strings.LastIndex(v.String, "/"); i >= 0 {
+	if i := strings.LastIndex(v.Text(), "/"); i >= 0 {
 		// Like std::filesystem's parent_path: what is before the slashes that
 		// end the directory, or the root. The root is its own parent.
-		if dir = strings.TrimRight(v.String[:i], "/"); dir == "" {
+		if dir = strings.TrimRight(v.Text()[:i], "/"); dir == "" {
 			dir = "/"
-			if strings.Trim(v.String, "/") == "" {
-				dir = v.String
+			if strings.Trim(v.Text(), "/") == "" {
+				dir = v.Text()
 			}
 		}
 	}
-	return StrWithContext(dir, v.Ctx, pos), nil
+	return StrWithContext(dir, v.Ctx(), pos), nil
 }
 
 func builtinToPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -423,13 +421,13 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		return nil, err
 	}
 	var refs []string
-	for _, elem := range content.Ctx {
+	for _, elem := range content.Ctx() {
 		if elem.StorePath == "" {
 			return nil, evalErr(pos, "files created by builtins.toFile may not reference derivations, but %s references %s", name, elem)
 		}
 		refs = append(refs, topStorePath(ev.storeConfig().LogicalStoreDir(), elem.StorePath))
 	}
-	p, err := ev.storeConfig().StorePathForText(name, content.String, refs...)
+	p, err := ev.storeConfig().StorePathForText(name, content.Text(), refs...)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -439,7 +437,7 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		}
 		ev.textRefs[p] = refs
 	}
-	return ev.addText(p, content.String, pos)
+	return ev.addText(p, content.Text(), pos)
 }
 
 // addText puts a file into the store at p.
@@ -515,9 +513,9 @@ func builtinPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 		return nil, err
 	}
 	var src source
-	for _, sym := range sortedSyms(set.Attrs) {
-		v := set.Attrs.Binds[sym].unforced()
-		switch name := ev.Intern.Lookup(sym); name {
+	for _, a := range set.Attrs().All() {
+		v := a.Value
+		switch name := ev.Intern.Lookup(a.Sym); name {
 		case "path":
 			src.path, src.ctx, err = ev.coerceToPath(v, pos)
 		case "name":

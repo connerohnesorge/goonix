@@ -25,7 +25,7 @@ func TestImportLibIsAttrsOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("expected true, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -47,7 +47,7 @@ func TestImportLibWHNFTypeIsSetOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("expected true, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -69,7 +69,7 @@ func TestImportLibTrivialIdOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("expected true, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -97,7 +97,7 @@ in val.a
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("expected 1, got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

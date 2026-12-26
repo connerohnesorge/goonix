@@ -92,7 +92,7 @@ in step.probe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("probe = %v", fv)
 	}
 }

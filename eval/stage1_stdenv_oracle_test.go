@@ -18,7 +18,6 @@ func TestBootstrapStage1StdenvOracleMatchesNix(t *testing.T) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(probe)
 	expr, err := parser.ParseFile(probe)
 	if err != nil {
 		t.Fatal(err)

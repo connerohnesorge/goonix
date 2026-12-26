@@ -78,10 +78,10 @@ func builtinDiv(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	if x == math.MinInt64 && b.Int == -1 {
+	if x == math.MinInt64 && b.Int() == -1 {
 		return nil, evalErr(pos, "overflow in integer division")
 	}
-	return Int(x / b.Int), nil
+	return Int(x / b.Int()), nil
 }
 
 // rounding is builtins.ceil or builtins.floor.

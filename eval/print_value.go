@@ -76,11 +76,9 @@ func (p *valuePrinter) print(v *Value, depth int) {
 		return
 	}
 	defer p.ev.unnest()
-	t := v.Deferred
-	v = p.ev.peekValue(v)
-	if v == nil {
+	if v.Kind == VKDeferred {
 		switch {
-		case t.locked:
+		case v.num == blackhole:
 			p.out.WriteString("«potential infinite recursion»")
 		case p.ambiguous:
 			p.out.WriteString("<CODE>")
@@ -93,15 +91,15 @@ func (p *valuePrinter) print(v *Value, depth int) {
 	case VKNull:
 		p.out.WriteString("null")
 	case VKBool:
-		p.out.WriteString(strconv.FormatBool(v.Bool))
+		p.out.WriteString(strconv.FormatBool(v.Bool()))
 	case VKInt:
-		p.out.WriteString(strconv.FormatInt(v.Int, 10))
+		p.out.WriteString(strconv.FormatInt(v.Int(), 10))
 	case VKFloat:
-		p.out.WriteString(floatText(v.Float))
+		p.out.WriteString(floatText(v.Float()))
 	case VKString:
-		p.string(v.String)
+		p.string(v.Text())
 	case VKPath:
-		p.out.WriteString(v.Path)
+		p.out.WriteString(v.Path())
 	case VKList:
 		p.list(v, depth)
 	case VKAttrs:
@@ -132,10 +130,10 @@ func (p *valuePrinter) list(v *Value, depth int) {
 	// Nix keeps the elements of a short list in the value itself, so that a
 	// copy of the value is another list.
 	var key any = v
-	if p.ambiguous && len(v.List) > 2 {
-		key = listKey{&v.List[0], len(v.List)}
+	if p.ambiguous && len(v.List()) > 2 {
+		key = listKey{&v.List()[0], len(v.List())}
 	}
-	if len(v.List) > 0 && p.repeated(key) {
+	if len(v.List()) > 0 && p.repeated(key) {
 		return
 	}
 	if depth >= p.limit {
@@ -143,9 +141,9 @@ func (p *valuePrinter) list(v *Value, depth int) {
 		return
 	}
 	p.out.WriteString("[ ")
-	for i, el := range v.List {
+	for i, el := range v.List() {
 		if p.items >= p.limit {
-			p.elided(len(v.List)-i, "item")
+			p.elided(len(v.List())-i, "item")
 			p.out.WriteByte(' ')
 			break
 		}
@@ -158,8 +156,8 @@ func (p *valuePrinter) list(v *Value, depth int) {
 
 func (p *valuePrinter) set(v *Value, depth int) {
 	switch {
-	case len(v.Attrs.Binds) > 0:
-		if p.repeated(v.Attrs) {
+	case v.Attrs().Len() > 0:
+		if p.repeated(v.Attrs()) {
 			return
 		}
 	case !p.ambiguous && p.repeated("the empty set"): // Nix has only one
@@ -169,7 +167,7 @@ func (p *valuePrinter) set(v *Value, depth int) {
 		p.out.WriteString("{ ... }")
 		return
 	}
-	names := p.ev.sortedNames(v.Attrs)
+	names := p.ev.sortedNames(v.Attrs())
 	if p.limit < math.MaxInt {
 		slices.SortStableFunc(names, func(a, b string) int { return importance(b) - importance(a) })
 	}
@@ -181,7 +179,7 @@ func (p *valuePrinter) set(v *Value, depth int) {
 			break
 		}
 		p.out.WriteString(parser.QuoteAttrName(name) + " = ")
-		p.print(v.Attrs.Binds[p.ev.Intern.Intern(name)].unforced(), depth+1)
+		p.print(v.Attrs().Get(p.ev.Intern.Intern(name)).Value, depth+1)
 		p.out.WriteString("; ")
 		p.attrs++
 	}
@@ -208,23 +206,23 @@ func (p *valuePrinter) function(v *Value) {
 	case p.ambiguous:
 		p.out.WriteString("<PRIMOP-APP>")
 	case v.Kind == VKLambda:
-		fn := v.Lambda.Expr
+		fn := v.Lambda().Expr
 		p.out.WriteString("«lambda")
 		if fn.Name != "" {
 			p.out.WriteString(" " + fn.Name)
 		}
 		fmt.Fprintf(&p.out, " @ %s»", fn.P)
 	case v.Kind == VKBuiltin:
-		p.out.WriteString("«primop " + v.Builtin.Name + "»")
+		p.out.WriteString("«primop " + v.Builtin().Name + "»")
 	default:
-		p.out.WriteString("«partially applied primop " + v.Partial.B.Name + "»")
+		p.out.WriteString("«partially applied primop " + v.Partial().B.Name + "»")
 	}
 }
 
 func (ev *Evaluator) sortedNames(set *AttrSet) []string {
-	names := make([]string, 0, len(set.Binds))
-	for sym := range set.Binds {
-		names = append(names, ev.Intern.Lookup(sym))
+	names := make([]string, 0, set.Len())
+	for _, a := range set.All() {
+		names = append(names, ev.Intern.Lookup(a.Sym))
 	}
 	sort.Strings(names)
 	return names
@@ -249,14 +247,14 @@ func (ev *Evaluator) forceDeep(v *Value, seen map[*Value]bool) error {
 		return nil
 	}
 	seen[v] = true
-	for _, el := range v.List {
+	for _, el := range v.List() {
 		if err := ev.forceDeep(el, seen); err != nil {
 			return err
 		}
 	}
 	if v.Kind == VKAttrs {
-		for _, sym := range sortedSyms(v.Attrs) {
-			if err := ev.forceDeep(v.Attrs.Binds[sym].unforced(), seen); err != nil {
+		for _, a := range v.Attrs().All() {
+			if err := ev.forceDeep(a.Value, seen); err != nil {
 				return err
 			}
 		}
@@ -279,8 +277,8 @@ func floatText(f float64) string {
 
 // peekValue returns v's value if v has been evaluated, and nil otherwise.
 func (ev *Evaluator) peekValue(v *Value) *Value {
-	for v != nil && v.Kind == VKDeferred {
-		v = v.Deferred.memo
+	if v == nil || v.Kind == VKDeferred {
+		return nil
 	}
 	return v
 }

@@ -32,7 +32,7 @@ func (ev *Evaluator) forceInt(v *Value, pos parser.Pos) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return v.Int, nil
+	return v.Int(), nil
 }
 
 // forceFloat accepts an integer too.
@@ -43,9 +43,9 @@ func (ev *Evaluator) forceFloat(v *Value, pos parser.Pos) (float64, error) {
 	}
 	switch v.Kind {
 	case VKInt:
-		return float64(v.Int), nil
+		return float64(v.Int()), nil
 	case VKFloat:
-		return v.Float, nil
+		return v.Float(), nil
 	}
 	return 0, ev.typeError(pos, "a float", v)
 }
@@ -55,7 +55,7 @@ func (ev *Evaluator) forceBool(v *Value, pos parser.Pos) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return v.Bool, nil
+	return v.Bool(), nil
 }
 
 func (ev *Evaluator) forceList(v *Value, pos parser.Pos) ([]*Value, error) {
@@ -63,7 +63,7 @@ func (ev *Evaluator) forceList(v *Value, pos parser.Pos) ([]*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v.List, nil
+	return v.List(), nil
 }
 
 func (ev *Evaluator) forceAttrs(v *Value, pos parser.Pos) (*Value, error) {
@@ -81,7 +81,7 @@ func (ev *Evaluator) forceFunction(v *Value, pos parser.Pos) (*Value, error) {
 	case VKLambda, VKBuiltin, VKPartialBuiltin:
 		return v, nil
 	case VKAttrs:
-		if v.Attrs.Binds[ev.Intern.Intern("__functor")] != nil {
+		if v.Attrs().Get(ev.Intern.Intern("__functor")) != nil {
 			return v, nil
 		}
 	}
@@ -99,8 +99,8 @@ func (ev *Evaluator) forceString(v *Value, pos parser.Pos) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if hasNixStringContext(v.Ctx) {
-		return "", evalErr(pos, "the string '%s' is not allowed to refer to a store path (such as '%s')", v.String, v.Ctx[0])
+	if hasNixStringContext(v.Ctx()) {
+		return "", evalErr(pos, "the string '%s' is not allowed to refer to a store path (such as '%s')", v.Text(), v.Ctx()[0])
 	}
-	return v.String, nil
+	return v.Text(), nil
 }

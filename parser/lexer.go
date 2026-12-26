@@ -15,7 +15,6 @@
 package parser
 
 import (
-	"sort"
 	"strings"
 )
 
@@ -99,32 +98,13 @@ type token struct {
 
 // source is one Nix expression's text and where its lines start.
 type source struct {
-	file  string
+	*sourceLines
 	src   string
-	lines []int
 	pipes bool // the operators <| and |> are allowed
 }
 
 func newSource(file, src string) *source {
-	s := &source{file: file, src: src, lines: make([]int, 1, 1+strings.Count(src, "\n"))}
-	// As in Nix, \n, \r\n and a lone \r each end a line.
-	for i := 0; i < len(src); i++ {
-		switch src[i] {
-		case '\r':
-			if i+1 < len(src) && src[i+1] == '\n' {
-				i++
-			}
-			s.lines = append(s.lines, i+1)
-		case '\n':
-			s.lines = append(s.lines, i+1)
-		}
-	}
-	return s
-}
-
-func (s *source) pos(offset int) Pos {
-	i := sort.SearchInts(s.lines, offset+1) - 1
-	return Pos{File: s.file, Line: int32(i + 1), Col: int32(offset - s.lines[i] + 1)}
+	return &source{sourceLines: addSource(file, src), src: src}
 }
 
 func (s *source) errorAt(offset int, format string, args ...any) error {
@@ -150,31 +130,37 @@ type lexer struct {
 	*source
 	i      int
 	states []lexState
-	tokens []token
+	tokens []token // the last ones, see more
+	done   bool    // the last token of all is among them
+	err    error
 }
 
-// lex splits s into tokens. The last one is tokEOF, or tokBad where a lexical
-// error stopped it, which is the error returned.
-func lex(s *source) ([]token, error) {
-	l := &lexer{source: s, states: []lexState{stInitial}, tokens: make([]token, 0, len(s.src)/4+1)}
-	for {
-		var err error
+// lexChunk is how many tokens the lexer makes at a time. All the tokens of a
+// file take several times the space of its syntax tree.
+const lexChunk = 512
+
+func newLexer(s *source) *lexer { return &lexer{source: s, states: []lexState{stInitial}} }
+
+// more adds the next tokens to l.tokens. The last one of all is tokEOF, or
+// tokBad where a lexical error stopped the lexer, which is then l.err.
+func (l *lexer) more() {
+	for n := len(l.tokens) + lexChunk; len(l.tokens) < n && !l.done; {
 		switch l.states[len(l.states)-1] {
 		case stString:
 			l.lexString()
 		case stIndString:
 			l.lexIndString()
 		case stInPath, stInPathSlash:
-			err = l.lexInPath()
+			l.err = l.lexInPath()
 		default:
-			err = l.lexExpr()
+			l.err = l.lexExpr()
 		}
-		if err != nil {
+		if l.err != nil {
 			l.emit(tokBad, 0)
-			return l.tokens, err
 		}
-		if n := len(l.tokens); n > 0 && l.tokens[n-1].typ == tokEOF {
-			return l.tokens, nil
+		if n := len(l.tokens); n > 0 {
+			last := l.tokens[n-1].typ
+			l.done = last == tokEOF || last == tokBad
 		}
 	}
 }

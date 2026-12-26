@@ -37,7 +37,6 @@ func evalLadderDrvPath(t *testing.T, nixFile string) string {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(nixFile)
 	expr, err := parser.ParseFile(nixFile)
 	if err != nil {
 		t.Fatal(err)
@@ -103,27 +102,22 @@ func forceDrvPathString(t *testing.T, ev *eval.Evaluator, val *eval.Value) (stri
 	}
 	switch fv.Kind {
 	case eval.VKPath:
-		return fv.Path, nil
+		return fv.Path(), nil
 	case eval.VKString:
-		return strings.TrimSpace(fv.String), nil
+		return strings.TrimSpace(fv.Text()), nil
 	case eval.VKAttrs:
 		sym := ev.Intern.Intern("drvPath")
-		if b := fv.Attrs.Binds[sym]; b != nil {
-			var raw *eval.Value
-			if b.Thunk != nil {
-				raw = eval.Deferred(b.Thunk)
-			} else {
-				raw = b.Value
-			}
+		if b := fv.Attrs().Get(sym); b != nil {
+			raw := b.Value
 			dv, err := ev.ForceValue(raw)
 			if err != nil {
 				return "", err
 			}
-			if dv.Kind == eval.VKPath && dv.Path != "" {
-				return dv.Path, nil
+			if dv.Kind == eval.VKPath && dv.Path() != "" {
+				return dv.Path(), nil
 			}
 			if dv.Kind == eval.VKString {
-				return strings.TrimSpace(dv.String), nil
+				return strings.TrimSpace(dv.Text()), nil
 			}
 		}
 		text := fv.DisplayString(ev, ev.Intern)

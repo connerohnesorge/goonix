@@ -91,7 +91,7 @@ func TestNixSemantics(t *testing.T) {
 				if err == nil {
 					v, err = ev.ForceValue(v)
 					if err == nil {
-						got = v.String
+						got = v.Text()
 					}
 				}
 			}

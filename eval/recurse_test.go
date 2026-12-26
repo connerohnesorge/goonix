@@ -31,7 +31,7 @@ in builtins.typeOf pkgs.recurseIntoAttrs
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String != "lambda" {
+	if fv.Kind != eval.VKString || fv.Text() != "lambda" {
 		t.Fatalf("recurseIntoAttrs is %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

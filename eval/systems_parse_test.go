@@ -13,14 +13,14 @@ import (
 func forceAttrBool(t *testing.T, ev *eval.Evaluator, fv *eval.Value, name string) *eval.Value {
 	t.Helper()
 	sym := ev.Intern.Intern(name)
-	b := fv.Attrs.Binds[sym]
+	b := fv.Attrs().Get(sym)
 	if b == nil {
 		t.Fatalf("missing %s", name)
 	}
 	var v *eval.Value
-	if b.Thunk != nil {
+	if b.Value != nil {
 		var err error
-		v, err = ev.ForceValue(eval.Deferred(b.Thunk))
+		v, err = ev.ForceValue(b.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +49,7 @@ func TestDynamicAttrSelect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String != "ok" {
+	if fv.Kind != eval.VKString || fv.Text() != "ok" {
 		t.Fatalf("got %q", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -70,7 +70,7 @@ in f { a = { x = 1; }; }
 		t.Fatal(err)
 	}
 	fv, _ := ev.ForceValue(val)
-	if fv.Kind != eval.VKString || fv.String != "no" {
+	if fv.Kind != eval.VKString || fv.Text() != "no" {
 		t.Fatalf("got %q", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -127,7 +127,7 @@ in {
 	for _, name := range []string{"abTy", "firstValTy", "gnuTy", "eqGnu"} {
 		bv := forceAttrBool(t, ev, fv, name)
 		if name == "eqGnu" {
-			if bv.Kind != eval.VKBool || !bv.Bool {
+			if bv.Kind != eval.VKBool || !bv.Bool() {
 				t.Fatalf("eqGnu=false abTy=%v firstValTy=%v gnuTy=%v",
 					forceAttrBool(t, ev, fv, "abTy").DisplayString(ev, ev.Intern),
 					forceAttrBool(t, ev, fv, "firstValTy").DisplayString(ev, ev.Intern),
@@ -135,7 +135,7 @@ in {
 			}
 			continue
 		}
-		if bv.Kind != eval.VKString || bv.String != "set" {
+		if bv.Kind != eval.VKString || bv.Text() != "set" {
 			t.Fatalf("%s=%v", name, bv.DisplayString(ev, ev.Intern))
 		}
 	}
@@ -193,7 +193,7 @@ in parse.mkSystemFromString "x86_64-linux"
 	}
 	typeSym := ev.Intern.Intern("_type")
 	bv := forceAttrBool(t, ev, fv, "_type")
-	if bv.Kind != eval.VKString || bv.String != "system" {
+	if bv.Kind != eval.VKString || bv.Text() != "system" {
 		t.Fatalf("expected _type system, got %v", bv.DisplayString(ev, ev.Intern))
 	}
 	_ = typeSym

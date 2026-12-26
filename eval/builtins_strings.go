@@ -30,7 +30,7 @@ func builtinStringLength(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err != nil {
 		return nil, err
 	}
-	return Int(int64(len(s.String))), nil
+	return Int(int64(len(s.Text()))), nil
 }
 
 func builtinSubstring(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -56,11 +56,11 @@ func builtinSubstring(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
-	text := s.String[min(start, len(s.String)):]
+	text := s.Text()[min(start, len(s.Text())):]
 	if length >= 0 { // otherwise all of it
 		text = text[:min(length, len(text))]
 	}
-	return StrWithContext(text, s.Ctx, pos), nil
+	return StrWithContext(text, s.Ctx(), pos), nil
 }
 
 func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -74,17 +74,17 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	}
 	var out strings.Builder
 	var ctx contextUnion
-	ctx.add(sep.Ctx)
+	ctx.add(sep.Ctx())
 	for i, el := range list {
 		if i > 0 {
-			out.WriteString(sep.String)
+			out.WriteString(sep.Text())
 		}
 		s, err := ev.copiedString(el, pos)
 		if err != nil {
 			return nil, err
 		}
-		out.WriteString(s.String)
-		ctx.add(s.Ctx)
+		out.WriteString(s.Text())
+		ctx.add(s.Ctx())
 	}
 	return StrWithContext(out.String(), ctx.elems, pos), nil
 }
@@ -109,7 +109,7 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		if err != nil {
 			return nil, err
 		}
-		if from[i] = v.String; from[i] == "" {
+		if from[i] = v.Text(); from[i] == "" {
 			empty = true
 		} else {
 			first[from[i][0]] = true
@@ -122,9 +122,9 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	// At each position the first pattern that matches wins, and what it puts in
 	// is not searched again. A replacement is evaluated when it is used. An
 	// empty pattern matches at every position, the end included.
-	s := sv.String
+	s := sv.Text()
 	var ctx contextUnion
-	ctx.add(sv.Ctx)
+	ctx.add(sv.Ctx())
 	to := make([]*Value, len(toList))
 	var out strings.Builder
 	for p := 0; p <= len(s); {
@@ -137,9 +137,9 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 				if to[match], err = ev.forceStringValue(toList[match], pos); err != nil {
 					return nil, err
 				}
-				ctx.add(to[match].Ctx)
+				ctx.add(to[match].Ctx())
 			}
-			out.WriteString(to[match].String)
+			out.WriteString(to[match].Text())
 			if from[match] != "" {
 				p += len(from[match])
 				continue
@@ -176,11 +176,11 @@ func builtinMatch(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	match := re.match(s.String)
+	match := re.match(s.Text())
 	if match == nil {
 		return Null(), nil
 	}
-	return groupValues(s.String, match, pos), nil
+	return groupValues(s.Text(), match, pos), nil
 }
 
 func builtinSplit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -188,17 +188,17 @@ func builtinSplit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	matches := re.all(s.String)
+	matches := re.all(s.Text())
 	if len(matches) == 0 {
 		return List(args[1]), nil // with its context
 	}
 	elems := make([]*Value, 0, 2*len(matches)+1)
 	end := 0
 	for _, match := range matches {
-		elems = append(elems, Str(s.String[end:match[0].start], pos), groupValues(s.String, match, pos))
+		elems = append(elems, Str(s.Text()[end:match[0].start], pos), groupValues(s.Text(), match, pos))
 		end = match[0].end
 	}
-	return List(append(elems, Str(s.String[end:], pos))...), nil
+	return List(append(elems, Str(s.Text()[end:], pos))...), nil
 }
 
 // groupValues lists the groups of a match, null for those that are not in it.
@@ -243,7 +243,7 @@ func builtinHashString(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	if err != nil {
 		return nil, err
 	}
-	digest, err := store.HashStringDigest(algo.String(), s.String)
+	digest, err := store.HashStringDigest(algo.String(), s.Text())
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -321,7 +321,7 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		return nil, err
 	}
 	attr := func(name string) (string, error) {
-		v, err := ev.getAttr(set, name, pos)
+		v, err := ev.getAttr(set, ev.Intern.Intern(name), pos)
 		if err != nil {
 			return "", err
 		}
@@ -332,8 +332,8 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		return nil, err
 	}
 	var algo *nixhash.Algorithm
-	if b := set.Attrs.Binds[ev.Intern.Intern("hashAlgo")]; b != nil {
-		a, err := ev.hashAlgorithm(b.unforced(), pos)
+	if b := set.Attrs().Get(ev.Intern.Intern("hashAlgo")); b != nil {
+		a, err := ev.hashAlgorithm(b.Value, pos)
 		if err != nil {
 			return nil, err
 		}
@@ -371,7 +371,7 @@ func builtinHasContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	if err != nil {
 		return nil, err
 	}
-	return Bool(len(s.Ctx) > 0), nil
+	return Bool(len(s.Ctx()) > 0), nil
 }
 
 func builtinUnsafeDiscardStringContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -379,7 +379,7 @@ func builtinUnsafeDiscardStringContext(ev *Evaluator, pos parser.Pos, args []*Va
 	if err != nil {
 		return nil, err
 	}
-	return Str(s.String, pos), nil
+	return Str(s.Text(), pos), nil
 }
 
 // builtinUnsafeDiscardOutputDependency makes the reference to a derivation with
@@ -390,13 +390,13 @@ func builtinUnsafeDiscardOutputDependency(ev *Evaluator, pos parser.Pos, args []
 		return nil, err
 	}
 	var ctx contextUnion
-	for _, elem := range s.Ctx {
+	for _, elem := range s.Ctx() {
 		if elem.AllOutputs {
 			elem = StringContextElem{StorePath: elem.DrvPath}
 		}
 		ctx.add([]StringContextElem{elem})
 	}
-	return StrWithContext(s.String, ctx.elems, pos), nil
+	return StrWithContext(s.Text(), ctx.elems, pos), nil
 }
 
 // builtinAddDrvOutputDependencies is the opposite of
@@ -406,10 +406,10 @@ func builtinAddDrvOutputDependencies(ev *Evaluator, pos parser.Pos, args []*Valu
 	if err != nil {
 		return nil, err
 	}
-	if len(s.Ctx) != 1 {
-		return nil, evalErr(pos, "context of string '%s' must have exactly one element, but has %d", s.String, len(s.Ctx))
+	if len(s.Ctx()) != 1 {
+		return nil, evalErr(pos, "context of string '%s' must have exactly one element, but has %d", s.Text(), len(s.Ctx()))
 	}
-	elem := s.Ctx[0]
+	elem := s.Ctx()[0]
 	switch {
 	case elem.AllOutputs:
 		return s, nil
@@ -418,7 +418,7 @@ func builtinAddDrvOutputDependencies(ev *Evaluator, pos parser.Pos, args []*Valu
 	case !strings.HasSuffix(elem.StorePath, ".drv"):
 		return nil, evalErr(pos, "path '%s' is not a derivation", elem.StorePath)
 	}
-	return StrWithContext(s.String, []StringContextElem{{DrvPath: elem.StorePath, AllOutputs: true}}, pos), nil
+	return StrWithContext(s.Text(), []StringContextElem{{DrvPath: elem.StorePath, AllOutputs: true}}, pos), nil
 }
 
 func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -437,7 +437,7 @@ func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 		}
 		return entries[path]
 	}
-	for _, elem := range s.Ctx {
+	for _, elem := range s.Ctx() {
 		switch {
 		case elem.DrvPath == "":
 			at(elem.StorePath).path = true
@@ -478,9 +478,9 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 		return nil, err
 	}
 	var ctx contextUnion
-	ctx.add(s.Ctx)
-	for _, sym := range sortedSyms(set.Attrs) {
-		path := ev.Intern.Lookup(sym)
+	ctx.add(s.Ctx())
+	for _, a := range set.Attrs().All() {
+		path := ev.Intern.Lookup(a.Sym)
 		if _, err := ev.storeConfig().ParseAbsolute(path); err != nil {
 			return nil, evalErr(pos, "context key '%s' is not a store path", parser.QuoteAttrName(path))
 		}
@@ -489,16 +489,16 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 		}
 		ev.markForeign(path)
 		isDrv := strings.HasSuffix(path, ".drv")
-		info, err := ev.forceAttrs(set.Attrs.Binds[sym].unforced(), pos)
+		info, err := ev.forceAttrs(a.Value, pos)
 		if err != nil {
 			return nil, err
 		}
 		flag := func(name string) (bool, error) {
-			b := info.Attrs.Binds[ev.Intern.Intern(name)]
+			b := info.Attrs().Get(ev.Intern.Intern(name))
 			if b == nil {
 				return false, nil
 			}
-			return ev.forceBool(b.unforced(), pos)
+			return ev.forceBool(b.Value, pos)
 		}
 		if ok, err := flag("path"); err != nil {
 			return nil, err
@@ -513,11 +513,11 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 			}
 			ctx.add([]StringContextElem{{DrvPath: path, AllOutputs: true}})
 		}
-		b := info.Attrs.Binds[ev.Intern.Intern("outputs")]
+		b := info.Attrs().Get(ev.Intern.Intern("outputs"))
 		if b == nil {
 			continue
 		}
-		outputs, err := ev.forceList(b.unforced(), pos)
+		outputs, err := ev.forceList(b.Value, pos)
 		if err != nil {
 			return nil, err
 		}
@@ -532,5 +532,5 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 			ctx.add([]StringContextElem{{DrvPath: path, Output: name}})
 		}
 	}
-	return StrWithContext(s.String, ctx.elems, pos), nil
+	return StrWithContext(s.Text(), ctx.elems, pos), nil
 }

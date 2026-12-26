@@ -31,7 +31,7 @@ in d.name
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String != "lazy-strict-test" {
+	if fv.Kind != eval.VKString || fv.Text() != "lazy-strict-test" {
 		t.Fatalf("got %v", fv)
 	}
 }
@@ -58,7 +58,7 @@ in d.drvPath
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String == "" {
+	if fv.Kind != eval.VKString || fv.Text() == "" {
 		t.Fatalf("expected drvPath, got %v", fv)
 	}
 }

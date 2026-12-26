@@ -27,7 +27,7 @@ in applied
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String != "ok" {
+	if fv.Kind != eval.VKString || fv.Text() != "ok" {
 		t.Fatalf("applied kind %v val %v", fv.Kind, fv.DisplayString(ev, ev.Intern))
 	}
 }

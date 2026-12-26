@@ -20,9 +20,9 @@ import (
 // LazyExpr returns the value of e, evaluated at the top level when needed.
 // An --arg that nothing uses is never evaluated.
 func (ev *Evaluator) LazyExpr(e parser.Expr) *Value {
-	return Deferred(&Thunk{pos: e.Pos(), lazy: func(ev *Evaluator) (*Value, error) {
+	return lazy(e.Pos(), func(ev *Evaluator) (*Value, error) {
 		return ev.EvalWithBuiltins(e)
-	}})
+	})
 }
 
 // EvalFile evaluates a file, or the default.nix of a directory.
@@ -36,9 +36,9 @@ func (ev *Evaluator) EvalFile(path string) (*Value, error) {
 
 // AttrsOf returns an attribute set of values.
 func (ev *Evaluator) AttrsOf(values map[string]*Value) *Value {
-	av := Attrs(false)
+	av := Attrs(&AttrSet{})
 	for name, v := range values {
-		av.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v}
+		av.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v})
 	}
 	return av
 }
@@ -52,37 +52,37 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 		return nil, err
 	}
 	for calls := 0; fv.Kind == VKAttrs; calls++ {
-		b, ok := fv.Attrs.Binds[ev.Intern.Intern("__functor")]
-		if !ok {
+		b := fv.Attrs().Get(ev.Intern.Intern("__functor"))
+		if b == nil {
 			return fv, nil
 		}
-		functor, err := ev.attrBindingValue(b)
+		functor, err := ev.forceValue(b.Value)
 		if err != nil {
 			return nil, err
 		}
 		if calls == maxPackageDepth {
 			return nil, errors.New("stack overflow (possible infinite recursion)")
 		}
-		if fv, err = ev.call(functor, parser.Pos{}, fv); err != nil {
+		if fv, err = ev.call(functor, 0, fv); err != nil {
 			return nil, err
 		}
 	}
-	if fv.Kind != VKLambda || fv.Lambda.Expr.Formals == nil {
+	if fv.Kind != VKLambda || fv.Lambda().Expr.Formals == nil {
 		return fv, nil
 	}
 	passed := args
-	if !fv.Lambda.Expr.Formals.Ellipsis {
-		passed = Attrs(false)
-		for _, f := range fv.Lambda.Expr.Formals.Params {
+	if !fv.Lambda().Expr.Formals.Ellipsis {
+		passed = Attrs(&AttrSet{})
+		for _, f := range fv.Lambda().Expr.Formals.Params {
 			sym := ev.Intern.Intern(f.Name)
-			if b, ok := args.Attrs.Binds[sym]; ok {
-				passed.Attrs.Binds[sym] = b
+			if b := args.Attrs().Get(sym); b != nil {
+				passed.Attrs().put(*b)
 			} else if f.Default == nil {
 				return nil, evalErr(f.P, "cannot evaluate a function that has an argument without a value ('%s'); pass it with --arg or --argstr", f.Name)
 			}
 		}
 	}
-	called, err := ev.call(fv, parser.Pos{}, passed)
+	called, err := ev.call(fv, 0, passed)
 	if err != nil {
 		return nil, err
 	}
@@ -107,10 +107,10 @@ func (ev *Evaluator) SelectPath(args, v *Value, path string) (*Value, error) {
 			if fv.Kind != VKList {
 				return nil, fmt.Errorf("the expression selected by the selection path '%s' should be a list but is %s", path, nixShowType(fv))
 			}
-			if i >= uint64(len(fv.List)) {
+			if i >= uint64(len(fv.List())) {
 				return nil, fmt.Errorf("list index %d in selection path '%s' is out of range", i, path)
 			}
-			v = fv.List[i]
+			v = fv.List()[i]
 			continue
 		}
 		if fv.Kind != VKAttrs {
@@ -119,11 +119,11 @@ func (ev *Evaluator) SelectPath(args, v *Value, path string) (*Value, error) {
 		if name == "" {
 			return nil, fmt.Errorf("empty attribute name in selection path '%s'", path)
 		}
-		b, ok := fv.Attrs.Binds[ev.Intern.Intern(name)]
-		if !ok {
+		b := fv.Attrs().Get(ev.Intern.Intern(name))
+		if b == nil {
 			return nil, fmt.Errorf("attribute '%s' in selection path '%s' not found", name, path)
 		}
-		if v, err = ev.attrBindingValue(b); err != nil {
+		if v, err = ev.forceValue(b.Value); err != nil {
 			return nil, err
 		}
 	}

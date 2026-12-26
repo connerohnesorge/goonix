@@ -95,14 +95,14 @@ func evalValueToJSONAllowErr(t *testing.T, ev *eval.Evaluator, v *eval.Value) (a
 	case eval.VKNull:
 		return nil, nil
 	case eval.VKBool:
-		return fv.Bool, nil
+		return fv.Bool(), nil
 	case eval.VKInt:
-		return fv.Int, nil
+		return fv.Int(), nil
 	case eval.VKString:
-		return fv.String, nil
+		return fv.Text(), nil
 	case eval.VKList:
-		out := make([]any, len(fv.List))
-		for i, el := range fv.List {
+		out := make([]any, len(fv.List()))
+		for i, el := range fv.List() {
 			x, err := evalValueToJSONAllowErr(t, ev, el)
 			if err != nil {
 				return nil, err
@@ -112,14 +112,10 @@ func evalValueToJSONAllowErr(t *testing.T, ev *eval.Evaluator, v *eval.Value) (a
 		return out, nil
 	case eval.VKAttrs:
 		m := map[string]any{}
-		for sym, bind := range fv.Attrs.Binds {
+		for _, bind := range fv.Attrs().All() {
+			sym := bind.Sym
 			name := ev.Intern.Lookup(sym)
-			var val *eval.Value
-			if bind.Thunk != nil {
-				val, err = ev.ForceValue(eval.Deferred(bind.Thunk))
-			} else {
-				val = bind.Value
-			}
+			val, err := ev.ForceValue(bind.Value)
 			if err != nil {
 				return nil, err
 			}
@@ -161,27 +157,23 @@ func evalValueToJSON(t *testing.T, ev *eval.Evaluator, v *eval.Value) any {
 	case eval.VKNull:
 		return nil
 	case eval.VKBool:
-		return fv.Bool
+		return fv.Bool()
 	case eval.VKInt:
-		return fv.Int
+		return fv.Int()
 	case eval.VKString:
-		return fv.String
+		return fv.Text()
 	case eval.VKList:
-		out := make([]any, len(fv.List))
-		for i, el := range fv.List {
+		out := make([]any, len(fv.List()))
+		for i, el := range fv.List() {
 			out[i] = evalValueToJSON(t, ev, el)
 		}
 		return out
 	case eval.VKAttrs:
 		m := map[string]any{}
-		for sym, bind := range fv.Attrs.Binds {
+		for _, bind := range fv.Attrs().All() {
+			sym := bind.Sym
 			name := ev.Intern.Lookup(sym)
-			var val *eval.Value
-			if bind.Thunk != nil {
-				val, err = ev.ForceValue(eval.Deferred(bind.Thunk))
-			} else {
-				val = bind.Value
-			}
+			val, err := ev.ForceValue(bind.Value)
 			if err != nil {
 				t.Fatal(err)
 			}

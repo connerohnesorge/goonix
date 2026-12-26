@@ -139,7 +139,6 @@ func evalGoonixFileRaw(t *testing.T, probe string) string {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + filepath.Join(root, "testdata", "nixpkgs"))
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
-	ev.SetCurFile(probe)
 	expr, err := parser.ParseFile(probe)
 	if err != nil {
 		t.Fatal(err)

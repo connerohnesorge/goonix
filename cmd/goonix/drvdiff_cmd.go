@@ -139,7 +139,6 @@ func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, e
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(path)
 	expr, err := parser.ParseFile(path)
 	if err != nil {
 		return nil, "", err
@@ -154,9 +153,9 @@ func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, e
 	}
 	switch fv.Kind {
 	case eval.VKPath:
-		return ev, fv.Path, nil
+		return ev, fv.Path(), nil
 	case eval.VKString:
-		return ev, strings.TrimSpace(fv.String), nil
+		return ev, strings.TrimSpace(fv.Text()), nil
 	case eval.VKAttrs:
 		p, err := eval.ForceStrictDrvPath(ev, fv)
 		return ev, p, err

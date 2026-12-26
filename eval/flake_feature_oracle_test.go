@@ -69,7 +69,7 @@ func evalBool(t *testing.T, ev *eval.Evaluator, expr string) bool {
 	if v.Kind != eval.VKBool {
 		t.Fatalf("%s: got %v", expr, v.Kind)
 	}
-	return v.Bool
+	return v.Bool()
 }
 
 func evalString(t *testing.T, ev *eval.Evaluator, expr string) string {
@@ -78,7 +78,7 @@ func evalString(t *testing.T, ev *eval.Evaluator, expr string) string {
 	if v.Kind != eval.VKString {
 		t.Fatalf("%s: got %v", expr, v.Kind)
 	}
-	return v.String
+	return v.Text()
 }
 
 func evalRaw(t *testing.T, ev *eval.Evaluator, expr string) (*eval.Value, error) {

@@ -25,7 +25,7 @@ func TestExtendsIsCallable(t *testing.T) {
 		t.Fatal(err)
 	}
 	fv, _ := ev.ForceValue(val)
-	if fv.Kind != eval.VKString || fv.String != "lambda" {
+	if fv.Kind != eval.VKString || fv.Text() != "lambda" {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

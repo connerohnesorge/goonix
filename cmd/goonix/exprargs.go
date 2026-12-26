@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -207,13 +206,6 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 func (a *exprArgs) configure(ev *eval.Evaluator) (*eval.Evaluator, error) {
 	ev = ev.WithExperimental(strings.Fields(a.features)...)
 	ev.NixPath.PrependPaths(a.search...)
-	cwd, err := eval.WorkingDir()
-	if err != nil {
-		return nil, err
-	}
-	// Relative paths in -E, --arg and stdin are relative to the working
-	// directory.
-	ev.SetCurFile(filepath.Join(cwd, "(command line)"))
 	return ev, nil
 }
 
@@ -228,7 +220,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 	for _, name := range slices.Sorted(maps.Keys(args)) {
 		arg := args[name]
 		if arg.str {
-			values[name] = eval.Str(arg.value, parser.Pos{})
+			values[name] = eval.Str(arg.value, 0)
 		} else {
 			e, err := ev.ParseString(arg.value)
 			if err != nil {

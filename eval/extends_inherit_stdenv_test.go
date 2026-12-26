@@ -45,14 +45,10 @@ in {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for sym, bind := range fv.Attrs.Binds {
+	for _, bind := range fv.Attrs().All() {
+		sym := bind.Sym
 		name := ev.Intern.Lookup(sym)
-		var raw *Value
-		if bind.Thunk != nil {
-			raw = Deferred(bind.Thunk)
-		} else {
-			raw = bind.Value
-		}
+		raw := bind.Value
 		val, err := ev.forceValue(raw)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

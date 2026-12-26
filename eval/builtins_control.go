@@ -62,7 +62,7 @@ func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	return nil, thrownErr(pos, "%s", msg.String)
+	return nil, thrownErr(pos, "%s", msg.Text())
 }
 
 func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -70,7 +70,7 @@ func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	return nil, evalErr(pos, "evaluation aborted with the following error message: '%s'", msg.String)
+	return nil, evalErr(pos, "evaluation aborted with the following error message: '%s'", msg.Text())
 }
 
 // builtinAddErrorContext evaluates the message only if the value fails: the
@@ -86,7 +86,7 @@ func builtinAddErrorContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Valu
 	}
 	if e, ok := err.(*EvalError); ok {
 		withContext := *e
-		withContext.Context = append([]string{msg.String}, e.Context...)
+		withContext.Context = append([]string{msg.Text()}, e.Context...)
 		return nil, &withContext
 	}
 	return nil, err
@@ -97,7 +97,7 @@ func builtinTrace(ev *Evaluator, _ parser.Pos, args []*Value) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	text := v.String
+	text := v.Text()
 	if v.Kind != VKString {
 		if text, err = ev.traceText(v); err != nil {
 			return nil, err
@@ -116,7 +116,7 @@ func builtinWarn(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintln(os.Stderr, "evaluation warning: "+msg.String)
+	fmt.Fprintln(os.Stderr, "evaluation warning: "+msg.Text())
 	return args[1], nil
 }
 

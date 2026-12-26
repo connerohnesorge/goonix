@@ -78,15 +78,15 @@ func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) 
 	case VKPath:
 		return ev.coercePathToString(v, cc.Pos, cc.CopyPaths)
 	case VKAttrs:
-		if b := v.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
-			s, err := ev.call(b.unforced(), cc.Pos, v)
+		if b := v.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+			s, err := ev.call(b.Value, cc.Pos, v)
 			if err != nil {
 				return nil, err
 			}
 			return ev.coerceToString(s, cc)
 		}
-		if b := v.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
-			return ev.coerceToString(b.unforced(), cc)
+		if b := v.Attrs().Get(ev.Intern.Intern("outPath")); b != nil {
+			return ev.coerceToString(b.Value, cc)
 		}
 	}
 	if cc.Mode == CoerceString {
@@ -94,16 +94,16 @@ func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) 
 		case VKNull:
 			return Str("", cc.Pos), nil
 		case VKBool:
-			if v.Bool {
+			if v.Bool() {
 				return Str("1", cc.Pos), nil
 			}
 			return Str("", cc.Pos), nil
 		case VKInt:
-			return Str(strconv.FormatInt(v.Int, 10), cc.Pos), nil
+			return Str(strconv.FormatInt(v.Int(), 10), cc.Pos), nil
 		case VKFloat:
-			return Str(formatNixToStringFloat(v.Float), cc.Pos), nil
+			return Str(formatNixToStringFloat(v.Float()), cc.Pos), nil
 		case VKList:
-			return ev.coerceListToString(v.List, cc)
+			return ev.coerceListToString(v.List(), cc)
 		}
 	}
 	return nil, evalErr(cc.Pos, "cannot coerce %s to a string: %s", nixShowType(v), ev.errorPrint(v))
@@ -117,8 +117,8 @@ func (ev *Evaluator) coerceListToString(elems []*Value, cc CoerceContext) (*Valu
 		if err != nil {
 			return nil, err
 		}
-		out.WriteString(s.String)
-		ctx.add(s.Ctx)
+		out.WriteString(s.Text())
+		ctx.add(s.Ctx())
 		if i == len(elems)-1 {
 			break
 		}
@@ -126,7 +126,7 @@ func (ev *Evaluator) coerceListToString(elems []*Value, cc CoerceContext) (*Valu
 		if el, err = ev.forceValue(el); err != nil {
 			return nil, err
 		}
-		if el.Kind != VKList || len(el.List) != 0 {
+		if el.Kind != VKList || len(el.List()) != 0 {
 			out.WriteByte(' ')
 		}
 	}
@@ -139,9 +139,9 @@ func (ev *Evaluator) coerceListToString(elems []*Value, cc CoerceContext) (*Valu
 // path that is not copied has no context.
 func (ev *Evaluator) coercePathToString(fv *Value, pos parser.Pos, copyPaths bool) (*Value, error) {
 	if !copyPaths {
-		return Str(fv.Path, pos), nil
+		return Str(fv.Path(), pos), nil
 	}
-	return ev.copyPathToStore(fv.Path, pos)
+	return ev.copyPathToStore(fv.Path(), pos)
 }
 
 // copyPathToStore is Nix's EvalState::copyPathToStore. It gives the store path
@@ -161,7 +161,7 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 		if err != nil {
 			return nil, evalErr(pos, "%s", err.Error())
 		}
-		storePath = v.String
+		storePath = v.Text()
 		if ev.copiedPaths == nil {
 			ev.copiedPaths = make(map[string]string)
 		}

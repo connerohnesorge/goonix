@@ -32,7 +32,7 @@ in throwIfNot (lib.isList overlays) "The overlays argument to nixpkgs must be a 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -60,7 +60,7 @@ in throwIfNot (lib.isList overlays) "The overlays argument to nixpkgs must be a 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 1 {
+	if fv.Kind != eval.VKInt || fv.Int() != 1 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

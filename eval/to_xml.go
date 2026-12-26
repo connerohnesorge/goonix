@@ -83,17 +83,18 @@ func (p *xmlPrinter) open(name string, attrs ...xmlAttr) func() {
 
 // position gives the attributes for a source position, in the order Nix sorts
 // them around name. Text that is not from a file has no path.
-func (p *xmlPrinter) position(pos *parser.Pos, name ...xmlAttr) []xmlAttr {
-	if !p.location || pos == nil || pos.Line == 0 {
+func (p *xmlPrinter) position(pos parser.Pos, name ...xmlAttr) []xmlAttr {
+	if !p.location || pos == 0 {
 		return name
 	}
+	at := pos.Place()
 	attrs := []xmlAttr{
-		{"column", strconv.Itoa(int(pos.Col))},
-		{"line", strconv.Itoa(int(pos.Line))},
+		{"column", strconv.Itoa(at.Col)},
+		{"line", strconv.Itoa(at.Line)},
 	}
 	attrs = append(attrs, name...)
-	if pos.InFile() {
-		attrs = append(attrs, xmlAttr{"path", pos.File})
+	if at.InFile() {
+		attrs = append(attrs, xmlAttr{"path", at.File})
 	}
 	return attrs
 }
@@ -121,29 +122,29 @@ func (p *xmlPrinter) value(v *Value) error {
 	}
 	switch fv.Kind {
 	case VKInt:
-		p.empty("int", xmlAttr{"value", strconv.FormatInt(fv.Int, 10)})
+		p.empty("int", xmlAttr{"value", strconv.FormatInt(fv.Int(), 10)})
 	case VKBool:
-		p.empty("bool", xmlAttr{"value", strconv.FormatBool(fv.Bool)})
+		p.empty("bool", xmlAttr{"value", strconv.FormatBool(fv.Bool())})
 	case VKFloat:
-		p.empty("float", xmlAttr{"value", nixXMLFloat(fv.Float)})
+		p.empty("float", xmlAttr{"value", nixXMLFloat(fv.Float())})
 	case VKString:
-		p.ctx.add(fv.Ctx)
-		p.empty("string", xmlAttr{"value", fv.String})
+		p.ctx.add(fv.Ctx())
+		p.empty("string", xmlAttr{"value", fv.Text()})
 	case VKPath:
-		p.empty("path", xmlAttr{"value", fv.Path})
+		p.empty("path", xmlAttr{"value", fv.Path()})
 	case VKNull:
 		p.empty("null")
 	case VKList:
 		defer p.open("list")()
-		if len(fv.List) == 0 {
+		if len(fv.List()) == 0 {
 			return nil
 		}
-		leave, err := enterNested(p.printing, &fv.List[0])
+		leave, err := enterNested(p.printing, &fv.List()[0])
 		if err != nil {
 			return err
 		}
 		defer leave()
-		for _, el := range fv.List {
+		for _, el := range fv.List() {
 			if err := p.value(el); err != nil {
 				return err
 			}
@@ -151,7 +152,7 @@ func (p *xmlPrinter) value(v *Value) error {
 	case VKAttrs:
 		return p.set(fv)
 	case VKLambda:
-		p.function(fv.Lambda)
+		p.function(fv.Lambda())
 	case VKBuiltin:
 		p.empty("unevaluated")
 	default:
@@ -172,20 +173,20 @@ func (p *xmlPrinter) set(set *Value) error {
 	var attrs []xmlAttr
 	var drvPath string
 	for _, name := range []string{"drvPath", "outPath"} {
-		b, ok := set.Attrs.Binds[p.ev.Intern.Intern(name)]
-		if !ok {
+		b := set.Attrs().Get(p.ev.Intern.Intern(name))
+		if b == nil {
 			continue
 		}
-		v, err := p.evaluated(b.unforced())
+		v, err := p.evaluated(b.Value)
 		if err != nil {
 			return err
 		}
 		if v == nil || v.Kind != VKString {
 			continue
 		}
-		attrs = append(attrs, xmlAttr{name, v.String})
+		attrs = append(attrs, xmlAttr{name, v.Text()})
 		if name == "drvPath" {
-			drvPath = v.String
+			drvPath = v.Text()
 		}
 	}
 	defer p.open("derivation", attrs...)()
@@ -200,15 +201,15 @@ func (p *xmlPrinter) set(set *Value) error {
 }
 
 func (p *xmlPrinter) attrs(set *Value) error {
-	leave, err := enterNested(p.printing, set.Attrs)
+	leave, err := enterNested(p.printing, set.Attrs())
 	if err != nil {
 		return err
 	}
 	defer leave()
 	for _, name := range attrNames(p.ev, set) {
-		b := set.Attrs.Binds[p.ev.Intern.Intern(name)]
+		b := set.Attrs().Get(p.ev.Intern.Intern(name))
 		done := p.open("attr", p.position(b.Pos, xmlAttr{"name", name})...)
-		err := p.value(b.unforced())
+		err := p.value(b.Value)
 		done()
 		if err != nil {
 			return err
@@ -218,9 +219,9 @@ func (p *xmlPrinter) attrs(set *Value) error {
 }
 
 func (p *xmlPrinter) function(l *LambdaValue) {
-	var pos *parser.Pos
+	var pos parser.Pos
 	if l.Expr != nil {
-		pos = &l.Expr.P
+		pos = l.Expr.P
 	}
 	defer p.open("function", p.position(pos)...)()
 	if l.Expr.Formals == nil {
@@ -257,12 +258,12 @@ func enterNested(printing map[any]bool, key any) (func(), error) {
 
 // attrNames gives the names of the attributes in alphabetical order.
 func attrNames(ev *Evaluator, set *Value) []string {
-	if set == nil || set.Attrs == nil {
+	if set == nil || set.Attrs() == nil {
 		return nil
 	}
-	keys := make([]string, 0, len(set.Attrs.Binds))
-	for sym := range set.Attrs.Binds {
-		keys = append(keys, ev.Intern.Lookup(sym))
+	keys := make([]string, 0, set.Attrs().Len())
+	for _, a := range set.Attrs().All() {
+		keys = append(keys, ev.Intern.Lookup(a.Sym))
 	}
 	sort.Strings(keys)
 	return keys

@@ -19,9 +19,9 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 	}
 	switch {
 	case a.Kind == VKInt && b.Kind == VKFloat:
-		return float64(a.Int) == b.Float, nil
+		return float64(a.Int()) == b.Float(), nil
 	case a.Kind == VKFloat && b.Kind == VKInt:
-		return a.Float == float64(b.Int), nil
+		return a.Float() == float64(b.Int()), nil
 	case a.Kind != b.Kind:
 		return false, nil
 	}
@@ -29,21 +29,21 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 	case VKNull:
 		return true, nil
 	case VKBool:
-		return a.Bool == b.Bool, nil
+		return a.Bool() == b.Bool(), nil
 	case VKInt:
-		return a.Int == b.Int, nil
+		return a.Int() == b.Int(), nil
 	case VKFloat:
-		return a.Float == b.Float, nil
+		return a.Float() == b.Float(), nil
 	case VKString:
-		return a.String == b.String, nil
+		return a.Text() == b.Text(), nil
 	case VKPath:
-		return a.Path == b.Path, nil
+		return a.Path() == b.Path(), nil
 	case VKList:
-		if len(a.List) != len(b.List) {
+		if len(a.List()) != len(b.List()) {
 			return false, nil
 		}
-		for i := range a.List {
-			if eq, err := ev.equalElems(a.List[i], b.List[i]); err != nil || !eq {
+		for i := range a.List() {
+			if eq, err := ev.equalElems(a.List()[i], b.List()[i]); err != nil || !eq {
 				return false, err
 			}
 		}
@@ -56,16 +56,17 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 		if outA != nil {
 			return ev.equalElems(outA, outB)
 		}
-		if len(a.Attrs.Binds) != len(b.Attrs.Binds) {
+		if a.Attrs().Len() != b.Attrs().Len() {
 			return false, nil
 		}
 		// The first name that differs ends it, before the values after it.
-		symsB := sortedSyms(b.Attrs)
-		for i, sym := range sortedSyms(a.Attrs) {
-			if symsB[i] != sym {
+		attrsB := b.Attrs().All()
+		for i, x := range a.Attrs().All() {
+			y := attrsB[i]
+			if x.Sym != y.Sym {
 				return false, nil
 			}
-			if eq, err := ev.equalElems(a.Attrs.Binds[sym].unforced(), b.Attrs.Binds[sym].unforced()); err != nil || !eq {
+			if eq, err := ev.equalElems(x.Value, y.Value); err != nil || !eq {
 				return false, err
 			}
 		}
@@ -103,8 +104,8 @@ func (ev *Evaluator) derivationOutPaths(a, b *Value) (outA, outB *Value, err err
 		}
 	}
 	out := ev.Intern.Intern("outPath")
-	if x, y := a.Attrs.Binds[out], b.Attrs.Binds[out]; x != nil && y != nil {
-		return x.unforced(), y.unforced(), nil
+	if x, y := a.Attrs().Get(out), b.Attrs().Get(out); x != nil && y != nil {
+		return x.Value, y.Value, nil
 	}
 	return nil, nil, nil
 }
@@ -113,7 +114,7 @@ func (ev *Evaluator) derivationOutPaths(a, b *Value) (outA, outB *Value, err err
 // evaluates to the string "derivation".
 func (ev *Evaluator) isDerivationType(v *Value) (bool, error) {
 	t, ok, err := attrValue(ev, v, "type")
-	return ok && err == nil && t.Kind == VKString && t.String == "derivation", err
+	return ok && err == nil && t.Kind == VKString && t.Text() == "derivation", err
 }
 
 // assertionError is the error of an assertion that failed. For a == b it says
@@ -159,27 +160,27 @@ func (ev *Evaluator) assertEqual(a, b *Value, pos parser.Pos) error {
 	case VKNull:
 		return nil
 	case VKBool:
-		if a.Bool != b.Bool {
+		if a.Bool() != b.Bool() {
 			return differ("boolean '%s' is not equal to boolean '%s'")
 		}
 		return nil
 	case VKString:
-		if a.String != b.String {
+		if a.Text() != b.Text() {
 			return differ("string '%s' is not equal to string '%s'")
 		}
 		return nil
 	case VKPath:
-		if a.Path != b.Path {
+		if a.Path() != b.Path() {
 			return differ("path '%s' is not equal to path '%s'")
 		}
 		return nil
 	case VKList:
-		if len(a.List) != len(b.List) {
+		if len(a.List()) != len(b.List()) {
 			return thrownErr(pos, "list of size '%d' is not equal to list of size '%d', left hand side is '%s', right hand side is '%s'",
-				len(a.List), len(b.List), ev.errorPrint(a), ev.errorPrint(b))
+				len(a.List()), len(b.List()), ev.errorPrint(a), ev.errorPrint(b))
 		}
-		for i := range a.List {
-			if err := ev.assertEqualElems(a.List[i], b.List[i], pos); err != nil {
+		for i := range a.List() {
+			if err := ev.assertEqualElems(a.List()[i], b.List()[i], pos); err != nil {
 				return err
 			}
 		}
@@ -192,20 +193,21 @@ func (ev *Evaluator) assertEqual(a, b *Value, pos parser.Pos) error {
 		if outA != nil {
 			return ev.assertEqualElems(outA, outB, pos)
 		}
-		if len(a.Attrs.Binds) != len(b.Attrs.Binds) {
+		if a.Attrs().Len() != b.Attrs().Len() {
 			return differ("attribute names of attribute set '%s' differs from attribute set '%s'")
 		}
-		symsB := sortedSyms(b.Attrs)
-		for i, sym := range sortedSyms(a.Attrs) {
-			if other := symsB[i]; other != sym {
-				if b.Attrs.Binds[sym] == nil {
+		attrsB := b.Attrs().All()
+		for i, x := range a.Attrs().All() {
+			y := attrsB[i]
+			if x.Sym != y.Sym {
+				if !b.Attrs().Has(x.Sym) {
 					return thrownErr(pos, "attribute name '%s' is contained in '%s', but not in '%s'",
-						parser.QuoteAttrName(ev.Intern.Lookup(sym)), ev.errorPrint(a), ev.errorPrint(b))
+						parser.QuoteAttrName(ev.Intern.Lookup(x.Sym)), ev.errorPrint(a), ev.errorPrint(b))
 				}
 				return thrownErr(pos, "attribute name '%s' is missing in '%s', but is contained in '%s'",
-					parser.QuoteAttrName(ev.Intern.Lookup(other)), ev.errorPrint(a), ev.errorPrint(b))
+					parser.QuoteAttrName(ev.Intern.Lookup(y.Sym)), ev.errorPrint(a), ev.errorPrint(b))
 			}
-			if err := ev.assertEqualElems(a.Attrs.Binds[sym].unforced(), b.Attrs.Binds[sym].unforced(), pos); err != nil {
+			if err := ev.assertEqualElems(x.Value, y.Value, pos); err != nil {
 				return err
 			}
 		}
@@ -237,41 +239,41 @@ func sameType(a, b *Value) bool { return typeName(a) == typeName(b) }
 func (ev *Evaluator) compareValues(a, b *Value, pos parser.Pos) (bool, error) {
 	switch {
 	case a.Kind == VKFloat && b.Kind == VKInt:
-		return a.Float < float64(b.Int), nil
+		return a.Float() < float64(b.Int()), nil
 	case a.Kind == VKInt && b.Kind == VKFloat:
-		return float64(a.Int) < b.Float, nil
+		return float64(a.Int()) < b.Float(), nil
 	case !sameType(a, b):
 		return false, evalErr(pos, "cannot compare %s with %s", nixShowType(a), nixShowType(b))
 	}
 	switch a.Kind {
 	case VKInt:
-		return a.Int < b.Int, nil
+		return a.Int() < b.Int(), nil
 	case VKFloat:
-		return a.Float < b.Float, nil
+		return a.Float() < b.Float(), nil
 	case VKString:
-		return a.String < b.String, nil
+		return a.Text() < b.Text(), nil
 	case VKPath:
-		return a.Path < b.Path, nil
+		return a.Path() < b.Path(), nil
 	case VKList:
 		for i := 0; ; i++ {
-			if i == len(b.List) {
+			if i == len(b.List()) {
 				return false, nil
 			}
-			if i == len(a.List) {
+			if i == len(a.List()) {
 				return true, nil
 			}
-			eq, err := ev.equalElems(a.List[i], b.List[i])
+			eq, err := ev.equalElems(a.List()[i], b.List()[i])
 			if err != nil {
 				return false, err
 			}
 			if eq {
 				continue
 			}
-			x, err := ev.forceValue(a.List[i])
+			x, err := ev.forceValue(a.List()[i])
 			if err != nil {
 				return false, err
 			}
-			y, err := ev.forceValue(b.List[i])
+			y, err := ev.forceValue(b.List()[i])
 			if err != nil {
 				return false, err
 			}

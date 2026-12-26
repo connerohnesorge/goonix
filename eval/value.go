@@ -17,8 +17,10 @@ package eval
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"path"
 	"strconv"
+	"unsafe"
 
 	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
@@ -51,28 +53,118 @@ type StringContextElem struct {
 	StorePath  string // non-empty and DrvPath empty → opaque store path reference
 }
 
-// Value is a runtime Nix value.
+// Value is a runtime Nix value. It is three words, as in Nix, because an
+// evaluation of a system makes tens of millions of them. What num and ptr hold
+// depends on Kind; the methods below read them.
+//
+// A value that is not evaluated yet has the kind VKDeferred. Evaluating it
+// overwrites it with the result, so everything that refers to it sees that.
+// Other values never change.
 type Value struct {
-	Kind ValueKind
+	Kind       ValueKind
+	hasContext bool           // ptr is a *contextString
+	num        uint64         // a Boolean, integer or float, or the length of a string or list
+	ptr        unsafe.Pointer // the bytes, elements or object
+}
 
-	Bool   bool
-	Int    int64
-	Float  float64
-	String string
-	Path   string
+// contextString is a string that refers to store paths.
+type contextString struct {
+	text string
+	ctx  []StringContextElem
+}
 
-	// Ctx holds Nix string-context elements (derivation outputs, store path refs).
-	Ctx []StringContextElem
+// Bool is the value of a Boolean, and false for other kinds.
+func (v *Value) Bool() bool { return v.Kind == VKBool && v.num != 0 }
 
-	List  []*Value
-	Attrs *AttrSet
+// Int is the value of an integer, and 0 for other kinds.
+func (v *Value) Int() int64 {
+	if v.Kind != VKInt {
+		return 0
+	}
+	return int64(v.num)
+}
 
-	Lambda  *LambdaValue
-	Builtin *Builtin
-	Partial *PartialBuiltin
+// Float is the value of a float, and 0 for other kinds.
+func (v *Value) Float() float64 {
+	if v.Kind != VKFloat {
+		return 0
+	}
+	return math.Float64frombits(v.num)
+}
 
-	// Deferred is a lazy let binding referenced before full evaluation.
-	Deferred *Thunk
+// Text is the text of a string, and empty for other kinds.
+func (v *Value) Text() string {
+	switch {
+	case v.Kind != VKString:
+		return ""
+	case v.hasContext:
+		return (*contextString)(v.ptr).text
+	}
+	return unsafe.String((*byte)(v.ptr), int(v.num))
+}
+
+// Ctx is the context of a string: derivation outputs and store paths.
+func (v *Value) Ctx() []StringContextElem {
+	if !v.hasContext {
+		return nil
+	}
+	return (*contextString)(v.ptr).ctx
+}
+
+// Path is the text of a path, and empty for other kinds.
+func (v *Value) Path() string {
+	if v.Kind != VKPath {
+		return ""
+	}
+	return unsafe.String((*byte)(v.ptr), int(v.num))
+}
+
+// List is the elements of a list, and nil for other kinds.
+func (v *Value) List() []*Value {
+	if v.Kind != VKList {
+		return nil
+	}
+	return unsafe.Slice((**Value)(v.ptr), int(v.num))
+}
+
+// Attrs is the attributes of a set, and nil for other kinds.
+func (v *Value) Attrs() *AttrSet {
+	if v.Kind != VKAttrs {
+		return nil
+	}
+	return (*AttrSet)(v.ptr)
+}
+
+// Lambda is a function that is written in Nix, and nil for other kinds.
+func (v *Value) Lambda() *LambdaValue {
+	if v.Kind != VKLambda {
+		return nil
+	}
+	return (*LambdaValue)(v.ptr)
+}
+
+// Builtin is a builtin without arguments, and nil for other kinds.
+func (v *Value) Builtin() *Builtin {
+	if v.Kind != VKBuiltin {
+		return nil
+	}
+	return (*Builtin)(v.ptr)
+}
+
+// Partial is a builtin with some of its arguments, and nil for other kinds.
+func (v *Value) Partial() *PartialBuiltin {
+	if v.Kind != VKPartialBuiltin {
+		return nil
+	}
+	return (*PartialBuiltin)(v.ptr)
+}
+
+// thunk is how to evaluate a value that is not evaluated yet, and nil if it is.
+func (v *Value) thunk() *Thunk {
+	if v.Kind != VKDeferred {
+		return nil
+	}
+	return (*Thunk)(v.ptr)
 }
 
 // output is the name of the output that a reference to a derivation names.
@@ -94,22 +186,7 @@ func contextOf(v *Value) []StringContextElem {
 	if v == nil {
 		return nil
 	}
-	return v.Ctx
-}
-
-// AttrSet holds attribute bindings, optionally lazy/recursive.
-type AttrSet struct {
-	Recursive bool
-	Binds     map[data.Symbol]*AttrBinding
-}
-
-// AttrBinding is one attribute, optionally deferred.
-type AttrBinding struct {
-	Value *Value
-	Thunk *Thunk
-	// Pos is where the attribute was defined (unsafeGetAttrPos), or nil.
-	// It usually points at the thunk's own position, so it costs nothing.
-	Pos *parser.Pos
+	return v.Ctx()
 }
 
 // LambdaValue is a user-defined function closure.
@@ -135,40 +212,64 @@ type DerivationValue struct {
 	OutPaths         map[string]string
 }
 
-// Thunk defers evaluation with memoisation and blackhole detection.
+// Thunk is how to evaluate a value: an expression in a scope, or Go code.
 type Thunk struct {
-	expr parser.Expr
-	env  *Env
-	pos  parser.Pos
-
-	// lazy, when set, is invoked instead of expr (used for lazy builtins like mapAttrs).
-	lazy func(*Evaluator) (*Value, error)
-
-	memo   *Value
-	self   *Value // the VKDeferred wrapper Deferred hands out
-	locked bool   // true while this thunk is being forced (blackhole)
+	code code
+	env  *Env // of an expression
 }
+
+// code is a parser.Expr, a *lazyCode or a *callCode.
+type code interface{ Pos() parser.Pos }
+
+// lazyCode is a value that Go code computes, for builtins such as mapAttrs.
+type lazyCode struct {
+	pos parser.Pos
+	fn  func(*Evaluator) (*Value, error)
+}
+
+func (c *lazyCode) Pos() parser.Pos { return c.pos }
+
+// lazy is a value that fn computes when it is needed.
+func lazy(pos parser.Pos, fn func(*Evaluator) (*Value, error)) *Value {
+	return deferred(&Thunk{code: &lazyCode{pos, fn}})
+}
+
+// callCode is a call that Go code makes. It is smaller than a lazyCode.
+type callCode struct {
+	f    *Value
+	args []*Value
+	pos  parser.Pos
+}
+
+func (c *callCode) Pos() parser.Pos { return c.pos }
+
+// deferred is a value that is not evaluated yet.
+func deferred(t *Thunk) *Value { return &Value{Kind: VKDeferred, ptr: unsafe.Pointer(t)} }
+
+// A value that is being evaluated has blackhole as its num: needing it then is
+// an infinite recursion.
+const blackhole = 1
 
 func (v *Value) DisplayString(e *Evaluator, intern *data.Interner) string {
 	switch v.Kind {
 	case VKNull:
 		return "null"
 	case VKBool:
-		if v.Bool {
+		if v.Bool() {
 			return "true"
 		}
 		return "false"
 	case VKInt:
-		return strconv.FormatInt(v.Int, 10)
+		return strconv.FormatInt(v.Int(), 10)
 	case VKFloat:
-		return strconv.FormatFloat(v.Float, 'g', -1, 64)
+		return strconv.FormatFloat(v.Float(), 'g', -1, 64)
 	case VKString:
-		return v.String
+		return v.Text()
 	case VKPath:
-		return v.Path
+		return v.Path()
 	case VKList:
 		var parts []string
-		for _, el := range v.List {
+		for _, el := range v.List() {
 			f, err := e.forceValue(el)
 			if err != nil {
 				return "<list>"
@@ -200,13 +301,11 @@ func joinStrings(ss []string, sep string) string {
 	return out
 }
 
-// Null returns the null value.
-// Values are never changed after creation, so null, true and false can be
-// shared instead of allocated on every use.
+// null, true and false are shared.
 var (
 	nullValue  = &Value{Kind: VKNull}
-	trueValue  = &Value{Kind: VKBool, Bool: true}
-	falseValue = &Value{Kind: VKBool, Bool: false}
+	trueValue  = &Value{Kind: VKBool, num: 1}
+	falseValue = &Value{Kind: VKBool}
 )
 
 func Null() *Value { return nullValue }
@@ -218,49 +317,36 @@ func Bool(b bool) *Value {
 	return falseValue
 }
 
-func Int(i int64) *Value {
-	return &Value{Kind: VKInt, Int: i}
-}
+func Int(i int64) *Value { return &Value{Kind: VKInt, num: uint64(i)} }
 
-func Float(f float64) *Value {
-	return &Value{Kind: VKFloat, Float: f}
-}
+func Float(f float64) *Value { return &Value{Kind: VKFloat, num: math.Float64bits(f)} }
 
 func Str(s string, pos parser.Pos) *Value {
-	return &Value{Kind: VKString, String: s}
+	return &Value{Kind: VKString, num: uint64(len(s)), ptr: unsafe.Pointer(unsafe.StringData(s))}
 }
 
 func StrWithContext(s string, ctx []StringContextElem, pos parser.Pos) *Value {
-	return &Value{Kind: VKString, String: s, Ctx: ctx}
+	if len(ctx) == 0 {
+		return Str(s, pos)
+	}
+	return &Value{Kind: VKString, hasContext: true, ptr: unsafe.Pointer(&contextString{s, ctx})}
 }
 
 func Path(p string) *Value {
-	return &Value{Kind: VKPath, Path: p}
+	return &Value{Kind: VKPath, num: uint64(len(p)), ptr: unsafe.Pointer(unsafe.StringData(p))}
 }
 
 func List(elems ...*Value) *Value {
-	return &Value{Kind: VKList, List: elems}
+	return &Value{Kind: VKList, num: uint64(len(elems)), ptr: unsafe.Pointer(unsafe.SliceData(elems))}
 }
 
-// Deferred wraps a lazy binding without forcing it.
-// Deferred is the value of thunk t: its result once it has been forced,
-// otherwise one wrapper per thunk, so attribute lookups do not allocate.
-func Deferred(t *Thunk) *Value {
-	if t.memo != nil && !t.locked {
-		return t.memo
-	}
-	if t.self == nil {
-		t.self = &Value{Kind: VKDeferred, Deferred: t}
-	}
-	return t.self
-}
+// Attrs is the value of a set. The set may still be filled afterwards.
+func Attrs(set *AttrSet) *Value { return &Value{Kind: VKAttrs, ptr: unsafe.Pointer(set)} }
 
-func Attrs(recursive bool) *Value {
-	return &Value{
-		Kind: VKAttrs,
-		Attrs: &AttrSet{
-			Recursive: recursive,
-			Binds:     make(map[data.Symbol]*AttrBinding),
-		},
-	}
+func lambdaValue(l *LambdaValue) *Value { return &Value{Kind: VKLambda, ptr: unsafe.Pointer(l)} }
+
+func builtinValue(b *Builtin) *Value { return &Value{Kind: VKBuiltin, ptr: unsafe.Pointer(b)} }
+
+func partialValue(p *PartialBuiltin) *Value {
+	return &Value{Kind: VKPartialBuiltin, ptr: unsafe.Pointer(p)}
 }

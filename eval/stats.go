@@ -68,7 +68,7 @@ func DumpStats(w io.Writer) {
 		sort.Slice(all, func(i, j int) bool { return all[i].n > all[j].n })
 		fmt.Fprintf(w, "== %s: %d total\n", s.name, total)
 		for i := 0; i < len(all) && i < 40; i++ {
-			fmt.Fprintf(w, "%10d  %s:%d:%d\n", all[i].n, all[i].p.File, all[i].p.Line, all[i].p.Col)
+			fmt.Fprintf(w, "%10d  %s\n", all[i].n, all[i].p)
 		}
 	}
 }

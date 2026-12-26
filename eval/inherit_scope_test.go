@@ -27,7 +27,7 @@ in { f = { inherit darwin; }; }.f
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("darwin")
-	b := fv.Attrs.Binds[sym]
+	b := fv.Attrs().Get(sym)
 	if b == nil {
 		t.Fatalf("expected darwin attr, got %s", fv.DisplayString(ev, ev.Intern))
 	}
@@ -62,7 +62,7 @@ in (setTypes null {
 		t.Fatal(err)
 	}
 	sym := ev.Intern.Intern("darwin")
-	if fv.Attrs.Binds[sym] == nil {
+	if fv.Attrs().Get(sym) == nil {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -86,7 +86,7 @@ in parsed.inner
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKBool || !fv.Bool {
+	if fv.Kind != eval.VKBool || !fv.Bool() {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

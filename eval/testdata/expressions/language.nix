@@ -663,3 +663,6 @@ let d = [ (throw "a") ]; f = x: d; e = f 1; in e == e
 { inherit ({ }) a; a = 1; }
 { a = { inherit ({ }) x; }; a = { inherit ({ }) x; }; }
 { a = { x = 1; }; a = { inherit ({ }) x; }; }
+let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"} or 1; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
+let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"}; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
+builtins.fromTOML "[[p]]\nn = 1\n[[p.q]]\nm = 1\n[[p.q]]\nm = 2\n[[p]]\nn = 2\n[[p]]\n[p.r]\nx = 3"

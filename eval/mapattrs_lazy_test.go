@@ -29,7 +29,7 @@ in out.a
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 2 {
+	if fv.Kind != eval.VKInt || fv.Int() != 2 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

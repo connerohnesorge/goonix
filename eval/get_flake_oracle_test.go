@@ -104,7 +104,7 @@ func TestGetFlakeMatchesNix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.String != "sub\n2" {
-		t.Fatalf("read-only: %q", v.String)
+	if v.Text() != "sub\n2" {
+		t.Fatalf("read-only: %q", v.Text())
 	}
 }

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 type roundTripper func(*http.Request) *http.Response
@@ -74,7 +72,7 @@ func TestForgeURLs(t *testing.T) {
 	} {
 		asked = nil
 		ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
-		got, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str(c.ref, parser.Pos{})})
+		got, err := builtinFetchTree(ev, 0, []*Value{Str(c.ref, 0)})
 		if err != nil {
 			t.Fatalf("%s: %v", c.ref, err)
 		}
@@ -84,7 +82,7 @@ func TestForgeURLs(t *testing.T) {
 		}
 	}
 	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
-	_, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+missing, parser.Pos{})})
+	_, err := builtinFetchTree(ev, 0, []*Value{Str("gitlab:o/r/"+missing, 0)})
 	if err == nil || !strings.Contains(err.Error(), "HTTP error 404") {
 		t.Fatalf("missing gitlab rev: %v", err)
 	}
@@ -96,13 +94,13 @@ func assertRev(t *testing.T, ev *Evaluator, v *Value, rev string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revV := fv.Attrs.Binds[ev.Intern.Intern("rev")]
-	shortV := fv.Attrs.Binds[ev.Intern.Intern("shortRev")]
+	revV := fv.Attrs().Get(ev.Intern.Intern("rev"))
+	shortV := fv.Attrs().Get(ev.Intern.Intern("shortRev"))
 	if revV == nil || shortV == nil {
 		t.Fatalf("missing rev/shortRev in %#v", fv)
 	}
-	if revV.Value.String != rev || shortV.Value.String != rev[:7] {
-		t.Fatalf("rev=%q short=%q", revV.Value.String, shortV.Value.String)
+	if revV.Value.Text() != rev || shortV.Value.Text() != rev[:7] {
+		t.Fatalf("rev=%q short=%q", revV.Value.Text(), shortV.Value.Text())
 	}
 }
 

@@ -25,7 +25,7 @@ func TestSubstringNegativeLengthToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKString || fv.String != "gcc" {
-		t.Fatalf("got %q", fv.String)
+	if fv.Kind != eval.VKString || fv.Text() != "gcc" {
+		t.Fatalf("got %q", fv.Text())
 	}
 }

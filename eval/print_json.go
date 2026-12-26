@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 // PrintJSON returns v as nix-instantiate --eval --json prints it. Without
@@ -34,7 +32,7 @@ func (ev *Evaluator) PrintRaw(v *Value) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.String, nil
+	return s.Text(), nil
 }
 
 func (ev *Evaluator) printJSON(v *Value, strict bool) (string, []StringContextElem, error) {
@@ -85,27 +83,27 @@ func (p *jsonPrinter) value(v *Value) error {
 	case VKNull:
 		p.write("null")
 	case VKBool:
-		p.write(strconv.FormatBool(fv.Bool))
+		p.write(strconv.FormatBool(fv.Bool()))
 	case VKInt:
-		p.write(strconv.FormatInt(fv.Int, 10))
+		p.write(strconv.FormatInt(fv.Int(), 10))
 	case VKFloat:
-		if nixFloatNonFinite(fv.Float) {
+		if nixFloatNonFinite(fv.Float()) {
 			p.write("null")
 		} else {
-			p.write(formatNixJSONFloat(fv.Float))
+			p.write(formatNixJSONFloat(fv.Float()))
 		}
 	case VKString:
-		p.ctx.add(fv.Ctx)
-		return p.string(fv.String)
+		p.ctx.add(fv.Ctx())
+		return p.string(fv.Text())
 	case VKPath:
-		s, ctx, err := p.ev.jsonCopiedPath(fv.Path)
+		s, ctx, err := p.ev.jsonCopiedPath(fv.Path())
 		if err != nil {
 			return err
 		}
 		p.ctx.add(ctx)
 		return p.string(s)
 	case VKList:
-		return p.list(fv.List)
+		return p.list(fv.List())
 	case VKAttrs:
 		return p.set(fv)
 	default:
@@ -159,17 +157,17 @@ func (p *jsonPrinter) list(elems []*Value) error {
 // derivation does not lead back into itself through its out attribute.
 func (p *jsonPrinter) set(set *Value) error {
 	ev := p.ev
-	leave, err := enterNested(p.printing, set.Attrs)
+	leave, err := enterNested(p.printing, set.Attrs())
 	if err != nil {
 		return err
 	}
 	defer leave()
-	if b := set.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
-		f, err := ev.attrBindingValue(b)
+	if b := set.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+		f, err := ev.forceValue(b.Value)
 		if err != nil {
 			return err
 		}
-		result, err := ev.call(f, parser.Pos{}, set)
+		result, err := ev.call(f, 0, set)
 		if err != nil {
 			return err
 		}
@@ -179,11 +177,11 @@ func (p *jsonPrinter) set(set *Value) error {
 		if err != nil {
 			return err
 		}
-		p.ctx.add(s.Ctx)
-		return p.string(s.String)
+		p.ctx.add(s.Ctx())
+		return p.string(s.Text())
 	}
-	if b := set.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
-		return p.value(b.unforced())
+	if b := set.Attrs().Get(ev.Intern.Intern("outPath")); b != nil {
+		return p.value(b.Value)
 	}
 	p.write("{")
 	for i, name := range attrNames(ev, set) {
@@ -194,7 +192,7 @@ func (p *jsonPrinter) set(set *Value) error {
 			return err
 		}
 		p.write(":")
-		if err := p.value(set.Attrs.Binds[ev.Intern.Intern(name)].unforced()); err != nil {
+		if err := p.value(set.Attrs().Get(ev.Intern.Intern(name)).Value); err != nil {
 			return err
 		}
 	}
@@ -203,9 +201,9 @@ func (p *jsonPrinter) set(set *Value) error {
 }
 
 func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {
-	v, err := ev.copyPathToStore(p, parser.Pos{})
+	v, err := ev.copyPathToStore(p, 0)
 	if err != nil {
 		return "", nil, err
 	}
-	return v.String, v.Ctx, nil
+	return v.Text(), v.Ctx(), nil
 }

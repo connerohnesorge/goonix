@@ -76,7 +76,6 @@ func TestPathPlusStoreStringErrorsLikeNix(t *testing.T) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(filepath.Join(dir, "path_plus_oracle.nix"))
 	parsed, err := parser.ParseString(`let pkgs = import <nixpkgs> { config = {}; overlays = []; system = "x86_64-linux"; }; a = ./eval/testdata/path_plus_a; in a + pkgs.zlib.outPath`)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +108,6 @@ func TestPathGetContextErrorsLikeNix(t *testing.T) {
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	ev.SetCurFile(filepath.Join(dir, "path_plus_oracle.nix"))
 	parsed, err := parser.ParseString(`let a = ./eval/testdata/path_plus_a; in builtins.getContext (a + "/b")`)
 	if err != nil {
 		t.Fatal(err)

@@ -28,7 +28,7 @@ in throwIfNot true "fail" (x: x) 42
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 42 {
+	if fv.Kind != eval.VKInt || fv.Int() != 42 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }
@@ -55,7 +55,7 @@ in throwIfNot true "fail" (x: x) 42
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fv.Kind != eval.VKInt || fv.Int != 42 {
+	if fv.Kind != eval.VKInt || fv.Int() != 42 {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))
 	}
 }

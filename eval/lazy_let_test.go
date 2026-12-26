@@ -23,7 +23,7 @@ in (fix' f).tag
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val.Kind != eval.VKString || val.String != "ok" {
+	if val.Kind != eval.VKString || val.Text() != "ok" {
 		t.Fatalf("got %v", val.DisplayString(ev, ev.Intern))
 	}
 }

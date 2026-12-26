@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,9 +36,10 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 	}
 	// The arrays and sets around the current value, the outermost first.
 	type container struct {
-		list *Value // or nil in a set
-		set  *Value
-		key  data.Symbol
+		isSet bool
+		elems []*Value
+		attrs []Attr
+		key   data.Symbol
 	}
 	var around []*container
 	key := func(c *container) error {
@@ -55,9 +57,9 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 		var v *Value
 		switch lex.token {
 		case jsonOpenSet:
-			v = Attrs(false)
+			v = Attrs(&AttrSet{})
 			if lex.next(); lex.token != jsonCloseSet {
-				c := &container{set: v}
+				c := &container{isSet: true}
 				around = append(around, c)
 				if err := key(c); err != nil {
 					return nil, err
@@ -67,7 +69,7 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 		case jsonOpenList:
 			v = List()
 			if lex.next(); lex.token != jsonCloseList {
-				around = append(around, &container{list: v})
+				around = append(around, &container{})
 				continue
 			}
 		case jsonNull:
@@ -76,9 +78,9 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 			v = Bool(lex.token == jsonTrue)
 		case jsonString:
 			s, _, _ := strings.Cut(lex.str, "\x00") // a string ends there in Nix
-			v = Str(s, parser.Pos{})
+			v = Str(s, 0)
 		case jsonNumber:
-			if v = jsonNumberValue(lex.str); v.Kind == VKFloat && math.IsInf(v.Float, 0) {
+			if v = jsonNumberValue(lex.str); v.Kind == VKFloat && math.IsInf(v.Float(), 0) {
 				return nil, fmt.Errorf("[json.exception.out_of_range.406] number overflow parsing '%s'", lex.str)
 			}
 		case jsonInvalid:
@@ -101,8 +103,8 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 			}
 			c := around[len(around)-1]
 			lex.next()
-			if c.list != nil {
-				c.list.List = append(c.list.List, v)
+			if !c.isSet {
+				c.elems = append(c.elems, v)
 				if lex.token == jsonComma {
 					lex.next()
 					break
@@ -110,9 +112,9 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 				if lex.token != jsonCloseList {
 					return nil, lex.unexpected(jsonCloseList, "array")
 				}
-				v = c.list
+				v = List(c.elems...)
 			} else {
-				c.set.Attrs.Binds[c.key] = &AttrBinding{Value: v}
+				c.attrs = append(c.attrs, Attr{Sym: c.key, Value: v})
 				if lex.token == jsonComma {
 					lex.next()
 					if err := key(c); err != nil {
@@ -123,7 +125,8 @@ func (ev *Evaluator) parseJSON(text string) (*Value, error) {
 				if lex.token != jsonCloseSet {
 					return nil, lex.unexpected(jsonCloseSet, "object")
 				}
-				v = c.set
+				slices.Reverse(c.attrs) // the last of two equal names counts
+				v = Attrs(newAttrSet(c.attrs))
 			}
 			around = around[:len(around)-1]
 		}
