@@ -76,12 +76,12 @@ type Client struct {
 	mu            sync.Mutex
 	infoOK        bool // nix-cache-info was checked
 	disabledUntil time.Time
-	// disabledBy is why, until a caller got it.
+	// disabledBy is why, until a caller got it. The others get errDisabled.
 	disabledBy error
 }
 
-// errDisabled stands for disabledBy in a client.
-var errDisabled = errors.New("the binary cache could not be reached a moment ago")
+// errDisabled ends the calls that run while the cache goes down.
+var errDisabled = errors.New("the binary cache went down")
 
 // NewClient constructs a substituter client.
 func NewClient(cfg Config) *Client {
@@ -129,7 +129,10 @@ func NewClient(cfg Config) *Client {
 // TrySubstitute makes storePath and everything it refers to valid in st, from
 // the cache. It returns false without an error when the cache does not have
 // storePath, or could not be reached a moment ago. Of the calls that run while
-// the cache goes down, one returns the error.
+// the cache goes down, one says how, and the others only that it did.
+//
+// Cancelling ctx ends the call, but not while it waits for another process or
+// a build that has a path locked.
 func (c *Client) TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	if c == nil {
 		return false, nil
@@ -161,14 +164,16 @@ func (c *Client) disable(why error) error {
 }
 
 // reason is err for the caller of the client. For errDisabled that is what
-// happened, or nil if another caller got it.
+// happened, unless another caller got it.
 func (c *Client) reason(err error) error {
 	if !errors.Is(err, errDisabled) {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	err, c.disabledBy = c.disabledBy, nil
+	if c.disabledBy != nil {
+		err, c.disabledBy = c.disabledBy, nil
+	}
 	return err
 }
 
@@ -219,10 +224,6 @@ func (c *Client) substitute(ctx context.Context, st *local.Store, storePath stri
 
 // fetchMissing downloads a path, unless another call did so in the meantime.
 func (c *Client) fetchMissing(ctx context.Context, st *local.Store, ni *NarInfo) error {
-	if err := c.narLimit.enter(ctx); err != nil {
-		return err
-	}
-	defer c.narLimit.leave()
 	if ok, err := st.HasPath(ni.StorePath); err != nil || ok {
 		return err
 	}
@@ -371,11 +372,7 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 			return ni, nil
 		}
 	}
-	if err := c.narInfoLimit.enter(ctx); err != nil {
-		return nil, err
-	}
-	text, err := c.get(ctx, file)
-	c.narInfoLimit.leave()
+	text, err := c.getNarInfo(ctx, file)
 	if errors.Is(err, errNotFound) {
 		disk.put(file, "")
 	}
@@ -430,6 +427,11 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 		info.CA = ni.CA
 	}
 	err := c.retry(ctx, func() error {
+		if err := c.narLimit.enter(ctx); err != nil {
+			return err
+		}
+		leave := sync.OnceFunc(c.narLimit.leave)
+		defer leave()
 		body, err := c.open(ctx, ni.URL)
 		if err != nil {
 			return err
@@ -441,7 +443,7 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 			return err
 		}
 		defer nar.Close()
-		return st.ImportPath(info, checkAtEOF{nar, file})
+		return st.ImportPath(info, checkAtEOF{nar, file, leave})
 	})
 	if err != nil {
 		// The narinfo may be an old one from disk, and the fields about the
@@ -500,6 +502,9 @@ func (f *fileChecker) check() error {
 type checkAtEOF struct {
 	io.Reader
 	file *fileChecker
+	// ended is called at the end of a right file. From then on the store may
+	// wait for a lock whose owner needs a download itself.
+	ended func()
 }
 
 func (c checkAtEOF) Read(p []byte) (int, error) {
@@ -507,6 +512,8 @@ func (c checkAtEOF) Read(p []byte) (int, error) {
 	if err == io.EOF {
 		if checkErr := c.file.check(); checkErr != nil {
 			err = checkErr
+		} else {
+			c.ended()
 		}
 	}
 	return n, err
@@ -519,13 +526,21 @@ func IsNetworkUnavailable(err error) bool {
 	return errors.As(err, &transient)
 }
 
+func (c *Client) getNarInfo(ctx context.Context, file string) (string, error) {
+	if err := c.narInfoLimit.enter(ctx); err != nil {
+		return "", err
+	}
+	defer c.narInfoLimit.leave()
+	return c.get(ctx, file)
+}
+
 // FetchNarInfo downloads the narinfo of storePath and checks its signature.
 func (c *Client) FetchNarInfo(storePath string) (*NarInfo, error) {
 	file, err := narInfoFile(storePath)
 	if err != nil {
 		return nil, err
 	}
-	text, err := c.get(context.Background(), file)
+	text, err := c.getNarInfo(context.Background(), file)
 	if err != nil {
 		return nil, c.reason(err)
 	}

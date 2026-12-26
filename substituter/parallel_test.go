@@ -18,19 +18,31 @@ import (
 	"github.com/connerohnesorge/goonix/substituter"
 )
 
-// slowServer serves the files of c and counts how many requests for part run
-// at a time.
-func slowServer(t *testing.T, c *fakeCache, part string) (url string, most func() int) {
+// slowServer serves the files of c. It holds a request for part until limit of
+// them run, or for a moment, and counts how many run at a time.
+func slowServer(t *testing.T, c *fakeCache, part string, limit int) (url string, most func() int) {
 	t.Helper()
 	var mu sync.Mutex
 	running, top := 0, 0
+	full := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, part) {
 			mu.Lock()
 			running++
 			top = max(top, running)
+			if top == limit && running == limit {
+				select {
+				case <-full:
+				default:
+					close(full)
+				}
+			}
 			mu.Unlock()
-			time.Sleep(5 * time.Millisecond)
+			select {
+			case <-full:
+			case <-time.After(5 * time.Second):
+			}
+			time.Sleep(5 * time.Millisecond) // for one too many to come
 			mu.Lock()
 			running--
 			mu.Unlock()
@@ -49,13 +61,13 @@ func TestSubstituteInParallel(t *testing.T) {
 	for i := range 20 {
 		shared = append(shared, base(c.add(t, fmt.Sprint("shared", i), fmt.Sprint(i), nil, nil)))
 	}
-	for i := range 16 {
+	for i := range 40 { // more than either limit
 		own := base(c.add(t, fmt.Sprint("own", i), fmt.Sprint("own", i), nil, nil))
 		tops = append(tops, c.add(t, fmt.Sprint("top", i), fmt.Sprint("top", i), append([]string{own}, shared...), nil))
 	}
 	for part, limit := range map[string]int{".nar": 8, ".narinfo": 25} {
 		clear(c.hits)
-		url, most := slowServer(t, c, part)
+		url, most := slowServer(t, c, part, limit)
 		client, st := c.clientAt(url), openStore(t)
 		var wg sync.WaitGroup
 		for _, p := range tops {
@@ -73,14 +85,14 @@ func TestSubstituteInParallel(t *testing.T) {
 				t.Errorf("%s was fetched %d times", uri, n)
 			}
 		}
-		if n := most(); n > limit || n < 2 {
-			t.Errorf("%d requests for %s at a time, want at most %d", n, part, limit)
+		if n := most(); n != limit {
+			t.Errorf("%d requests for %s at a time, want %d", n, part, limit)
 		}
 	}
 }
 
 // Calls that run together while the cache is down cost one round of attempts,
-// and one of them says why.
+// and one of them says why. None passes for a cache that lacks the path.
 func TestCacheThatIsDownInParallel(t *testing.T) {
 	c := newFakeCache(t)
 	c.handle = func(w http.ResponseWriter, _ *http.Request, _ int) bool {
@@ -98,17 +110,21 @@ func TestCacheThatIsDownInParallel(t *testing.T) {
 			errs <- err
 		}()
 	}
-	failed := 0
+	reasons := 0
 	for range cap(errs) {
-		if err := <-errs; err != nil {
-			failed++
-			if !substituter.IsNetworkUnavailable(err) || !strings.Contains(err.Error(), "503") {
-				t.Errorf("%v", err)
-			}
+		switch err := <-errs; {
+		case err == nil: // It came after the others.
+		case strings.Contains(err.Error(), "503"):
+			reasons++
+		case !strings.Contains(err.Error(), "the binary cache went down"):
+			t.Errorf("%v", err)
 		}
 	}
-	if failed != 1 || c.requests("") != 5 {
-		t.Errorf("%d errors and %d requests, want 1 and 5", failed, c.requests(""))
+	if reasons != 1 || c.requests("") != 5 {
+		t.Errorf("%d reasons and %d requests, want 1 and 5", reasons, c.requests(""))
+	}
+	if ni, err := client.FetchNarInfo("/nix/store/00000000000000000000000000000000-p"); ni != nil || err == nil {
+		t.Errorf("a narinfo of a cache that is down: %v, %v", ni, err)
 	}
 }
 
@@ -155,5 +171,114 @@ func TestSubstituteCancelled(t *testing.T) {
 	}
 	if err := <-second; err != nil {
 		t.Errorf("the other call: %v", err)
+	}
+}
+
+// A build holds the locks of its outputs while it downloads what it needs. So
+// downloads that wait for these locks must not keep it from doing so.
+func TestSubstituteWhileOthersWaitForLocks(t *testing.T) {
+	c := newFakeCache(t)
+	client, st := c.client(), openStore(t)
+	var locked []string
+	for i := range 12 {
+		locked = append(locked, c.add(t, fmt.Sprint("locked", i), fmt.Sprint(i), nil, nil))
+	}
+	needed := c.add(t, "needed", "needed", nil, nil)
+	unlock, err := st.LockPaths(locked...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, len(locked))
+	for _, p := range locked {
+		go func() {
+			ok, err := client.TrySubstitute(context.Background(), st, p)
+			if err == nil && !ok {
+				err = fmt.Errorf("%s was not substituted", p)
+			}
+			errs <- err
+		}()
+	}
+	// All of them get their files, though none can finish.
+	for deadline := time.Now().Add(20 * time.Second); c.requests(".nar") < 2*len(locked); {
+		if time.Now().After(deadline) {
+			t.Errorf("%d requests, want %d", c.requests(".nar"), 2*len(locked))
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if ok, err := client.TrySubstitute(ctx, st, needed); err != nil || !ok {
+		t.Errorf("the path that the build needs: %v, %v", ok, err)
+	}
+	unlock()
+	for range locked {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// One client can serve two stores. What is in one is not in the other.
+func TestSubstituteIntoTwoStores(t *testing.T) {
+	c := newFakeCache(t)
+	p := c.add(t, "p", "p", nil, nil)
+	url, _ := slowServer(t, c, ".nar", 2)
+	client := c.clientAt(url)
+	var wg sync.WaitGroup
+	for range 2 {
+		st := openStore(t)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, err := client.TrySubstitute(context.Background(), st, p); err != nil || !ok {
+				t.Errorf("%v, %v", ok, err)
+			}
+			if ok, err := st.HasPath(p); err != nil || !ok {
+				t.Errorf("the store has the path: %v, %v", ok, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// Once a cache is down, a call that is in the middle of a request does not try
+// again.
+func TestNoRetryWhenCacheIsDown(t *testing.T) {
+	c := newFakeCache(t)
+	slow, bad := "/nix/store/00000000000000000000000000000000-p", "/nix/store/11111111111111111111111111111111-q"
+	asked, down := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/"+narInfoName(slow) {
+			once.Do(func() { close(asked) })
+			<-down
+		}
+		c.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c.handle = func(w http.ResponseWriter, r *http.Request, _ int) bool {
+		if r.URL.Path == "/nix-cache-info" {
+			return false
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	}
+	client, st := c.clientAt(srv.URL), openStore(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.TrySubstitute(context.Background(), st, slow)
+		done <- err
+	}()
+	<-asked
+	if _, err := client.TrySubstitute(context.Background(), st, bad); !substituter.IsNetworkUnavailable(err) {
+		t.Errorf("the call that finds out: %v", err)
+	}
+	close(down)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "went down") {
+		t.Errorf("the other call: %v", err)
+	}
+	if n := c.requests(narInfoName(slow)); n != 1 {
+		t.Errorf("%d requests, want 1", n)
 	}
 }

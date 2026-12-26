@@ -38,13 +38,7 @@ func (g *flights[T]) do(ctx context.Context, key string, f func() (T, error)) (T
 		}
 		g.mu.Unlock()
 		if !ok {
-			fl.value, fl.err = f()
-			fl.cancelled = fl.err != nil && ctx.Err() != nil
-			g.mu.Lock()
-			delete(g.running, key)
-			g.mu.Unlock()
-			close(fl.done)
-			return fl.value, fl.err
+			return g.run(ctx, key, fl, f)
 		}
 		select {
 		case <-fl.done:
@@ -56,6 +50,20 @@ func (g *flights[T]) do(ctx context.Context, key string, f func() (T, error)) (T
 			return none, context.Cause(ctx)
 		}
 	}
+}
+
+// run does the work of fl for its waiters.
+func (g *flights[T]) run(ctx context.Context, key string, fl *flight[T], f func() (T, error)) (T, error) {
+	fl.cancelled = true // if f panics
+	defer func() {
+		g.mu.Lock()
+		delete(g.running, key)
+		g.mu.Unlock()
+		close(fl.done)
+	}()
+	fl.value, fl.err = f()
+	fl.cancelled = fl.err != nil && ctx.Err() != nil
+	return fl.value, fl.err
 }
 
 // limit is how many can do something at a time.
