@@ -130,6 +130,15 @@ func NewClient(cfg Config) *Client {
 	return c
 }
 
+type foundKey struct{}
+
+// WithFound returns a context with which TrySubstitute calls found when it knows
+// that the cache has everything, before it downloads any of it. Nix asks its
+// caches first, and starts to build and to download after that.
+func WithFound(ctx context.Context, found func()) context.Context {
+	return context.WithValue(ctx, foundKey{}, found)
+}
+
 // TrySubstitute makes storePath and everything it refers to valid in st, from
 // the cache. It returns false without an error when the cache does not have
 // storePath, or could not be reached a moment ago. Of the calls that run while
@@ -195,6 +204,9 @@ func (c *Client) substitute(ctx context.Context, st *local.Store, storePath stri
 	}
 	if err := c.checkAcyclic(infos); err != nil {
 		return false, err
+	}
+	if found, ok := ctx.Value(foundKey{}).(func()); ok {
+		found()
 	}
 	done := make(map[string]chan struct{}, len(infos))
 	for p := range infos {
