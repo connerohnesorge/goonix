@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -71,7 +72,11 @@ func databaseIdle(database string) (databaseState, error) {
 }
 
 func queryDatabase(database, options, logicalPath, keyQuery, refsQuery string) (map[string][]string, error) {
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(database), RawQuery: options}
+	file := filepath.ToSlash(database)
+	if !strings.HasPrefix(file, "/") {
+		file = "/" + file // C:/dir is file:///C:/dir
+	}
+	uri := url.URL{Scheme: "file", Path: file, RawQuery: options}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
