@@ -6,7 +6,9 @@
 
 package builder
 
+import "context"
+
 // sandboxBuildDir is unused where there is no sandbox.
 const sandboxBuildDir = "/build"
 
-func (b *Builder) runSandboxed(*buildSpawn, string) error { return errMountFallback }
+func (b *Builder) runSandboxed(context.Context, *buildSpawn, string) error { return errMountFallback }

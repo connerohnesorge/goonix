@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -66,7 +67,13 @@ func enterSandbox(in *os.File) sandboxFailure {
 	}
 	beforeBuilder()
 	err := syscall.Exec(spec.Builder, spec.Args, spec.Env)
-	return sandboxFailure{Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
+	// Another build that starts while goonix writes a program to the store has
+	// that file open for a moment.
+	for tries := 0; tries < 100 && errors.Is(err, unix.ETXTBSY); tries++ {
+		time.Sleep(10 * time.Millisecond)
+		err = syscall.Exec(spec.Builder, spec.Args, spec.Env)
+	}
+	return sandboxFailure{NoBuilder: true, Message: fmt.Sprintf("executing '%s': %s", spec.Builder, err)}
 }
 
 // refusedError is the refusal of something that every sandbox needs. Systems
