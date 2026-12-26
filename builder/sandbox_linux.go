@@ -437,17 +437,7 @@ func (b *Builder) anyClosure(obj string) ([]string, error) {
 	if !valid {
 		return []string{obj}, nil
 	}
-	return b.exportReferenceClosure([]string{obj})
-}
-
-// storeObject is the store path that p is or is inside of.
-func storeObject(p string) (string, bool) {
-	rest, ok := strings.CutPrefix(p, store.DefaultStoreDir+"/")
-	if !ok {
-		return "", false
-	}
-	name, _, _ := strings.Cut(rest, "/")
-	return store.DefaultStoreDir + "/" + name, name != ""
+	return b.newPathGraph().closure([]string{obj})
 }
 
 // inputFile is where p is on the host: in this store if it is valid there, and
