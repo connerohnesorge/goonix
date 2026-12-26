@@ -17,7 +17,7 @@ func (p *parser) parseBraces() (*AttrSet, error) {
 
 // parseBinds parses bindings up to and with the token end.
 func (p *parser) parseBinds(end tokenType) (*AttrSet, error) {
-	set := &AttrSet{P: p.pos(p.lexer.tokens[p.i-1].start)}
+	set := &AttrSet{node: newNode(p.pos(p.lexer.tokens[p.i-1].start))}
 	for !p.accept(end) {
 		if p.is(tokInherit) {
 			inh, err := p.parseInherit()
@@ -51,6 +51,7 @@ func (p *parser) parseBinds(end tokenType) (*AttrSet, error) {
 			return nil, err
 		}
 	}
+	set.Binds = slices.Clone(set.Binds) // without the space for more
 	return set, nil
 }
 

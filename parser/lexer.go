@@ -16,6 +16,7 @@ package parser
 
 import (
 	"strings"
+	"sync"
 )
 
 // tokenType names the terminals of Nix's grammar. A single-character token is
@@ -140,6 +141,9 @@ type lexer struct {
 const lexChunk = 512
 
 func newLexer(s *source) *lexer { return &lexer{source: s, states: []lexState{stInitial}} }
+
+// tokenBuffers has the space of the tokens of files that are parsed.
+var tokenBuffers = sync.Pool{New: func() any { return new([]token) }}
 
 // more adds the next tokens to l.tokens. The last one of all is tokEOF, or
 // tokBad where a lexical error stopped the lexer, which is then l.err.

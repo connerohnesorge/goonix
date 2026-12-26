@@ -76,8 +76,6 @@ func appendBind(set *AttrSet, b Binding) {
 		}
 	}
 	set.Binds = append(set.Binds, b)
-	bc := b
-	set.Members = append(set.Members, AttrSetMember{Binding: &bc})
 }
 
 func dupAttr(path []AttrName, pos, prev Pos) error {
@@ -93,7 +91,7 @@ func dupAttr(path []AttrName, pos, prev Pos) error {
 func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 	for _, seg := range path[:len(path)-1] {
 		if seg.Expr != nil {
-			nested := &AttrSet{P: pos}
+			nested := &AttrSet{node: newNode(pos)}
 			appendBind(set, Binding{Pos: pos, Path: []AttrName{seg}, Value: nested})
 			set = nested
 			continue
@@ -109,7 +107,7 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 			}
 			set = nested
 		default:
-			nested := &AttrSet{P: pos}
+			nested := &AttrSet{node: newNode(pos)}
 			appendBind(set, Binding{Pos: pos, Path: []AttrName{seg}, Value: nested})
 			set = nested
 		}
@@ -140,14 +138,15 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 // mergeAttrs moves the members of from into into, failing on a name both
 // define.
 func mergeAttrs(into, from *AttrSet) error {
-	for _, m := range from.Members {
-		if m.Inherit != nil {
-			if err := addInherit(into, *m.Inherit, true); err != nil {
+	inherits := from.Inherit
+	for _, b := range from.Binds {
+		// In the order of the source, for the error.
+		for len(inherits) > 0 && inherits[0].Pos < b.Pos {
+			if err := addInherit(into, inherits[0], true); err != nil {
 				return err
 			}
-			continue
+			inherits = inherits[1:]
 		}
-		b := *m.Binding
 		if b.Path[0].Expr == nil {
 			if prev, inh := findStatic(into, b.Path[0].Name); prev != nil || inh != nil {
 				var pp Pos
@@ -161,6 +160,11 @@ func mergeAttrs(into, from *AttrSet) error {
 		}
 		appendBind(into, b)
 	}
+	for _, inh := range inherits {
+		if err := addInherit(into, inh, true); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -168,7 +172,6 @@ func mergeAttrs(into, from *AttrSet) error {
 // inh is from another set that is merged into this one, Nix swaps the positions
 // in the message.
 func addInherit(set *AttrSet, inh Inherit, merged bool) error {
-	set.Members = append(set.Members, AttrSetMember{Inherit: &inh})
 	set.Inherit = append(set.Inherit, Inherit{Pos: inh.Pos, From: inh.From})
 	added := &set.Inherit[len(set.Inherit)-1]
 	for i, n := range inh.Names {

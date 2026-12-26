@@ -17,7 +17,7 @@ type indStringPart struct {
 // stripIndentation implements Nix ParserState::stripIndentation (2.24.9).
 func stripIndentation(pos Pos, parts []indStringPart) Expr {
 	if len(parts) == 0 {
-		return &String{P: pos}
+		return &String{node: newNode(pos)}
 	}
 
 	atStartOfLine := true
@@ -54,7 +54,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		}
 	}
 
-	out := &ConcatStrings{P: pos, ForceString: true}
+	out := &ConcatStrings{node: newNode(pos), ForceString: true}
 	atStartOfLine = true
 	curDropped := 0
 
@@ -101,7 +101,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 			}
 		}
 		if s != "" {
-			out.add(partPos, &String{P: partPos, Text: s})
+			out.add(partPos, &String{node: newNode(partPos), Text: s})
 		}
 	}
 
@@ -116,7 +116,7 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 	}
 
 	if len(out.Parts) == 0 {
-		return &String{P: pos}
+		return &String{node: newNode(pos)}
 	}
 	// Nix returns a lone literal string as is; anything else, including a
 	// lone ${x}, is coerced to a string.

@@ -43,7 +43,7 @@ func (ev *Evaluator) bindStatic(set *parser.AttrSet, outer, inner *Env, put func
 		case s.From == parser.FromOutside:
 			put(i, ev.maybeThunk(s.Value, outer))
 		case overrides:
-			put(i, thunkOf(s.Value, inner))
+			put(i, ev.thunkOf(s.Value, inner))
 		default:
 			put(i, ev.maybeThunk(s.Value, inner))
 		}

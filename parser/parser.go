@@ -77,6 +77,13 @@ func ParseSource(file, text string, features ...Feature) (Expr, error) {
 func parse(src *source, dir string, features []Feature) (Expr, error) {
 	src.pipes = slices.Contains(features, PipeOperators)
 	p := &parser{source: src, dir: dir, lexer: newLexer(src)}
+	buffer := tokenBuffers.Get().(*[]token)
+	defer func() {
+		clear(p.lexer.tokens[:cap(p.lexer.tokens)])
+		*buffer = p.lexer.tokens[:0]
+		tokenBuffers.Put(buffer)
+	}()
+	p.lexer.tokens = *buffer
 	p.lexer.more()
 	expr, err := p.parseExpr()
 	if err != nil {
@@ -189,7 +196,7 @@ func (p *parser) parseExpr() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Assert{P: pos, Cond: cond, Body: body}, nil
+		return &Assert{node: newNode(pos), Cond: cond, Body: body}, nil
 	case tokWith:
 		pos := p.here()
 		p.advance()
@@ -197,7 +204,7 @@ func (p *parser) parseExpr() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &With{P: pos, Attrs: attrs, Body: body}, nil
+		return &With{node: newNode(pos), Attrs: attrs, Body: body}, nil
 	case tokLet:
 		if p.peek(1) != '{' {
 			return p.parseLet()
@@ -216,7 +223,7 @@ func (p *parser) parseExpr() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &If{P: pos, Cond: cond, Then: then, Else: els}, nil
+		return &If{node: newNode(pos), Cond: cond, Then: then, Else: els}, nil
 	}
 	return p.parsePipes()
 }
@@ -267,7 +274,7 @@ func addArg(pos Pos, f, arg Expr) Expr {
 		call.Args = append(call.Args, arg)
 		return call
 	}
-	return &Call{P: pos, Fun: f, Args: []Expr{arg}}
+	return &Call{node: newNode(pos), Fun: f, Args: []Expr{arg}}
 }
 
 // parsePair parses two expressions with sep between them, after a keyword.
@@ -299,7 +306,7 @@ func (p *parser) parseLet() (Expr, error) {
 			return nil, errorAt(pos, "dynamic attributes not allowed in let")
 		}
 	}
-	return &Let{P: pos, Attrs: binds, Body: body}, nil
+	return &Let{node: newNode(pos), Attrs: binds, Body: body}, nil
 }
 
 // atFormals reports whether the { here opens the arguments of a function and
@@ -320,7 +327,7 @@ func (p *parser) atFormals() bool {
 
 // parseLambda parses x: e, { a }: e, { a } @ x: e and x @ { a }: e.
 func (p *parser) parseLambda() (Expr, error) {
-	fn := &Lambda{P: p.here()}
+	fn := &Lambda{node: newNode(p.here())}
 	var err error
 	if p.is(tokID) {
 		fn.Arg = p.advance().text
@@ -389,6 +396,7 @@ func (p *parser) parseFormals() (*Formals, error) {
 		}
 	}
 	_, err := p.expect('}')
+	f.Params = slices.Clone(f.Params) // without the space for more
 	return f, err
 }
 
@@ -484,7 +492,7 @@ func (p *parser) parseOp(prec int) (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			left = &HasAttr{P: start, Expr: left, Path: path}
+			left = &HasAttr{node: newNode(start), Expr: left, Path: path}
 		} else {
 			next := op.prec + 1
 			if op.assoc == rightAssoc {
@@ -496,7 +504,7 @@ func (p *parser) parseOp(prec int) (Expr, error) {
 				return nil, err
 			}
 			if typ == '+' {
-				left = &ConcatStrings{P: pos, Parts: []Expr{left, right}, At: []Pos{start, at}}
+				left = &ConcatStrings{node: newNode(pos), Parts: []Expr{left, right}, At: []Pos{start, at}}
 			} else {
 				left = binaryExpr(typ, pos, left, right)
 			}
@@ -518,13 +526,13 @@ func (p *parser) parsePrefix() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Not{P: pos, Expr: e}, nil
+		return &Not{node: newNode(pos), Expr: e}, nil
 	case p.accept('-'):
 		e, err := nested(p, 1, func() (Expr, error) { return p.parseOp(precNegate + 1) })
 		if err != nil {
 			return nil, err
 		}
-		return primopCall(pos, "__sub", &Integer{P: pos}, e), nil
+		return primopCall(pos, "__sub", &Integer{node: newNode(pos)}, e), nil
 	}
 	return p.parseApply()
 }
@@ -532,7 +540,7 @@ func (p *parser) parsePrefix() (Expr, error) {
 // primopCall is how Nix's parser writes most operators: as a call to a
 // variable, which a program can shadow.
 func primopCall(pos Pos, name string, args ...Expr) *Call {
-	return &Call{P: pos, Fun: &Var{P: pos, Name: name}, Args: args}
+	return &Call{node: newNode(pos), Fun: &Var{node: newNode(pos), Name: name}, Args: args}
 }
 
 func binaryExpr(typ tokenType, pos Pos, left, right Expr) Expr {
@@ -548,11 +556,11 @@ func binaryExpr(typ tokenType, pos Pos, left, right Expr) Expr {
 	case '>':
 		return primopCall(pos, "__lessThan", right, left)
 	case tokLeq:
-		return &Not{P: pos, Expr: primopCall(pos, "__lessThan", right, left)}
+		return &Not{node: newNode(pos), Expr: primopCall(pos, "__lessThan", right, left)}
 	case tokGeq:
-		return &Not{P: pos, Expr: primopCall(pos, "__lessThan", left, right)}
+		return &Not{node: newNode(pos), Expr: primopCall(pos, "__lessThan", left, right)}
 	}
-	return &BinaryOp{P: pos, Op: operatorText[typ], Left: left, Right: right}
+	return &BinaryOp{node: newNode(pos), Op: operatorText[typ], Left: left, Right: right}
 }
 
 var operatorText = map[tokenType]string{
@@ -600,18 +608,18 @@ func (p *parser) parseSelect() (Expr, error) {
 			return nil, err
 		}
 		if !p.accept(tokOrKW) {
-			return &Select{P: pos, Expr: e, Path: path}, nil
+			return &Select{node: newNode(pos), Expr: e, Path: path}, nil
 		}
 		def, err := nested(p, 4, p.parseSelect)
 		if err != nil {
 			return nil, err
 		}
-		return &SelectOr{P: pos, Expr: e, Path: path, Default: def}, nil
+		return &SelectOr{node: newNode(pos), Expr: e, Path: path, Default: def}, nil
 	}
 	if p.accept(tokOrKW) {
 		// Nixpkgs once had a function called or, so that map or [...] is a
 		// call with the variable or.
-		return &Call{P: pos, Fun: e, Args: []Expr{&Var{P: pos, Name: "or"}}}, nil
+		return &Call{node: newNode(pos), Fun: e, Args: []Expr{&Var{node: newNode(pos), Name: "or"}}}, nil
 	}
 	return e, nil
 }
@@ -626,21 +634,21 @@ func (p *parser) parseSimple() (Expr, error) {
 	switch t.typ {
 	case tokID:
 		if t.text == "__curPos" {
-			return &CurPos{P: pos}, nil
+			return &CurPos{node: newNode(pos)}, nil
 		}
-		return &Var{P: pos, Name: t.text}, nil
+		return &Var{node: newNode(pos), Name: t.text}, nil
 	case tokInt:
 		n, err := strconv.ParseInt(t.text, 10, 64)
 		if err != nil {
 			return nil, p.errorAt(t.start, "invalid integer '%s'", t.text)
 		}
-		return &Integer{P: pos, Value: n}, nil
+		return &Integer{node: newNode(pos), Value: n}, nil
 	case tokFloat:
 		f, ok := parseFloat(t.text)
 		if !ok {
 			return nil, p.errorAt(t.start, "invalid float '%s'", t.text)
 		}
-		return &Float{P: pos, Value: f}, nil
+		return &Float{node: newNode(pos), Value: f}, nil
 	case '"':
 		e, err := nested(p, 1, func() (Expr, error) { return p.parseStringParts(pos) })
 		if err != nil {
@@ -653,10 +661,10 @@ func (p *parser) parseSimple() (Expr, error) {
 	case tokPath, tokHPath:
 		return p.parsePath(pos, t)
 	case tokSPath:
-		return primopCall(pos, "__findFile", &Var{P: pos, Name: "__nixPath"},
-			&String{P: pos, Text: t.text[1 : len(t.text)-1]}), nil
+		return primopCall(pos, "__findFile", &Var{node: newNode(pos), Name: "__nixPath"},
+			&String{node: newNode(pos), Text: t.text[1 : len(t.text)-1]}), nil
 	case tokURI:
-		return &String{P: pos, Text: t.text}, nil
+		return &String{node: newNode(pos), Text: t.text}, nil
 	case '(':
 		e, err := nested(p, 1, p.parseExpr)
 		if err != nil {
@@ -671,7 +679,7 @@ func (p *parser) parseSimple() (Expr, error) {
 			return nil, err
 		}
 		set.Recursive = true
-		return &Select{P: pos, Expr: set, Path: []AttrName{{Name: "body", Pos: pos}}}, nil
+		return &Select{node: newNode(pos), Expr: set, Path: []AttrName{{Name: "body", Pos: pos}}}, nil
 	case tokRec:
 		set, err := nested(p, 1, p.parseBraces)
 		if err != nil {
@@ -682,7 +690,7 @@ func (p *parser) parseSimple() (Expr, error) {
 	case '{':
 		return p.parseBinds('}')
 	default: // '['
-		list := &List{P: pos}
+		list := &List{node: newNode(pos)}
 		for p.atSimple() {
 			elem, err := nested(p, 2, p.parseSelect)
 			if err != nil {

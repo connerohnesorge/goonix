@@ -71,11 +71,42 @@ func (ev *Evaluator) evalCall(c *parser.Call, env *Env) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := make([]*Value, len(c.Args))
-	for i, a := range c.Args {
+	if f.Kind == VKDeferred && ev.callDepth <= ev.MaxCallDepth {
+		if f, err = ev.forceValue(f); err != nil {
+			return nil, err
+		}
+	}
+	// Most calls are of functions that take one argument at a time, which need
+	// no list of arguments.
+	rest := c.Args
+	for f.Kind == VKLambda && len(rest) > 0 {
+		if f, err = ev.call1(f, ev.maybeThunk(rest[0], env), c.P); err != nil {
+			return nil, err
+		}
+		rest = rest[1:]
+	}
+	if len(rest) == 0 {
+		return ownList(f), nil
+	}
+	args := make([]*Value, len(rest))
+	for i, a := range rest {
 		args[i] = ev.maybeThunk(a, env)
 	}
 	return ev.call(f, c.P, args...)
+}
+
+// call1 calls a function that is written in Nix.
+func (ev *Evaluator) call1(f, arg *Value, pos parser.Pos) (*Value, error) {
+	if ev.callDepth > ev.MaxCallDepth {
+		return nil, evalErr(pos, "stack overflow; max-call-depth exceeded")
+	}
+	ev.callDepth++
+	defer func() { ev.callDepth-- }()
+	v, err := ev.applyLambda(f.Lambda(), arg, pos)
+	if err != nil {
+		return nil, err
+	}
+	return ev.forceValue(v)
 }
 
 func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*Value, error) {

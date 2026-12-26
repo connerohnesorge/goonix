@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
@@ -167,7 +168,8 @@ func (ev *Evaluator) readFile(p string) (string, error) {
 	if errors.Is(err, syscall.EISDIR) { // only opening it was possible
 		return "", fileError(err, "reading from file '%s'", p)
 	}
-	return string(content), fileError(err, "opening file '%s'", p)
+	text := unsafe.String(unsafe.SliceData(content), len(content)) // nothing changes content
+	return text, fileError(err, "opening file '%s'", p)
 }
 
 func builtinReadFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {

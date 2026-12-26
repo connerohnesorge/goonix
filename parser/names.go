@@ -12,15 +12,18 @@ import (
 // Names calls create with the names in e, in the order in which Nix's parser
 // makes symbols of them, and keeps the symbols that it returns in e. A name
 // comes up as often as it is there. An evaluator that did not make the symbols
-// in e cannot evaluate it, and Resolve drops what is needed to do this again for
-// another evaluator.
+// in e cannot evaluate it.
 func Names(e Expr, create func(name string) uint32) {
-	namer{create}.expr(e)
+	n := namer{create: create}
+	n.expr(e)
 }
 
-type namer struct{ create func(string) uint32 }
+type namer struct {
+	create  func(string) uint32
+	members []member // of the sets around here
+}
 
-func (n namer) path(path []AttrName) {
+func (n *namer) path(path []AttrName) {
 	for i := range path {
 		if name := &path[i]; name.Expr != nil {
 			n.expr(name.Expr)
@@ -30,13 +33,13 @@ func (n namer) path(path []AttrName) {
 	}
 }
 
-func (n namer) exprs(exprs ...Expr) {
+func (n *namer) exprs(exprs ...Expr) {
 	for _, e := range exprs {
 		n.expr(e)
 	}
 }
 
-func (n namer) expr(e Expr) {
+func (n *namer) expr(e Expr) {
 	switch e := e.(type) {
 	case *Var:
 		e.Sym = n.create(e.Name)
@@ -100,9 +103,11 @@ type member struct {
 	inherit *Inherit
 }
 
-func (n namer) set(a *AttrSet) {
-	members := membersOf(a, nil)
+func (n *namer) set(a *AttrSet) {
+	first := len(n.members)
+	n.add(a)
 	// The members of a in a.b = 1; c = 2; a.d = 3 are not next to each other.
+	members := n.members[first:]
 	byPos := func(x, y member) int { return cmp.Compare(x.pos, y.pos) }
 	if !slices.IsSortedFunc(members, byPos) {
 		slices.SortStableFunc(members, byPos)
@@ -115,21 +120,24 @@ func (n namer) set(a *AttrSet) {
 		n.path(m.path)
 		n.expr(m.value)
 	}
+	n.members = n.members[:first]
 }
 
-// membersOf appends the members of a, and of the sets in it, to members.
-func membersOf(a *AttrSet, members []member) []member {
-	for _, m := range a.Members {
-		if m.Inherit != nil {
-			members = append(members, member{pos: m.Inherit.Pos, inherit: m.Inherit})
+// add adds the members of a, and of the sets in it, to n.members.
+func (n *namer) add(a *AttrSet) {
+	for i := range a.Inherit {
+		n.members = append(n.members, member{pos: a.Inherit[i].Pos, inherit: &a.Inherit[i]})
+	}
+	for i := range a.Binds {
+		b := &a.Binds[i]
+		m := member{pos: b.Path[0].Pos, path: b.Path, value: b.Value}
+		set, ok := b.Value.(*AttrSet)
+		if ok {
+			m.value = nil
 		}
-		if b := m.Binding; b != nil {
-			if set, ok := b.Value.(*AttrSet); ok {
-				members = membersOf(set, append(members, member{pos: b.Path[0].Pos, path: b.Path}))
-			} else {
-				members = append(members, member{pos: b.Path[0].Pos, path: b.Path, value: b.Value})
-			}
+		n.members = append(n.members, m)
+		if ok {
+			n.add(set)
 		}
 	}
-	return members
 }

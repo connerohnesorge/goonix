@@ -86,6 +86,7 @@ func isThrown(err error) bool {
 // Evaluator walks the parser AST with lazy semantics.
 type Evaluator struct {
 	symbols  symbolTable
+	exprs    []parser.Expr // those that a value was deferred for, by their ID
 	Builtins map[string]*Builtin
 	NixPath  *NixPath
 
@@ -492,7 +493,7 @@ func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
 			return List()
 		}
 	}
-	return thunkOf(e, env)
+	return ev.thunkOf(e, env)
 }
 
 // ownCell gives a value that a new variable has. In Nix each variable has its

@@ -11,33 +11,60 @@ import (
 )
 
 // This file is about values that are not evaluated yet. They have the kind
-// VKDeferred. The num says how to evaluate one, and so what ptr is.
+// VKDeferred. The last bits of num say how to evaluate one, and the others are a
+// number that this needs.
 const (
-	thunkExpr   = iota // *exprThunk
-	thunkCall          // *callThunk
+	thunkExpr   = iota // the expression with the number in ev.exprs; ptr is its *Env
+	thunkCall          // the call with the number of a *callThunk
 	thunkSelect        // *selectThunk
 	thunkGo            // *goThunk
+
+	thunkBits = 2
 )
 
-// exprThunk is an expression in a scope.
-type exprThunk struct {
-	expr parser.Expr
-	env  *Env
+func (v *Value) thunkKind() uint64 { return v.num & (1<<thunkBits - 1) }
+
+func (v *Value) thunkNumber() int { return int(v.num >> thunkBits) }
+
+func (ev *Evaluator) thunkOf(e parser.Expr, env *Env) *Value {
+	id := e.ID()
+	if *id == 0 {
+		if ev.exprs == nil {
+			ev.exprs = make([]parser.Expr, 1) // 0 is none
+		}
+		*id = uint32(len(ev.exprs))
+		ev.exprs = append(ev.exprs, e)
+	}
+	// These are the bits of thunkExpr too, which is 0.
+	return &Value{Kind: VKDeferred, num: uint64(*id) << thunkBits, ptr: unsafe.Pointer(env)}
 }
 
-func thunkOf(e parser.Expr, env *Env) *Value {
-	return &Value{Kind: VKDeferred, num: thunkExpr, ptr: unsafe.Pointer(&exprThunk{e, env})}
-}
-
-// callThunk is a call that a builtin such as map makes. b is nil if f only gets
-// one argument.
+// callThunk is the calls that map, mapAttrs, zipAttrsWith or genList makes: of f
+// with each element of list, or with the name and the value of each of attrs, or
+// else with each number.
 type callThunk struct {
-	f, a, b *Value
-	pos     parser.Pos
+	f     *Value
+	pos   parser.Pos
+	list  []*Value
+	attrs []Attr
 }
 
-func lazyCall(pos parser.Pos, f, a, b *Value) *Value {
-	return &Value{Kind: VKDeferred, num: thunkCall, ptr: unsafe.Pointer(&callThunk{f, a, b, pos})}
+// lazyCalls gives the results of n calls.
+func lazyCalls(n int, t *callThunk) []Value {
+	calls := make([]Value, n)
+	for i := range calls {
+		calls[i] = Value{Kind: VKDeferred, num: uint64(i)<<thunkBits | thunkCall, ptr: unsafe.Pointer(t)}
+	}
+	return calls
+}
+
+// listOf is a list with these values in it.
+func listOf(values []Value) *Value {
+	out := make([]*Value, len(values))
+	for i := range values {
+		out[i] = &values[i]
+	}
+	return List(out...)
 }
 
 // selectThunk is an attribute of inherit (from) name.
@@ -65,7 +92,7 @@ func lazy(pos parser.Pos, fn func(*Evaluator) (*Value, error)) *Value {
 // again.
 func (ev *Evaluator) evalThunk(v *Value) error {
 	if v.evaluating {
-		return evalErr(v.thunkPos(), "infinite recursion encountered")
+		return evalErr(ev.thunkPos(v), "infinite recursion encountered")
 	}
 	if err := ev.nest(); err != nil {
 		return err
@@ -85,16 +112,18 @@ func (ev *Evaluator) evalThunk(v *Value) error {
 }
 
 func (ev *Evaluator) runThunk(v *Value) (*Value, error) {
-	switch v.num {
+	switch i := v.thunkNumber(); v.thunkKind() {
 	case thunkExpr:
-		t := (*exprThunk)(v.ptr)
-		return ev.evalExpr(t.expr, t.env)
+		return ev.evalExpr(ev.exprs[i], (*Env)(v.ptr))
 	case thunkCall:
-		t := (*callThunk)(v.ptr)
-		if t.b == nil {
-			return ev.call(t.f, t.pos, t.a)
+		switch t := (*callThunk)(v.ptr); {
+		case t.list != nil:
+			return ev.call(t.f, t.pos, t.list[i])
+		case t.attrs != nil:
+			return ev.call(t.f, t.pos, ev.symbolValue(t.attrs[i].Sym), t.attrs[i].Value)
+		default:
+			return ev.call(t.f, t.pos, Int(int64(i)))
 		}
-		return ev.call(t.f, t.pos, t.a, t.b)
 	case thunkSelect:
 		t := (*selectThunk)(v.ptr)
 		set, err := ev.forceValue(t.from)
@@ -111,10 +140,10 @@ func (ev *Evaluator) runThunk(v *Value) (*Value, error) {
 }
 
 // thunkPos is where the code of a deferred value is.
-func (v *Value) thunkPos() parser.Pos {
-	switch v.num {
+func (ev *Evaluator) thunkPos(v *Value) parser.Pos {
+	switch v.thunkKind() {
 	case thunkExpr:
-		return (*exprThunk)(v.ptr).expr.Pos()
+		return ev.exprs[v.thunkNumber()].Pos()
 	case thunkCall:
 		return (*callThunk)(v.ptr).pos
 	case thunkSelect:

@@ -17,6 +17,7 @@ type Symbol uint32
 // symbolTable has the names by their symbols. The empty name is 0.
 type symbolTable struct {
 	names  []string
+	values []*Value // of the names that symbolValue was called for
 	byName map[string]Symbol
 }
 
@@ -39,6 +40,18 @@ func (ev *Evaluator) Intern(name string) Symbol {
 }
 
 func (ev *Evaluator) symbolName(sym Symbol) string { return ev.symbols.names[sym] }
+
+// symbolValue is the name of sym as a string, which all uses share.
+func (ev *Evaluator) symbolValue(sym Symbol) *Value {
+	t := &ev.symbols
+	if n := len(t.names); len(t.values) < n {
+		t.values = append(t.values, make([]*Value, n-len(t.values))...)
+	}
+	if t.values[sym] == nil {
+		t.values[sym] = Str(t.names[sym], 0)
+	}
+	return t.values[sym]
+}
 
 // nixSymbols are the symbols that Nix makes before it parses anything.
 var nixSymbols = []string{

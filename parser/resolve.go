@@ -166,8 +166,7 @@ func (r *resolver) lambda(e *Lambda) {
 // set resolves a set and, for a let, its body.
 func (r *resolver) set(a *AttrSet, recursive bool, body Expr) {
 	a.Static = staticAttrs(a)
-	// Nothing but these two reads them, and most sets are small.
-	a.Members, a.static = nil, nil
+	a.static = nil // it was only for the parser
 	if recursive {
 		r.depth++
 		for i := range a.Static {
@@ -222,7 +221,7 @@ func staticAttrs(a *AttrSet) []Static {
 			n := &inh.Names[j]
 			s := Static{Sym: n.Sym, Pos: n.Pos, From: int32(i)}
 			if inh.From == nil {
-				s.From, s.Value = FromOutside, &Var{P: n.Pos, Name: n.Name, Sym: n.Sym}
+				s.From, s.Value = FromOutside, &Var{node: newNode(n.Pos), Name: n.Name, Sym: n.Sym}
 			}
 			attrs = append(attrs, s)
 		}

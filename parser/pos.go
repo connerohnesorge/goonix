@@ -7,8 +7,8 @@ package parser
 import (
 	"fmt"
 	"math"
-	"slices"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -65,7 +65,7 @@ func addSource(file, src string) *sourceLines {
 // lineStarts finds the lines of a text. As in Nix, \n, \r\n and a lone \r each
 // end one.
 func lineStarts(src string) []uint32 {
-	lines := []uint32{0}
+	lines := append(make([]uint32, 0, 1+strings.Count(src, "\n")), 0)
 	for i := 0; i < len(src); i++ {
 		switch src[i] {
 		case '\r':
@@ -77,7 +77,7 @@ func lineStarts(src string) []uint32 {
 			lines = append(lines, uint32(i+1))
 		}
 	}
-	return slices.Clip(slices.Clone(lines))
+	return lines
 }
 
 func (s *sourceLines) pos(offset int) Pos {

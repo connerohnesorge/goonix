@@ -18,8 +18,8 @@ import (
 )
 
 // TestSystemSpeed evaluates a NixOS system with goonix and with Nix. goonix may
-// take twice the memory, and with GOONIX_SPEED=1 the test also fails if it takes
-// more than twice the time. That needs a machine that does nothing else, so
+// take 1.5 times the memory, and with GOONIX_SPEED=1 the test also fails if it takes
+// more than 1.5 times the time. That needs a machine that does nothing else, so
 // without the variable the time is only logged.
 func TestSystemSpeed(t *testing.T) {
 	oracle.MustLayout(t)
@@ -70,10 +70,10 @@ func TestSystemSpeed(t *testing.T) {
 	wall, memory := float64(goonix.wall)/float64(nix.wall), float64(goonix.memory)/float64(nix.memory)
 	t.Logf("Nix %.1fs and %d MiB, goonix %.1fs and %d MiB: %.2f times the time and %.2f times the memory",
 		nix.wall.Seconds(), nix.memory/1024, goonix.wall.Seconds(), goonix.memory/1024, wall, memory)
-	if memory > 2 {
+	if memory > 1.5 {
 		t.Errorf("goonix takes %.2f times the memory of Nix", memory)
 	}
-	if wall > 2 && os.Getenv("GOONIX_SPEED") != "" {
+	if wall > 1.5 && os.Getenv("GOONIX_SPEED") != "" {
 		t.Errorf("goonix takes %.2f times the time of Nix", wall)
 	}
 }
