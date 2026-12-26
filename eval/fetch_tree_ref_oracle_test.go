@@ -21,14 +21,14 @@ func TestFetchTreeAttrsetRefMatchesNix(t *testing.T) {
 		for _, name := range []string{"rev", "shortRev", "narHash"} {
 			expr := `let t = builtins.fetchTree ` + ref + `; in t.` + name
 			want := lay.EvalRaw(t, expr)
-			got := evalPkgsExprString(t, expr)
+			got := evalString(t, expr)
 			if got != want {
 				t.Fatalf("%s %s\ngo=%s\nnix=%s", ref, name, got, want)
 			}
 		}
 	}
 	pinned := `let t = builtins.fetchTree { type = "github"; owner = "edolstra"; repo = "flake-compat"; ref = "v1.0.0"; }; in t.shortRev`
-	if got := evalPkgsExprString(t, pinned); got != "4f910c9" {
+	if got := evalString(t, pinned); got != "4f910c9" {
 		t.Fatalf("flake-compat v1.0.0 shortRev %s", got)
 	}
 }

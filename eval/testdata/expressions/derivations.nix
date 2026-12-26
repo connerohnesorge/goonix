@@ -199,3 +199,45 @@ let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; 
 let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = { outPath = "/a"; b = throw "x"; }; }); in [ d.drvPath d.outPath ]
 let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = { __toString = self: "s"; }; }); in [ d.drvPath d.outPath ]
 let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; allowSubstitutes = false; preferLocalBuild = true; requiredSystemFeatures = [ "kvm" ]; }); in [ d.drvPath d.outPath ]
+derivationStrict (let dep = derivationStrict { name = "mod09-dep"; system = "x86_64-linux"; builder = "/bin/sh"; }; in { name = "mod09-top"; system = "x86_64-linux"; builder = "/bin/sh"; depOut = dep.out; })
+derivationStrict { name = "mod09-dep"; system = "x86_64-linux"; builder = "/bin/sh"; }
+derivationStrict { name = "esc-arg-quote"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "a\"b" ]; }
+derivationStrict { name = "esc-arg-bs"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "back\\slash" ]; }
+derivationStrict { name = "esc-arg-nl"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "line\nbreak" ]; }
+derivationStrict { name = "esc-arg-tab"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "tab\there" ]; }
+derivationStrict { name = "esc-arg-cr"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "cr\rbreak" ]; }
+derivationStrict { name = "esc-arg-mix"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "a\"b\nc\td" "\\" ]; }
+derivationStrict { name = "esc-env-q"; system = "x86_64-linux"; builder = "/bin/sh"; FOO = "a\"b"; }
+derivationStrict { name = "esc-env-mix"; system = "x86_64-linux"; builder = "/bin/sh"; FOO = "x\ny\tz"; }
+derivationStrict { name = "esc-bytes"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "a\"b" "\n\t\r\\" ]; FOO = "v\"x"; }
+derivationStrict { name = "esc-key"; system = "x86_64-linux"; builder = "/bin/sh"; "k\t" = "v"; }
+derivationStrict { name = "na\"me"; system = "x86_64-linux"; builder = "/bin/sh"; }
+derivationStrict { name = "na\\me"; system = "x86_64-linux"; builder = "/bin/sh"; }
+let extends = o: f: final: let prev = f final; in prev // o final prev; gen = self: { pkg = self.cp ({ stdenv }: stdenv.mkDerivation { name = "p"; builder = "builtin:derivation"; }); cp = fn: a: gen self // { }; }; setLicense = n: super: super.${n}.overrideAttrs (o: o); mapNTA = f: ns: builtins.listToAttrs (map (n: { name = n; value = f n; }) ns); overlay = self: super: { } // (mapNTA (setLicense super) [ "pkg" ]); self = (extends overlay gen) self // { ok = 1; z = throw "forced"; }; in self.ok
+derivationStrict { name = "a&b"; builder = "x"; system = "x86_64-linux"; }
+derivationStrict { name = "multi-src-test"; system = "x86_64-linux"; builder = "/bin/sh"; paths = "/nix/store/aaaaaaa-foo /nix/store/bbbbbbb-bar"; }
+let d = builtins.derivation { name = "lazy-strict-test"; system = "x86_64-linux"; builder = "/bin/sh"; bomb = builtins.throw "derivationStrict ran too early"; }; in d.name
+let d = builtins.derivation { name = "lazy-strict-drvpath"; system = "x86_64-linux"; builder = "/bin/sh"; }; in d.drvPath
+let d = builtins.derivation { name = "foo"; system = "x86_64-linux"; builder = "/bin/bash"; outputs = [ "out" "dev" ]; }; in { typeOut = builtins.typeOf d.out; hasOutPath = d ? outPath; outHasOutPath = d.out ? outPath; allLen = builtins.length d.all; }
+let d = builtins.derivation { name = "foo"; system = "x86_64-linux"; builder = "/bin/bash"; shell = "/bin/bash"; }; in { hasShell = d ? shell; shell = d.shell or "missing"; envShell = d.env.shell or "missing"; }
+derivationStrict { name = "rung09-dep"; system = "x86_64-linux"; builder = "/bin/sh"; }
+derivationStrict { name = "rung05-empty"; system = "x86_64-linux"; builder = "/bin/sh"; __ignoreNulls = true; skip = null; empty = ""; keep = "yes"; }
+derivationStrict { name = "rung01-minimal"; system = "x86_64-linux"; builder = "/bin/sh"; }
+derivationStrict { name = "rung02-args"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo ok" ]; }
+derivationStrict { name = "rung03-env"; system = "x86_64-linux"; builder = "/bin/sh"; FOO = "bar"; count = 42; }
+derivationStrict { name = "rung04-multi"; system = "x86_64-linux"; builder = "/bin/sh"; outputs = [ "out" "dev" ]; }
+derivationStrict { name = "rung05-null"; system = "x86_64-linux"; builder = "/bin/sh"; __ignoreNulls = true; skip = null; keep = "yes"; }
+derivationStrict { name = "rung06-coerce"; system = "x86_64-linux"; builder = "/bin/sh"; b = true; i = 7; lst = [ "a" "b" ]; }
+derivationStrict { name = "rung08-tofile"; system = "x86_64-linux"; builder = "/bin/sh"; doc = builtins.toFile "rung08-doc" "hello store"; }
+derivationStrict (let dep = derivationStrict { name = "rung09-dep"; system = "x86_64-linux"; builder = "/bin/sh"; }; in { name = "rung09-top"; system = "x86_64-linux"; builder = "/bin/sh"; depOut = dep.out; })
+derivationStrict { name = "rung10-fixed"; system = "x86_64-linux"; builder = "builtin:fetchurl"; outputHashAlgo = "sha256"; outputHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; outputHashMode = "flat"; }
+derivationStrict { name = "goonix-test"; system = "x86_64-linux"; builder = "bash"; args = [ "-c" "echo ok" ]; }
+let stdenv = builtins.derivation { name = "s"; system = "x86_64-linux"; builder = "b"; shell = "/bin/sh"; } // { overrides = self: super: { boot = true; }; cc = { isGNU = true; }; hasCC = true; }; args = { stdenv = stdenv; }; merged = args // { stdenv = args.stdenv // { __bootPackages = { }; }; }; in { hasOnArgs = args.stdenv ? overrides; hasOnMerged = merged.stdenv ? overrides; ccStillSet = merged.stdenv.cc.isGNU or false; ccNotNull = merged.stdenv.cc != null; }
+derivationStrict { name = "pkg-config-0.29.2.tar.gz"; system = "builtin"; builder = "builtin:fetchurl"; url = "https://pkg-config.freedesktop.org/releases/pkg-config-0.29.2.tar.gz"; urls = [ "https://pkg-config.freedesktop.org/releases/pkg-config-0.29.2.tar.gz" ]; outputHash = "14fmwzki1rlz8bs2p810lk6jqdxsk966d8drgsjmi54cd00rrikg"; outputHashAlgo = "sha256"; outputHashMode = "flat"; preferLocalBuild = true; impureEnvVars = [ "http_proxy" "https_proxy" "ftp_proxy" "all_proxy" "no_proxy" ]; }
+let s = builtins.derivation { name = "stdenv-test"; system = "x86_64-linux"; builder = "/bin/sh"; shell = "/bin/sh"; } // { overrides = self: super: { bootGlibc = super.glibc or null; }; hasCC = false; cc = null; }; in { hasOverrides = s ? overrides; isFunction = builtins.isFunction (s.overrides or null); }
+derivationStrict { __structuredAttrs = true; name = "structured-attrs-oracle"; system = "x86_64-linux"; builder = "/bin/sh"; nested = { foo = 1; bar = [ "a" null ]; inner = { x = true; }; }; }
+derivationStrict { __structuredAttrs = true; name = "structured-attrs-checks"; system = "x86_64-linux"; builder = "/bin/sh"; outputs = [ "out" "dev" ]; outputChecks = { out = { maxSize = 10; allowedReferences = [ ]; }; }; unsafeDiscardReferences = { out = false; dev = true; }; greeting = "hi"; }
+(derivationStrict { __structuredAttrs = true; name = "structured-attrs-oracle"; system = "x86_64-linux"; builder = "/bin/sh"; nested = { foo = 1; bar = [ "a" null ]; inner = { x = true; }; }; }).out
+(derivationStrict { __structuredAttrs = true; name = "structured-attrs-checks"; system = "x86_64-linux"; builder = "/bin/sh"; outputs = [ "out" "dev" ]; outputChecks = { out = { maxSize = 10; allowedReferences = [ ]; }; }; unsafeDiscardReferences = { out = false; dev = true; }; greeting = "hi"; }).out
+(derivation { name = "sa"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; allowedReferences = [ ]; }).drvPath
+let d = import <nix/fetchurl.nix> { url = "https://ftpmirror.gnu.org/bison/bison-3.8.2.tar.gz"; hash = "sha256-BsnhO99+sk1M62tZIFpPZ8LH5yExGWREMP6C+9FKCrs="; }; in [ d.drvPath d.outputHashAlgo d.builder d.system ]

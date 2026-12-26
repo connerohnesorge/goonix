@@ -32,7 +32,7 @@ func (ev *Evaluator) coerceToPath(v *Value, pos parser.Pos) (string, []StringCon
 	case VKPath:
 		return v.Path(), nil, nil
 	case VKAttrs:
-		if b := v.Attrs().Get(ev.Intern.Intern("__toString")); b != nil {
+		if b := v.Attrs().Get(ev.Intern("__toString")); b != nil {
 			s, err := ev.call(b.Value, pos, v)
 			if err != nil {
 				return "", nil, err
@@ -51,7 +51,7 @@ func (ev *Evaluator) coerceToPath(v *Value, pos parser.Pos) (string, []StringCon
 }
 
 func (ev *Evaluator) isStoredDerivation(p string) bool {
-	return strings.HasSuffix(p, ".drv") && path.Dir(p) == ev.Effects.StoreDir() && ev.checkValid(p) == nil
+	return strings.HasSuffix(p, ".drv") && path.Dir(p) == ev.store.dir() && ev.checkValid(p) == nil
 }
 
 func builtinImport(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -108,7 +108,7 @@ func builtinScopedImport(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		return nil, atPos(err, pos)
 	}
 	return ev.evalFile(p, env, func(name string) bool {
-		return scope.Attrs().Get(ev.Intern.Intern(name)) != nil || ev.isGlobal(name)
+		return scope.Attrs().Get(ev.Intern(name)) != nil || ev.isGlobal(name)
 	})
 }
 
@@ -165,7 +165,7 @@ func (ev *Evaluator) readFile(p string) (string, error) {
 	if name, ok := corepkgsFile(p); ok {
 		return readCorepkgs(name)
 	}
-	content, err := ev.Effects.ReadFile(ev.keptPath(p))
+	content, err := os.ReadFile(ev.hostPath(p))
 	if errors.Is(err, syscall.EISDIR) { // only opening it was possible
 		return "", fileError(err, "reading from file '%s'", p)
 	}
@@ -216,7 +216,7 @@ func builtinReadDir(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if name, ok := corepkgsFile(p); ok {
 		entries, err = readCorepkgsDir(name)
 	} else {
-		entries, err = ev.Effects.ReadDir(ev.keptPath(p))
+		entries, err = os.ReadDir(ev.hostPath(p))
 		err = fileError(err, "reading directory %s", p)
 	}
 	if err != nil {
@@ -226,7 +226,7 @@ func builtinReadDir(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	for _, e := range entries {
 		out[e.Name()] = Str(fileType(e.Type()), pos)
 	}
-	return ev.set(out), nil
+	return ev.AttrsOf(out), nil
 }
 
 func builtinReadFileType(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -277,12 +277,12 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		if err != nil {
 			return nil, err
 		}
-		if b := set.Attrs().Get(ev.Intern.Intern("prefix")); b != nil {
+		if b := set.Attrs().Get(ev.Intern("prefix")); b != nil {
 			if entries[i].prefix, err = ev.forceString(b.Value, pos); err != nil {
 				return nil, err
 			}
 		}
-		v, err := ev.getAttr(set, ev.Intern.Intern("path"), pos)
+		v, err := ev.getAttr(set, ev.Intern("path"), pos)
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +306,7 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 func builtinNixPath(ev *Evaluator, pos parser.Pos, _ []*Value) (*Value, error) {
 	var out []*Value
 	for _, e := range ev.NixPath.entries {
-		out = append(out, ev.set(map[string]*Value{"prefix": Str(e.prefix, pos), "path": Str(e.path, pos)}))
+		out = append(out, ev.AttrsOf(map[string]*Value{"prefix": Str(e.prefix, pos), "path": Str(e.path, pos)}))
 	}
 	return List(out...), nil
 }
@@ -376,10 +376,6 @@ func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 	return Str(store.OutputPlaceholder(output), pos), nil
 }
 
-func (ev *Evaluator) storeConfig() store.Config {
-	return store.Config{StoreDir: ev.Effects.StoreDir()}
-}
-
 func storePathValue(p string, pos parser.Pos) *Value {
 	return StrWithContext(p, []StringContextElem{{StorePath: p}}, pos)
 }
@@ -389,18 +385,17 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
-	storeDir := ev.Effects.StoreDir()
 	// As in Nix, symlinks are followed unless p is a store object itself.
-	if path.Dir(p) != storeDir {
+	if path.Dir(p) != ev.store.dir() {
 		if p, err = ev.resolveSymlinks(p, allSymlinks); err != nil {
 			return nil, atPos(err, pos)
 		}
 	}
-	if !strings.HasPrefix(p, storeDir+"/") {
+	if !ev.store.contains(p) {
 		return nil, evalErr(pos, "path '%s' is not in the Nix store", plainPath(p))
 	}
-	object := topStorePath(storeDir, p)
-	if _, err := ev.storeConfig().ParseAbsolute(object); err != nil {
+	object := ev.store.object(p)
+	if _, err := ev.store.config().ParseAbsolute(object); err != nil {
 		return nil, atPos(err, pos)
 	}
 	if err := ev.ensurePath(object); err != nil {
@@ -411,16 +406,6 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	all.add(ctx)
 	all.add([]StringContextElem{{StorePath: object}})
 	return StrWithContext(p, all.elems, pos), nil
-}
-
-// topStorePath cuts a path inside a store object down to the object itself.
-func topStorePath(storeDir, p string) string {
-	rest, ok := strings.CutPrefix(p, storeDir+"/")
-	if !ok {
-		return p
-	}
-	base, _, _ := strings.Cut(rest, "/")
-	return storeDir + "/" + base
 }
 
 func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -437,9 +422,9 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		if elem.StorePath == "" {
 			return nil, evalErr(pos, "files created by builtins.toFile may not reference derivations, but %s references %s", name, elem)
 		}
-		refs = append(refs, topStorePath(ev.storeConfig().LogicalStoreDir(), elem.StorePath))
+		refs = append(refs, ev.store.object(elem.StorePath))
 	}
-	p, err := ev.storeConfig().StorePathForText(name, content.Text(), refs...)
+	p, err := ev.store.config().StorePathForText(name, content.Text(), refs...)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -527,7 +512,7 @@ func builtinPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	var src source
 	for _, a := range set.Attrs().All() {
 		v := a.Value
-		switch name := ev.Intern.Lookup(a.Sym); name {
+		switch name := ev.symbolName(a.Sym); name {
 		case "path":
 			src.path, src.ctx, err = ev.coerceToPath(v, pos)
 		case "name":
@@ -557,7 +542,7 @@ func builtinPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 }
 
 func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
-	if strings.HasPrefix(src.path, ev.Effects.StoreDir()+"/") {
+	if ev.store.contains(src.path) {
 		if err := ev.realiseContext(src.ctx); err != nil {
 			return nil, atPos(err, pos)
 		}
@@ -567,7 +552,7 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 		if src.flat {
 			algo = "sha256"
 		}
-		p, err := store.FixedOutputPath(ev.storeConfig(), src.name, algo, src.hash.Format(nixhash.Base16, false))
+		p, err := store.FixedOutputPath(ev.store.config(), src.name, algo, src.hash.Format(nixhash.Base16, false))
 		if err != nil {
 			return nil, atPos(err, pos)
 		}
@@ -627,7 +612,7 @@ func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {
 	if src.hash != nil && src.hash.Format(nixhash.Base16, false) != digest {
 		return nil, sourceMismatch(src, pos)
 	}
-	p, err := store.FixedOutputPath(ev.storeConfig(), src.name, "sha256", digest)
+	p, err := store.FixedOutputPath(ev.store.config(), src.name, "sha256", digest)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}

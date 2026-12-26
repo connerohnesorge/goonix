@@ -7,37 +7,60 @@ package oracle
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/connerohnesorge/goonix/internal/testutil"
 )
 
-// Layout is pinned testdata paths under the module root.
+// Layout has the paths of the pinned sources.
 type Layout struct {
-	Root     string
-	Nixpkgs  string
-	Nix      string
-	Testdata string
+	Nixpkgs string
+	Nix     string
 }
 
-// FindLayout returns paths relative to the directory containing go.mod.
-func FindLayout() (Layout, error) {
-	dir, err := os.Getwd()
+// MustLayout finds the pinned sources, and skips the test without Nix.
+func MustLayout(t *testing.T) Layout {
+	t.Helper()
+	if _, err := exec.LookPath("nix-instantiate"); err != nil {
+		t.Skip("nix-instantiate not on PATH")
+	}
+	testdata := filepath.Join(testutil.ModuleRoot(t), "testdata")
+	l := Layout{Nixpkgs: filepath.Join(testdata, "nixpkgs"), Nix: filepath.Join(testdata, "nix")}
+	checkOnce.Do(func() { pinErr = l.checkPin() })
+	if pinErr != nil {
+		t.Fatal(pinErr)
+	}
+	return l
+}
+
+var (
+	checkOnce sync.Once
+	pinErr    error
+)
+
+// checkPin fails if nixpkgs is not the pinned revision. That is in a file beside
+// the archive that was unpacked, or known to git.
+func (l Layout) checkPin() error {
+	rev, err := os.ReadFile(filepath.Join(l.Nixpkgs, ".pinned-rev"))
 	if err != nil {
-		return Layout{}, err
+		rev, err = os.ReadFile(filepath.Join(filepath.Dir(l.Nixpkgs), "pinned-nixpkgs-rev"))
 	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			td := filepath.Join(dir, "testdata")
-			return Layout{
-				Root:     dir,
-				Testdata: td,
-				Nixpkgs:  filepath.Join(td, "nixpkgs"),
-				Nix:      filepath.Join(td, "nix"),
-			}, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return Layout{}, fmt.Errorf("go.mod not found")
-		}
-		dir = parent
+	if err != nil {
+		rev, err = exec.Command("git", "-C", l.Nixpkgs, "rev-parse", "HEAD").Output()
 	}
+	if err != nil {
+		return fmt.Errorf("the revision of %s is not known: %w", l.Nixpkgs, err)
+	}
+	if rev := strings.TrimSpace(string(rev)); rev != NixpkgsRev {
+		return fmt.Errorf("the revision of %s is %q, want %s", l.Nixpkgs, rev, NixpkgsRev)
+	}
+	version, err := l.eval("-E", `(import <nixpkgs/lib>).version`)
+	if err == nil && !strings.HasPrefix(version, NixpkgsRelease) {
+		err = fmt.Errorf("lib.version is %q, want %s", version, NixpkgsRelease)
+	}
+	return err
 }

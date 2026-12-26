@@ -20,7 +20,6 @@ import (
 // this machine does not have them, and goonix goes first.
 func TestReadFetchedWithoutStoreMatchesNix(t *testing.T) {
 	oracle.RequireNix224(t)
-	t.Setenv("GOONIX_CHROOT_PHYS", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -54,14 +53,14 @@ func TestReadFetchedWithoutStoreMatchesNix(t *testing.T) {
 			`import "${F}/nope.nix"`,
 		} {
 			src := strings.ReplaceAll(strings.ReplaceAll(use, "F", fetch), "DIR", dir)
-			got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}})
+			got := goonixResult(src, eval.Store{ReadOnly: true})
 			if want := nixResult(src); got != want {
 				t.Errorf("%s\n  nix    %s\n  goonix %s", src, want, got)
 			}
 		}
 	}
 	src2 := `builtins.readFile (builtins.fetchurl "file://` + src + `/text")`
-	if got, want := goonixResult(src2, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}), nixResult(src2); got != want {
+	if got, want := goonixResult(src2, eval.Store{ReadOnly: true}), nixResult(src2); got != want {
 		t.Errorf("%s\n  nix    %s\n  goonix %s", src2, want, got)
 	}
 }

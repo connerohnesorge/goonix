@@ -48,27 +48,3 @@ func TopoSort(root string, load Loader) ([]string, error) {
 	}
 	return order, nil
 }
-
-// ValidateTopo ensures the order respects edges (test helper).
-func ValidateTopo(order []string, load Loader) error {
-	pos := make(map[string]int, len(order))
-	for i, p := range order {
-		pos[p] = i
-	}
-	for i, p := range order {
-		d, err := load(p)
-		if err != nil {
-			return err
-		}
-		for inp := range d.InputDerivations {
-			j, ok := pos[inp]
-			if !ok {
-				return fmt.Errorf("missing input %s for %s", inp, p)
-			}
-			if j >= i {
-				return fmt.Errorf("input %s not before %s", inp, p)
-			}
-		}
-	}
-	return nil
-}

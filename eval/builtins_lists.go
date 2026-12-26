@@ -135,7 +135,7 @@ func builtinPartition(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 			wrong = append(wrong, el)
 		}
 	}
-	return ev.set(map[string]*Value{"right": List(right...), "wrong": List(wrong...)}), nil
+	return ev.AttrsOf(map[string]*Value{"right": List(right...), "wrong": List(wrong...)}), nil
 }
 
 func builtinElem(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -297,7 +297,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if err != nil {
 		return nil, err
 	}
-	start, err := ev.getAttr(set, ev.Intern.Intern("startSet"), pos)
+	start, err := ev.getAttr(set, ev.Intern("startSet"), pos)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 	if len(work) == 0 {
 		return List(), nil
 	}
-	operator, err := ev.getAttr(set, ev.Intern.Intern("operator"), pos)
+	operator, err := ev.getAttr(set, ev.Intern("operator"), pos)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		if err != nil {
 			return nil, err
 		}
-		key, err := ev.getAttr(el, ev.Intern.Intern("key"), pos)
+		key, err := ev.getAttr(el, ev.Intern("key"), pos)
 		if err != nil {
 			return nil, err
 		}

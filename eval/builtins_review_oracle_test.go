@@ -40,7 +40,7 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 	}, "\n")
 	expr := "builtins.toJSON (builtins.fromTOML ''\n" + toml + "\n'')"
 	want := lay.EvalRaw(t, expr)
-	got := evalPkgsExprString(t, expr)
+	got := evalString(t, expr)
 	if want != got {
 		t.Fatalf("fromTOML\nnix=%s\ngo=%s", want, got)
 	}
@@ -68,7 +68,7 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		`builtins.toXML /etc/hosts`,
 	}
 	for _, c := range xmlCases {
-		w, g := lay.EvalRawExact(t, c), evalPkgsExprString(t, c)
+		w, g := lay.EvalRaw(t, c), evalString(t, c)
 		if w != g {
 			t.Fatalf("toXML %s\nnix=%q\ngo=%q", c, w, g)
 		}
@@ -85,7 +85,7 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		`builtins.convertHash { hash = "0000000000000000000000000000000000000000000000000000000000000001"; hashAlgo = "sha256"; toHashFormat = "base32"; }`,
 	}
 	for _, c := range hashCases {
-		if w, g := lay.EvalRaw(t, c), evalPkgsExprString(t, c); w != g {
+		if w, g := lay.EvalRaw(t, c), evalString(t, c); w != g {
 			t.Fatalf("convertHash %s\nnix=%q\ngo=%q", c, w, g)
 		}
 	}
@@ -99,7 +99,7 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	lnkExpr := `builtins.path { path = "` + lnk + `"; }`
-	w, g := lay.EvalRaw(t, lnkExpr), evalPkgsExprString(t, lnkExpr)
+	w, g := lay.EvalRaw(t, lnkExpr), evalString(t, lnkExpr)
 	if w != g {
 		t.Fatalf("top-level symlink path\nnix=%q\ngo=%q", w, g)
 	}
@@ -111,8 +111,8 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	dangleExpr := `builtins.path { path = "` + dangling + `"; }`
-	_, nerr := lay.EvalExprAllowError(t, dangleExpr)
-	_, gerr := evalPkgsExprStringAllowError(t, dangleExpr)
+	_, nerr := lay.EvalExprAllowError(dangleExpr)
+	_, gerr := evalStringErr(t, dangleExpr)
 	wantMiss := "path '" + filepath.Join(top, "missing-target") + "' does not exist"
 	if nerr == nil || gerr == nil || !strings.Contains(gerr.Error(), wantMiss) || !strings.Contains(nerr.Error(), "does not exist") {
 		t.Fatalf("dangling symlink\nnix=%v\ngo=%v", nerr, gerr)
@@ -123,7 +123,7 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	linkExpr := `builtins.readFileType "` + link + `"`
-	if w, g := lay.EvalRaw(t, linkExpr), evalPkgsExprString(t, linkExpr); w != g || w != "symlink" {
+	if w, g := lay.EvalRaw(t, linkExpr), evalString(t, linkExpr); w != g || w != "symlink" {
 		t.Fatalf("readFileType symlink nix=%q go=%q", w, g)
 	}
 
@@ -132,12 +132,12 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	flatExpr := `builtins.path { path = "` + flat + `"; recursive = false; }`
-	if w, g := lay.EvalRaw(t, flatExpr), evalPkgsExprString(t, flatExpr); w != g {
+	if w, g := lay.EvalRaw(t, flatExpr), evalString(t, flatExpr); w != g {
 		t.Fatalf("path recursive=false\nnix=%q\ngo=%q", w, g)
 	}
 	dirExpr := `builtins.path { path = "` + filepath.Dir(flat) + `"; recursive = false; }`
-	_, nerr = lay.EvalExprAllowError(t, dirExpr)
-	_, gerr = evalPkgsExprStringAllowError(t, dirExpr)
+	_, nerr = lay.EvalExprAllowError(dirExpr)
+	_, gerr = evalStringErr(t, dirExpr)
 	if nerr == nil || gerr == nil || !strings.Contains(gerr.Error(), "Is a directory") {
 		t.Fatalf("path dir nix=%v go=%v", nerr, gerr)
 	}
@@ -155,13 +155,13 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 	filterExpr := `builtins.filterSource (path: type: true) "` + src + `"`
 	pathExpr := `builtins.path { path = "` + src + `"; name = "withlink"; }`
 	for _, c := range []string{filterExpr, pathExpr} {
-		if w, g := lay.EvalRaw(t, c), evalPkgsExprString(t, c); w != g {
+		if w, g := lay.EvalRaw(t, c), evalString(t, c); w != g {
 			t.Fatalf("symlink nar %s\nnix=%q\ngo=%q", c, w, g)
 		}
 	}
 
 	fetchExpr := `builtins.fetchurl "file://` + flat + `"`
-	if w, g := lay.EvalRaw(t, fetchExpr), evalPkgsExprString(t, fetchExpr); w != g {
+	if w, g := lay.EvalRaw(t, fetchExpr), evalString(t, fetchExpr); w != g {
 		t.Fatalf("fetchurl string\nnix=%q\ngo=%q", w, g)
 	}
 
@@ -192,8 +192,8 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		`builtins.getFlake "github:NixOS/definitely-not-a-real-repo-goonix"`,
 	}
 	for _, c := range remote {
-		_, nerr := lay.EvalExprAllowError(t, c)
-		_, gerr := evalPkgsExprStringAllowError(t, c)
+		_, nerr := lay.EvalExprAllowError(c)
+		_, gerr := evalStringErr(t, c)
 		if nerr == nil || gerr == nil {
 			t.Fatalf("%s nix=%v go=%v", c, nerr, gerr)
 		}
@@ -208,8 +208,8 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 
 	missingPath := "/no/such/flake-goonix-review"
 	missExpr := `builtins.getFlake "` + missingPath + `"`
-	_, nerr = lay.EvalExprAllowError(t, missExpr)
-	_, gerr = evalPkgsExprStringAllowError(t, missExpr)
+	_, nerr = lay.EvalExprAllowError(missExpr)
+	_, gerr = evalStringErr(t, missExpr)
 	if nerr == nil || gerr == nil || !strings.Contains(gerr.Error(), "does not exist") {
 		t.Fatalf("missing path nix=%v go=%v", nerr, gerr)
 	}
@@ -219,8 +219,8 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 
 	empty := t.TempDir()
 	emptyExpr := `builtins.getFlake "` + empty + `"`
-	_, nerr = lay.EvalExprAllowError(t, emptyExpr)
-	_, gerr = evalPkgsExprStringAllowError(t, emptyExpr)
+	_, nerr = lay.EvalExprAllowError(emptyExpr)
+	_, gerr = evalStringErr(t, emptyExpr)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), "does not exist") || !strings.Contains(gerr.Error(), "does not exist") {
 		t.Fatalf("empty flake nix=%v go=%v", nerr, gerr)
 	}
@@ -230,16 +230,16 @@ func TestReviewBuiltinsMatchNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	posExpr := `builtins.toJSON (builtins.unsafeGetAttrPos "a" (import ` + posFile + `))`
-	if w, g := lay.EvalRaw(t, posExpr), evalPkgsExprString(t, posExpr); w != g {
+	if w, g := lay.EvalRaw(t, posExpr), evalString(t, posExpr); w != g {
 		t.Fatalf("unsafeGetAttrPos\nnix=%s\ngo=%s", w, g)
 	}
 
 	storeExpr := `builtins.storePath (` + flatExpr + `)`
-	if w, g := lay.EvalRaw(t, storeExpr), evalPkgsExprString(t, storeExpr); w != g {
+	if w, g := lay.EvalRaw(t, storeExpr), evalString(t, storeExpr); w != g {
 		t.Fatalf("storePath\nnix=%q\ngo=%q", w, g)
 	}
-	_, nerr = lay.EvalExprAllowError(t, `builtins.storePath "/tmp"`)
-	_, gerr = evalPkgsExprStringAllowError(t, `builtins.storePath "/tmp"`)
+	_, nerr = lay.EvalExprAllowError(`builtins.storePath "/tmp"`)
+	_, gerr = evalStringErr(t, `builtins.storePath "/tmp"`)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), "is not in the Nix store") || !strings.Contains(gerr.Error(), "is not in the Nix store") {
 		t.Fatalf("storePath outside nix=%v go=%v", nerr, gerr)
 	}
@@ -273,12 +273,12 @@ func evalWithFeatures(t *testing.T, expr string, features ...string) string {
 
 func evalWithFeaturesErr(t *testing.T, expr string, features ...string) (string, error) {
 	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{}).WithExperimental(features...)
+	ev := eval.NewEvaluator().WithStore(testStore).WithExperimental(features...)
 	parsed, err := parser.ParseString(expr)
 	if err != nil {
 		return "", err
 	}
-	val, err := ev.EvalWithBuiltins(parsed)
+	val, err := ev.Eval(parsed)
 	if err != nil {
 		return "", err
 	}
@@ -300,7 +300,10 @@ func (e errString) Error() string { return "want string" }
 // of the whole value prints only outPath, so a string result used to look equal.
 func assertFetchTreeLikeNix(t *testing.T, lay oracle.Layout, expr string) {
 	t.Helper()
-	got := evalPkgsValue(t, expr)
+	got, err := evalValueErr(t, expr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Kind != eval.VKAttrs {
 		t.Fatalf("fetchTree must return an attrset, got %v for %s", got.Kind, expr)
 	}
@@ -311,7 +314,7 @@ func assertFetchTreeLikeNix(t *testing.T, lay oracle.Layout, expr string) {
 	}
 	namesExpr := `builtins.concatStringsSep "," (builtins.sort (a: b: a < b) (builtins.attrNames (` + expr + `)))`
 	wantNames := lay.EvalRaw(t, namesExpr)
-	gotNames := evalPkgsExprString(t, namesExpr)
+	gotNames := evalString(t, namesExpr)
 	if wantNames != gotNames {
 		t.Fatalf("attrNames\nnix=%q\ngo=%q\nexpr=%s", wantNames, gotNames, expr)
 	}
@@ -321,7 +324,11 @@ func assertFetchTreeLikeNix(t *testing.T, lay oracle.Layout, expr string) {
 		}
 		field := "(" + expr + ")." + name
 		want := lay.EvalRaw(t, field)
-		gotField := formatTreeField(t, evalPkgsValue(t, field))
+		v, err := evalValueErr(t, field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotField := formatTreeField(t, v)
 		if want != gotField {
 			t.Fatalf("%s\nnix=%q\ngo=%q\nexpr=%s", name, want, gotField, expr)
 		}
@@ -352,7 +359,7 @@ func nixEvalFeatures(t *testing.T, expr, features string) string {
 		"--option", "experimental-features", features,
 		"--option", "substituters", "",
 		"--eval", "--json", "-E", expr)
-	cmd.Env = oracle.MustLayout(t).HermeticEnv()
+	cmd.Env = oracle.HermeticEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("nix: %v", err)

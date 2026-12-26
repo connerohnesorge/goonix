@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 const crashStoreEnv = "GOONIX_TEST_CRASH_STORE"
@@ -37,7 +39,7 @@ func crashWork(root, src string, started func()) error {
 			return err
 		}
 		var nar bytes.Buffer
-		if err := DumpPathToWriter(&nar, tree); err != nil {
+		if err := store.DumpPath(&nar, tree); err != nil {
 			return err
 		}
 		p := fmt.Sprintf("/nix/store/%032d-nar", i)

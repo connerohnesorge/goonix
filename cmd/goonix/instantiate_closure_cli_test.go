@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,7 +50,7 @@ in derivation {
 	if !strings.HasPrefix(top, "/nix/store/") || !strings.HasSuffix(top, "-cli-top.drv") {
 		t.Fatalf("instantiate printed %q", top)
 	}
-	assertDrvClosure(t, filepath.Join(instRoot, "store"), store.Config{})
+	assertDrvClosure(t, filepath.Join(instRoot, "store"))
 
 	buildStore := filepath.Join(root, "build-store")
 	args := []string{"build", "--store", buildStore}
@@ -63,10 +64,10 @@ in derivation {
 	if err != nil {
 		t.Fatalf("goonix build: %v\n%s", err, out)
 	}
-	assertDrvClosure(t, filepath.Join(buildStore, "store"), store.Config{})
+	assertDrvClosure(t, filepath.Join(buildStore, "store"))
 }
 
-func assertDrvClosure(t *testing.T, dir string, cfg store.Config) {
+func assertDrvClosure(t *testing.T, dir string) {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(dir, "*.drv"))
 	if err != nil {
@@ -81,20 +82,29 @@ func assertDrvClosure(t *testing.T, dir string, cfg store.Config) {
 		if strings.Contains(base, "-cli-top.drv") {
 			top = true
 		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := store.DrvPathFromATermBytes(cfg, strings.TrimSuffix(base[33:], ".drv"), body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := cfg.LogicalStoreDir() + "/" + base
-		if got != want {
-			t.Fatalf("%s hashes to %s", path, got)
-		}
+		checkDrvFile(t, path)
 	}
 	if !dep || !top {
 		t.Fatalf("drv files in %s: %v", dir, matches)
+	}
+}
+
+// checkDrvFile fails t unless the name of the .drv file says what it holds.
+func checkDrvFile(t *testing.T, file string) {
+	t.Helper()
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv, err := store.ReadDerivation(bytes.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(store.ATerm(drv), text) {
+		t.Errorf("%s reads as another derivation", file)
+	}
+	want := filepath.Base(file)
+	if got, err := store.DrvPath(store.Config{}, strings.TrimSuffix(want[33:], ".drv"), drv); err != nil || got != store.DefaultStoreDir+"/"+want {
+		t.Errorf("%s has the path %s, %v", file, got, err)
 	}
 }

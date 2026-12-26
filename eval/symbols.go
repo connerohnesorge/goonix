@@ -10,9 +10,38 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
+
+// Symbol is a number for the name of an attribute or a variable. The names of an
+// evaluator have them in the order in which it first saw them.
+type Symbol uint32
+
+// symbolTable has the names by their symbols. The empty name is 0.
+type symbolTable struct {
+	names  []string
+	byName map[string]Symbol
+}
+
+// Intern gives the symbol of name.
+func (ev *Evaluator) Intern(name string) Symbol {
+	t := &ev.symbols
+	sym, ok := t.byName[name]
+	if ok {
+		return sym
+	}
+	if t.byName == nil {
+		t.byName = map[string]Symbol{"": 0}
+		t.names = []string{""}
+		return ev.Intern(name)
+	}
+	sym = Symbol(len(t.names))
+	t.names = append(t.names, name)
+	t.byName[name] = sym
+	return sym
+}
+
+func (ev *Evaluator) symbolName(sym Symbol) string { return ev.symbols.names[sym] }
 
 // nixSymbols are the symbols that Nix makes before it parses anything.
 var nixSymbols = []string{
@@ -50,27 +79,27 @@ var nixBuiltins = []string{
 // internNixSymbols makes the symbols that Nix has from the start.
 func (ev *Evaluator) internNixSymbols() {
 	for _, name := range nixSymbols {
-		ev.Intern.Intern(name)
+		ev.Intern(name)
 	}
 	for _, name := range slices.Concat(nixBuiltins, slices.Sorted(maps.Keys(ev.Builtins))) {
-		ev.Intern.Intern(name)
-		ev.Intern.Intern(strings.TrimPrefix(name, "__"))
+		ev.Intern(name)
+		ev.Intern(strings.TrimPrefix(name, "__"))
 	}
 }
 
 // internNames makes symbols of the names in a file or expression, before
 // anything in it is evaluated.
 func (ev *Evaluator) internNames(expr parser.Expr) {
-	parser.Names(expr, func(name string) uint32 { return uint32(ev.Intern.Intern(name)) })
+	parser.Names(expr, func(name string) uint32 { return uint32(ev.Intern(name)) })
 }
 
 // symbol is the symbol of a name in an expression: sym, or a new one if the
 // expression has none yet.
-func (ev *Evaluator) symbol(sym uint32, name string) data.Symbol {
+func (ev *Evaluator) symbol(sym uint32, name string) Symbol {
 	if sym != 0 {
-		return data.Symbol(sym)
+		return Symbol(sym)
 	}
-	return ev.Intern.Intern(name)
+	return ev.Intern(name)
 }
 
 // scopeFiller binds the names of a scope as Nix does, which fills it in the order
@@ -89,7 +118,7 @@ type scopeFiller struct {
 
 // alias is a name that stands for the value of an older one.
 type alias struct {
-	sym, of data.Symbol
+	sym, of Symbol
 	pos     parser.Pos
 }
 
@@ -100,7 +129,7 @@ func (s *scopeFiller) sibling(e parser.Expr) (*parser.Var, bool) {
 }
 
 // bind calls put with the binding of sym to e, now or in finish.
-func (s *scopeFiller) bind(sym data.Symbol, e parser.Expr, pos parser.Pos, put func(Attr)) {
+func (s *scopeFiller) bind(sym Symbol, e parser.Expr, pos parser.Pos, put func(Attr)) {
 	if s.overrides {
 		put(Attr{sym, pos, thunkOf(e, s.env)})
 		return

@@ -15,7 +15,7 @@ func TestBuiltinNamesMatchNix224(t *testing.T) {
 	lay := oracle.MustLayout(t)
 	expr := `builtins.concatStringsSep "," (builtins.sort (a: b: a < b) (builtins.attrNames builtins))`
 	wantRaw := lay.EvalRaw(t, expr)
-	gotRaw := evalPkgsExprString(t, expr)
+	gotRaw := evalString(t, expr)
 	if wantRaw != gotRaw {
 		t.Fatalf("builtins attrNames mismatch\nnix=%q\ngo=%q", wantRaw, gotRaw)
 	}
@@ -49,7 +49,7 @@ func TestEveryBuiltinIsCompared(t *testing.T) {
 	for _, f := range files {
 		all.WriteString(read(f))
 	}
-	names := strings.Split(evalPkgsExprString(t, `builtins.concatStringsSep "," (builtins.attrNames builtins)`), ",")
+	names := strings.Split(evalString(t, `builtins.concatStringsSep "," (builtins.attrNames builtins)`), ",")
 	if len(names) < 100 {
 		t.Fatalf("only %d builtins", len(names))
 	}

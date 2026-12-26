@@ -8,15 +8,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 func narOf(t *testing.T, dir string) ([]byte, string) {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := DumpPathToWriter(&buf, dir); err != nil {
+	if err := store.DumpPath(&buf, dir); err != nil {
 		t.Fatal(err)
 	}
-	h, _, err := HashNARStream(bytes.NewReader(buf.Bytes()))
+	h, _, err := NarHashAndSize(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

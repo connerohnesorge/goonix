@@ -22,7 +22,7 @@ func TestCoerceAttrSetOutPath(t *testing.T) {
 		{DrvPath: "/nix/store/abc.drv", Output: "out"},
 	}, 0)
 	attrs := Attrs(&AttrSet{})
-	attrs.Attrs().put(Attr{Sym: ev.Intern.Intern("outPath"), Value: outPath})
+	attrs.Attrs().put(Attr{Sym: ev.Intern("outPath"), Value: outPath})
 	sv, err := ev.coerceToString(attrs, CoerceContext{Mode: CoerceString})
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestCoerceAttrSetOutPath(t *testing.T) {
 func TestCoerceAttrSetWithoutOutPathErrors(t *testing.T) {
 	ev := NewEvaluator()
 	attrs := Attrs(&AttrSet{})
-	attrs.Attrs().put(Attr{Sym: ev.Intern.Intern("x"), Value: Int(1)})
+	attrs.Attrs().put(Attr{Sym: ev.Intern("x"), Value: Int(1)})
 	_, err := ev.coerceToString(attrs, CoerceContext{Mode: CoerceString})
 	if err == nil {
 		t.Fatal("expected error")

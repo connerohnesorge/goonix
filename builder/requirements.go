@@ -15,14 +15,13 @@ import (
 	"strconv"
 	"strings"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/internal/nixconf"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // checkRequirements refuses a derivation that this machine cannot build the way
 // it asks for.
-func (b *Builder) checkRequirements(drvPath string, d *gonixdrv.Derivation) error {
+func (b *Builder) checkRequirements(drvPath string, d *store.Derivation) error {
 	settings, err := loadNixSettings()
 	if err != nil {
 		return err
@@ -172,7 +171,7 @@ func (s nixSettings) maxJobs() (int, error) {
 }
 
 // substitutesAllowed reports whether the outputs of d may come from a cache.
-func substitutesAllowed(drvPath string, d *gonixdrv.Derivation) (bool, error) {
+func substitutesAllowed(drvPath string, d *store.Derivation) (bool, error) {
 	allowed, err := boolAttr(drvPath, d, "allowSubstitutes", true)
 	if err != nil || allowed {
 		return allowed, err
@@ -185,7 +184,7 @@ func substitutesAllowed(drvPath string, d *gonixdrv.Derivation) (bool, error) {
 }
 
 // boolAttr is the boolean that d has for name.
-func boolAttr(drvPath string, d *gonixdrv.Derivation, name string, byDefault bool) (bool, error) {
+func boolAttr(drvPath string, d *store.Derivation, name string, byDefault bool) (bool, error) {
 	if d.Env["__json"] == "" {
 		v, ok := d.Env[name]
 		return ok && v == "1" || !ok && byDefault, nil

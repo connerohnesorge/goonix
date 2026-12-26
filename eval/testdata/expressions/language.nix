@@ -729,3 +729,167 @@ builtins.baseNameOf (builtins.filterSource (p: t: true) <nix/fetchurl.nix>)
 builtins.path { path = <nix/fetchurl.nix>; filter = p: t: true; }
 builtins.path { path = dirOf <nix/fetchurl.nix>; name = "x"; filter = p: t: builtins.trace p (p != "/derivation-internal.nix"); }
 builtins.path { path = <nix/fetchurl.nix>; sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; }
+# Found while evaluating nixpkgs.
+let stdenv = { cc = { isGNU = true; }; hasCC = true; }; stdenvNoCC = stdenv // { cc = null; hasCC = false; }; in stdenv.cc.isGNU
+let x = { a = builtins.throw "must not force deep"; }; in x.a
+let a = x; x = { b = 1; }; in a.b
+let self = rec { stdenv = { cc = { isGNU = true; }; }; pkgset = with self; rec { gccStdenv = if stdenv.cc.isGNU then stdenv else null; unused = builtins.throw "must not force unused"; }; }; in builtins.typeOf self.pkgset
+let s = { a = 1; b = builtins.throw "deep"; }; r = builtins.tryEval s; in r.success
+builtins.mapAttrs (n: v: 1) { a = 1; b = throw "forced"; }
+(builtins.mapAttrs (n: v: v + 1) { a = 1; b = throw "forced"; }).a
+(builtins.zipAttrsWith (n: vals: builtins.head vals) [ { a = 1; b = throw "forced"; } { a = 2; } ]).a
+(builtins.removeAttrs { a = 1; b = throw "forced"; } [ "c" ]).a
+(builtins.intersectAttrs { a = 1; b = throw "forced"; } { a = 2; c = 3; }).a
+builtins.getAttr "a" { a = 1; b = throw "forced"; }
+builtins.hasAttr "a" { a = 1; b = throw "forced"; }
+builtins.length (builtins.attrNames { a = 1; b = throw "forced"; })
+builtins.head (builtins.attrValues { a = 1; b = throw "forced"; })
+builtins.head (builtins.catAttrs "a" [ { a = 1; z = throw "forced"; } ])
+(builtins.listToAttrs [ { name = "a"; value = 1; } { name = "b"; value = throw "forced"; } ]).a
+builtins.head (builtins.map (x: x) [ 1 ( throw "forced" ) ])
+builtins.length (builtins.filter (x: true) [ { z = throw "forced"; } ])
+builtins.head (builtins.genList (i: i) 2)
+builtins.length [ 1 ( throw "forced" ) ]
+builtins.elemAt [ 1 ( throw "forced" ) ] 0
+builtins.head [ 1 ( throw "forced" ) ]
+builtins.length (builtins.tail [ 1 ( throw "forced" ) ])
+builtins.length (builtins.concatLists [ [ 1 ] [ ( throw "forced" ) ] ])
+builtins.any (x: x == 1) [ 1 ( throw "forced" ) ]
+builtins.length (builtins.attrNames (builtins.functionArgs (a: b: a)))
+builtins.addErrorContext "ctx" (if false then throw "forced" else 1)
+({ a = 1; b = throw "forced"; } // { c = 3; }).a
+({ a = 1; } // { b = throw "forced"; }).a
+{ a = 1; b = throw "forced"; } ? a
+({ a = 1; b = throw "forced"; }.c or 7)
+with { a = 1; z = throw "forced"; }; a
+let a = 1; z = throw "forced"; in { inherit a; }
+let a = 1; u = throw "forced"; in a
+rec { a = 1; b = a; u = throw "forced"; }.a
+let f = { a, b ? throw "forced" }: a; in f { a = 1; }
+[ 1 ] ++ (if false then [ ( throw "forced" ) ] else [ ])
+((self: with self; { probe = 1; z = throw "forced"; }) { }).probe
+let s = (self: with self; { a = f 1; f = x: x; z = throw "forced"; }) s; in s.a
+let f = self: with self; { got = callPackage 0; }; self = f self // { callPackage = x: x; z = throw "forced"; }; in self.got
+builtins.seq (throw "forced") 1
+builtins.toJSON (builtins.match "a|ab" "ab")
+builtins.toJSON (builtins.match "x*|xy" "xy")
+builtins.toJSON (builtins.split "a|ab" "xabx")
+builtins.toJSON (builtins.split "a*" "baaac")
+builtins.toJSON (builtins.match "(a)|(b)" "a")
+builtins.toJSON (builtins.match "(a)|(b)" "x")
+builtins.toString (builtins.match "a.b" "a\nb" != null)
+builtins.match "\d+" "x"
+builtins.match "\bword" "x"
+builtins.match "(?i)abc" "x"
+builtins.toString (with { map = 1; }; builtins.isInt map)
+builtins.hashString "sha256" "foo"
+builtins.hashString "md5" "foo"
+builtins.hashString "sha1" "foo"
+builtins.hashString "sha512" "foo"
+builtins.concatStringsSep "," (map (x: if builtins.isList x then "-" else x) (builtins.split "[^[:alnum:]+._?=-]+" "meson.patch?h=mingw-w64-xorgproto&id=7b817efc3144a50e6766817c4ca7242f8ce49307"))
+builtins.toString (builtins.match "[[:alnum:]+_?=-][[:alnum:]+._?=-]*" "meson.patch?h=mingw-w64-xorgproto&id=7b817efc3144a50e6766817c4ca7242f8ce49307" == null)
+builtins.toString (builtins.length (builtins.filter builtins.isString (builtins.split "\n" "a\nb\n\nc")))
+builtins.head (builtins.genList (i: if i == 0 then 1 else throw "forced") 3)
+let localSystem = { libc = "glibc"; }; overrides = self: super: { ${localSystem.libc} = 42; }; r = overrides { } { }; in { v = r.glibc; }
+let f = self: { x = self.y; y = 1; }; self = f self // { }; in self.x
+rec { a = b + 1; b = 10; }
+let outer = { id = "ok"; }; applied = ({ x }: x.id) { x = outer; }; in applied
+(builtins.parseDrvName "gcc-13.3.0").name + "|" + (builtins.parseDrvName "gcc-13.3.0").version
+(builtins.parseDrvName "gcc-unwrapped-13.3.0").name
+(builtins.parseDrvName "xgcc-13.3.0").name
+toString (map (s: with builtins.parseDrvName s; "${name}|${version}") [ "foo-bar-1.0-2" "foo-1-bar" "a/b-1" "foo-1.0.drv" "foo-" "-1" "a--b" "a-_b" "a-[b" "" ])
+(builtins.parseDrvName "gcc").name
+builtins.substring 0 3 "gcc"
+builtins.substring 0 (-1) "gcc"
+builtins.substring 0 99 "gcc"
+builtins.substring 1 (-1) "gcc"
+builtins.throw "msg"
+throw "msg"
+let lib = { throwIfNot = cond: msg: if cond then x: x else throw msg; }; inherit (lib) throwIfNot; in throwIfNot true "fail" (x: x) 42
+let lib = { recurseIntoAttrs = x: x // { tag = "fn"; }; }; pkgs = { lib = { recurseIntoAttrs = x: x // { tag = "wrong"; }; }; }; in (with pkgs; { inherit (lib) recurseIntoAttrs; }).recurseIntoAttrs { a = 1; }
+let execFormats = { macho = { }; elf = { }; }; kernelFamilies = { bsd = { }; darwin = { }; }; inherit (execFormats) macho elf; inherit (kernelFamilies) bsd darwin; setTypes = type: builtins.mapAttrs (name: value: value); in (setTypes null { macos = { execFormat = macho; families = { inherit darwin; }; }; }).macos.families
+let inherit ({ darwin = true; }) darwin; in { f = { inherit darwin; }; }.f
+let execFormats = { macho = { }; elf = { }; }; kernelFamilies = { bsd = { }; darwin = { }; }; inherit (execFormats) macho elf; inherit (kernelFamilies) bsd darwin; setTypes = t: attrs: attrs; in (setTypes null { macos = { execFormat = macho; families = { inherit darwin; }; }; }).macos.families
+let parsed = { ok = true; inner = parsed.ok; }; in parsed.inner
+1 + 2
+builtins.toString 42
+builtins.hasAttr "nixVersion" builtins
+if builtins ? nixVersion then "yes" else "no"
+builtins.toString (builtins.compareVersions "2.0" "1.9")
+builtins.toJSON (builtins.splitVersion "1.2.3-rc1")
+let fix' = f: let x = f x // { tag = "ok"; }; in x; f = self: { n = if self ? tag then 1 else 0; }; in (fix' f).tag
+let lib = { fix = f: let x = f x; in x; }; val = lib.fix (self: { inherit (self.t) a; t = { a = 1; }; }); in val.a
+builtins.toJSON (builtins.listToAttrs [ { name = "a"; value = 1; } { name = "a"; value = 2; } { name = "a"; } ])
+toString (builtins.attrNames (builtins.listToAttrs [ { name = { }; value = 1; } ]))
+let out = builtins.mapAttrs (n: v: v + 1) { a = 1; b = throw "unused"; }; in out.a
+let kernelFamilies = { darwin = { }; }; in rec { kernels = let inherit (kernelFamilies) darwin; in { macos = { families = { inherit darwin; }; }; } // { darwin = kernels.macos; }; }
+let kernelFamilies = { darwin = { }; }; types = { openKernel.check = x: builtins.isAttrs x.families; }; setTypes = type: builtins.mapAttrs (name: value: assert type.check value; ({ inherit name; } // value)); in builtins.length (builtins.attrValues ( (rec { kernels = let inherit (kernelFamilies) darwin; in setTypes types.openKernel { macos = { families = { inherit darwin; }; }; linux = { families = { }; }; } // { darwin = kernels.macos; }; }).kernels ))
+let kernelFamilies = { darwin = { }; }; types = { openKernel.check = x: builtins.isAttrs x.families; }; setTypes = type: builtins.mapAttrs (name: value: assert type.check value; ({ inherit name; } // value)); in rec { kernels = let inherit (kernelFamilies) darwin; in setTypes types.openKernel { macos = { families = { inherit darwin; }; }; } // { darwin = kernels.macos; }; }
+let kernelFamilies = { darwin = { }; }; setTypes = t: builtins.mapAttrs (n: v: v); in rec { kernels = let inherit (kernelFamilies) darwin; in setTypes null { macos = { families = { inherit darwin; }; }; } // { darwin = kernels.macos; }; }
+let kernelFamilies = { darwin = { }; }; in builtins.length (builtins.attrValues ( (let inherit (kernelFamilies) darwin; in rec { kernels = { macos = { families = { inherit darwin; }; }; } // { darwin = kernels.macos; }; } ).kernels ))
+"$${a}"
+"$$$${a}"
+let a = "A"; in "$$${a}"
+let a.b = 1; a.c = 2; in a
+let a = { x = 1; }; a.y = 2; in a
+{ a = { x = 1; }; a = { y = 2; }; }
+{ "" = 1; }
+{ a = 1; a = 2; }
+let a = 1; in { inherit a; a = 2; }
+let x = "a"; ${x} = 1; in 1
+let sub = a: b: 42; in 5 - 3
+let __sub = a: b: 7; in 5 - 3
+with { fetchurl = "W"; }; fetchurl
+with { map = "W"; }; builtins.isFunction map
+__length [ 1 2 ]
+let lib = 5; in let inherit lib; in lib
+[ (false -> true -> false) (true -> false -> false) ]
+[ (1 + 0.5) (0.1 + 0.2) (1 + 2 + 3.5) ]
+null + 1
+[ (2 / 2.0) (7.0 / 2) (builtins.div 7 2.0) (7 / 2) ]
+[ (1 == 1.0) ([ 1 ] == [ 1.0 ]) ({ a = 1; } == { a = 1.0; }) ]
+let mk = x: { type = "derivation"; outPath = "/nix/store/x"; } // x; in [ (mk { foo = 1; } == mk { foo = 2; }) (mk { } == { type = "derivation"; outPath = "/nix/store/y"; }) ]
+(builtins.mapAttrs (n: v: { x = v; }) { etc = { "f-${throw "forced"}" = 1; }; }).etc ? x
+builtins.zipAttrsWith (n: vs: builtins.length vs) [ { a = throw "x"; } { a = 1; } ]
+builtins.addErrorContext (throw "message forced") 1
+builtins.addErrorContext "while testing" (throw "boom")
+builtins.functionArgs (name: conf: 1)
+builtins.functionArgs ({ a, b ? 1 }: 1)
+builtins.functionArgs { __functor = s: x: 1; }
+[ (let true = 1; in true) (let null = 2; in null) (with { true = 4; }; true) ]
+1 == 1 == true
+1 < 2 < 3
+1 < 2 == true
+import ("./" + "b.nix")
+"a" + [ "q" (1 + 1) ]
+{ a = 1; b = [ 2 ]; } + 1
+"${builtins.map}"
+{ a = "x > y < z & w"; }
+let r = { ${if false then "CC" else null} = "gcc -m64"; other = 1; }; in { names = builtins.attrNames r; }
+let isDarwin = p: false; isLinux = p: true; mk = args: let parsed = { vendor = if isDarwin parsed then 1 else if isLinux parsed then 2 else 0; }; in parsed.vendor; in mk { cpu = "x"; kernel = "linux"; }
+let mkSystem = x: x; mk = { cpu, vendor ? assert false; null, kernel }@args: let parsed = { ok = true; }; in mkSystem parsed; in mk { cpu = "x"; kernel = "linux"; }
+let mkSystem = x: x; mk = { cpu, kernel }@args: let parsed = { ok = true; }; in mkSystem parsed; in mk { cpu = "x"; kernel = "linux"; }
+let mkSystem = x: x; mk = args: let parsed = { ok = true; }; in mkSystem parsed; in mk { cpu = "x"; kernel = "linux"; }
+let f = self: with self; { got = callPackage; }; self = f self // { callPackage = 7; }; in self.got
+let f = elemType: rec { nestedTypes.elemType = elemType; }; in (f "ok").nestedTypes.elemType
+toString ({}.missing or 123)
+toString ({ a = null; }.a or 456)
+toString (let f = k: { "1" = 10; }.${k} or "99"; in f "2")
+let mkSystem = x: x; mkSystemFromSkeleton = { cpu, kernel, }@args: let getCpu = name: name; parsed = { cpu = getCpu args.cpu; vendor = if false then null else parsed; }; in mkSystem parsed; in mkSystemFromSkeleton { cpu = "x"; kernel = "linux"; }
+builtins.toString (builtins.length (builtins.attrNames (builtins.getContext (builtins.placeholder "out"))))
+{ system = "x86_64-linux"; }.isLinux
+let a = { "2" = "ok"; }; in a.${toString 2}
+let f = { a, b ? (throw "default forced") }: if a ? b then "has" else "no"; in f { a = { x = 1; }; }
+let f = a: b: { va = a; vb = b; }; in builtins.typeOf (f "A")
+let length = list: builtins.length list; take = n: list: if n <= 0 then [ ] else if n >= length list then list else builtins.genList (i: builtins.elemAt list i) n; init = list: assert length list > 0; take (length list - 1) list; last = list: builtins.elemAt list (length list - 1); lib = { inherit init last; }; bootStages = [ { stage = 0; } { stage = 1; } (somePrev: somePrev // { stage = 2; }) ]; extended = lib.init bootStages ++ [ (somePrev: lib.last bootStages somePrev // { allowCustomOverrides = true; }) ]; in length extended
+builtins.toString (let a = { x = 1; }; b = { x = 2; }; in with a; with b; x)
+builtins.toString (with { x = 1; }; let x = 2; in with { x = 3; }; x)
+builtins.toString ((p: with p; { y = with { y = 5; }; y; }) { y = 9; }).y
+builtins.toString (let f = s: with s; { z = with { z = 1; }; z; }; in (f { z = 7; }).z)
+let f = self: with self; { x = callPackage; }; self = f self // { callPackage = 42; }; in self.x
+let pkg = { lib }: self: with self; { font = callPackage; }; step1 = pkg { lib = { }; }; self = step1 self // { callPackage = 99; }; in self.font
+let fix = f: let x = f x; in x; in builtins.intersectAttrs { a = 1; } (fix (self: self // { a = 2; }))
+map builtins.placeholder [ "out" "dev" "" ]
+https://example.com/pkg?rev=abc&format=tar
+"https://example.com/bar?x=1&y=2"
+baseNameOf "https://aur.archlinux.org/cgit/aur.git/plain/meson.patch?h=mingw-w64-xorgproto&id=7b817efc3144a50e6766817c4ca7242f8ce49307"

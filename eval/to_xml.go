@@ -173,7 +173,7 @@ func (p *xmlPrinter) set(set *Value) error {
 	var attrs []xmlAttr
 	var drvPath string
 	for _, name := range []string{"drvPath", "outPath"} {
-		b := set.Attrs().Get(p.ev.Intern.Intern(name))
+		b := set.Attrs().Get(p.ev.Intern(name))
 		if b == nil {
 			continue
 		}
@@ -207,7 +207,7 @@ func (p *xmlPrinter) attrs(set *Value) error {
 	}
 	defer leave()
 	for _, name := range attrNames(p.ev, set) {
-		b := set.Attrs().Get(p.ev.Intern.Intern(name))
+		b := set.Attrs().Get(p.ev.Intern(name))
 		done := p.open("attr", p.position(b.Pos, xmlAttr{"name", name})...)
 		err := p.value(b.Value)
 		done()
@@ -263,7 +263,7 @@ func attrNames(ev *Evaluator, set *Value) []string {
 	}
 	keys := make([]string, 0, set.Attrs().Len())
 	for _, a := range set.Attrs().All() {
-		keys = append(keys, ev.Intern.Lookup(a.Sym))
+		keys = append(keys, ev.symbolName(a.Sym))
 	}
 	sort.Strings(keys)
 	return keys

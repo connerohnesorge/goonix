@@ -18,19 +18,13 @@ func FuzzReadDerivation(f *testing.F) {
 		if err != nil {
 			return
 		}
-		var one, two bytes.Buffer
-		if err := WriteDerivationForHash(&one, d, false, nil); err != nil {
-			return
-		}
-		again, err := ReadDerivation(bytes.NewReader(one.Bytes()))
+		one := ATerm(d)
+		again, err := ReadDerivation(bytes.NewReader(one))
 		if err != nil {
-			t.Fatalf("%q writes as %q, which does not read: %v", in, one.Bytes(), err)
+			t.Fatalf("%q writes as %q, which does not read: %v", in, one, err)
 		}
-		if err := WriteDerivationForHash(&two, again, false, nil); err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(one.Bytes(), two.Bytes()) {
-			t.Fatalf("%q writes as %q and then as %q", in, one.Bytes(), two.Bytes())
+		if two := ATerm(again); !bytes.Equal(one, two) {
+			t.Fatalf("%q writes as %q and then as %q", in, one, two)
 		}
 	})
 }

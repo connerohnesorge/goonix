@@ -185,7 +185,7 @@ func realiseStructuredErr(t *testing.T, storeRoot, expr string) string {
 		"--store", oracle.LocalStoreURI(storeRoot),
 		"-E", expr,
 	)...)
-	inst.Env = lay.HermeticEnv()
+	inst.Env = oracle.HermeticEnv()
 	if out, err := inst.CombinedOutput(); err != nil {
 		t.Fatalf("nix-instantiate: %v\n%s", err, out)
 	}
@@ -217,7 +217,7 @@ func realiseStructuredEnv(t *testing.T, storeRoot, expr string, env ...string) s
 		"--store", oracle.LocalStoreURI(storeRoot),
 		"-E", expr,
 	)...)
-	inst.Env = lay.HermeticEnv()
+	inst.Env = oracle.HermeticEnv()
 	if out, err := inst.CombinedOutput(); err != nil {
 		t.Fatalf("nix-instantiate: %v\n%s", err, out)
 	}

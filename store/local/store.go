@@ -8,8 +8,10 @@ package local
 import (
 	"bytes"
 	"database/sql"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/place"
@@ -115,16 +117,10 @@ func (s *Store) addMissingColumns() error {
 	return nil
 }
 
-// WriteDerivation writes a .drv file using store computation helpers.
-func (s *Store) WriteDerivation(content []byte, drvPath string) error {
-	d, err := store.ReadDerivation(bytes.NewReader(content))
-	if err != nil {
-		return err
-	}
-	refs := append([]string(nil), d.InputSources...)
-	for in := range d.InputDerivations {
-		refs = append(refs, in)
-	}
+// WriteDerivation writes the derivation d, whose path is drvPath.
+func (s *Store) WriteDerivation(drvPath string, d *store.Derivation) error {
+	content := store.ATerm(d)
+	refs := slices.AppendSeq(slices.Clone(d.InputSources), maps.Keys(d.InputDerivations))
 	phys := PhysicalPath(s.Root, drvPath)
 	// The path names the content, so nothing is left to do for a file that is
 	// valid and as it should be. Older stores did not record the hash.

@@ -32,7 +32,7 @@ func (ev *Evaluator) hostPath(p string) string {
 	if kept := ev.keptPath(p); kept != p {
 		return kept
 	}
-	if phys := ev.physicalStorePath(p); phys != p {
+	if phys := ev.store.physical(p); phys != p {
 		if _, err := os.Lstat(phys); err == nil {
 			return phys
 		}

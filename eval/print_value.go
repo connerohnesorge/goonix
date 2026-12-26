@@ -179,7 +179,7 @@ func (p *valuePrinter) set(v *Value, depth int) {
 			break
 		}
 		p.out.WriteString(parser.QuoteAttrName(name) + " = ")
-		p.print(v.Attrs().Get(p.ev.Intern.Intern(name)).Value, depth+1)
+		p.print(v.Attrs().Get(p.ev.Intern(name)).Value, depth+1)
 		p.out.WriteString("; ")
 		p.attrs++
 	}
@@ -222,7 +222,7 @@ func (p *valuePrinter) function(v *Value) {
 func (ev *Evaluator) sortedNames(set *AttrSet) []string {
 	names := make([]string, 0, set.Len())
 	for _, a := range set.All() {
-		names = append(names, ev.Intern.Lookup(a.Sym))
+		names = append(names, ev.symbolName(a.Sym))
 	}
 	sort.Strings(names)
 	return names

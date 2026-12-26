@@ -14,7 +14,7 @@ import (
 // cmdEval is nix-instantiate --eval.
 func cmdEval(args []string) error {
 	var strict, noLocation, readWrite bool
-	var output string
+	var output, storeRoot string
 	kind := func(name string) flagSpec {
 		return flagSpec{0, func([]string) error { output = name; return nil }}
 	}
@@ -22,6 +22,7 @@ func cmdEval(args []string) error {
 		"--strict":          boolFlag(&strict),
 		"--no-location":     boolFlag(&noLocation),
 		"--read-write-mode": boolFlag(&readWrite),
+		"--store":           stringFlag(&storeRoot),
 		// The last one counts, as in Nix.
 		"--json": kind("json"),
 		"--xml":  kind("xml"),
@@ -30,11 +31,7 @@ func cmdEval(args []string) error {
 	if err != nil {
 		return err
 	}
-	var eff eval.Effects = eval.IOEffects{}
-	if !readWrite {
-		eff = eval.ReadOnlyEffects{Effects: eff}
-	}
-	ev, err := a.configure(eval.NewEvaluator().WithEffects(eff))
+	ev, err := a.configure(eval.NewEvaluator().WithStore(eval.Store{Root: storeRoot, ReadOnly: !readWrite}))
 	if err != nil {
 		return err
 	}

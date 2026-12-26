@@ -7,11 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -45,9 +41,9 @@ func TestBuildChainQuotedArgsMatchesNixBuild(t *testing.T) {
 	]; }`
 
 	lay := oracle.MustLayout(t)
-	wantBottom := lay.EvalStrictOutPath(t, bottomAttrs)
+	wantBottom := lay.EvalRaw(t, `(builtins.derivationStrict `+bottomAttrs+`).out`)
 	wantTop := lay.EvalRaw(t, `(`+topAttrs+`).out`)
-	wantEnv := lay.EvalStrictOutPath(t, envAttrs)
+	wantEnv := lay.EvalRaw(t, `(builtins.derivationStrict `+envAttrs+`).out`)
 
 	goRoot := t.TempDir()
 	st, err := local.OpenStore(goRoot)
@@ -75,9 +71,9 @@ func TestBuildChainQuotedArgsMatchesNixBuild(t *testing.T) {
 		got      string
 		buildNix func(root string) string
 	}{
-		{"bottom", wantBottom, goBottom, func(r string) string { return oracle.NixBuildDerivation(t, r, bottomAttrs) }},
+		{"bottom", wantBottom, goBottom, func(r string) string { return oracle.NixBuildExpr(t, r, "derivation "+bottomAttrs) }},
 		{"top", wantTop, goTop, func(r string) string { return oracle.NixBuildExpr(t, r, topBuildExpr(bottomAttrs)) }},
-		{"env", wantEnv, goEnv, func(r string) string { return oracle.NixBuildDerivation(t, r, envAttrs) }},
+		{"env", wantEnv, goEnv, func(r string) string { return oracle.NixBuildExpr(t, r, "derivation "+envAttrs) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.got != tc.want {
@@ -105,70 +101,6 @@ func topBuildExpr(bottomAttrs string) string {
 	}`
 }
 
-func buildStrictEval(t *testing.T, st *local.Store, expr string) (string, error) {
-	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(storeEffects(st))
-	parsed, err := parser.ParseString(expr)
-	if err != nil {
-		return "", err
-	}
-	val, err := ev.EvalWithBuiltins(parsed)
-	if err != nil {
-		return "", err
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		return "", err
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		return "", err
-	}
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return "", errNotRegistered
-	}
-	if err := writeRegisteredClosure(st, ev, drvPath, map[string]bool{}); err != nil {
-		return "", err
-	}
-	outs, err := store.LogicalOutputPaths(gd)
-	if err != nil {
-		return "", err
-	}
-	b := &builder.Builder{Store: st, Config: builder.Config{AllowRelocated: true}}
-	if err := b.BuildRealisation(drvPath); err != nil {
-		return "", err
-	}
-	return outs["out"], nil
-}
-
-func writeRegisteredClosure(st *local.Store, ev *eval.Evaluator, drvPath string, seen map[string]bool) error {
-	if seen[drvPath] {
-		return nil
-	}
-	seen[drvPath] = true
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return errNotRegistered
-	}
-	for dep := range gd.InputDerivations {
-		if err := writeRegisteredClosure(st, ev, dep, seen); err != nil {
-			return err
-		}
-	}
-	var buf bytes.Buffer
-	if err := store.WriteDerivation(&buf, gd); err != nil {
-		return err
-	}
-	return st.WriteDerivation(buf.Bytes(), drvPath)
-}
-
-var errNotRegistered = evalErrMsg("derivation not registered")
-
-type evalErrMsg string
-
-func (e evalErrMsg) Error() string { return string(e) }
-
 func compareNarDump(t *testing.T, nixStoreRoot, nixOut, goStoreRoot, goOut string) {
 	t.Helper()
 	goPhys := local.PhysicalPath(goStoreRoot, goOut)
@@ -195,48 +127,15 @@ func compareNarDump(t *testing.T, nixStoreRoot, nixOut, goStoreRoot, goOut strin
 		}
 		return
 	}
-	nixDump, err := exec.Command("nix-store", "--store", oracle.LocalStoreURI(nixStoreRoot), "--dump", nixOut).Output()
-	if err != nil {
-		t.Fatalf("nix-store --dump nix: %v", err)
-	}
-	goDump, err := exec.Command("nix-store", "--dump", goPhys).Output()
-	if err != nil {
-		t.Fatalf("nix-store --dump go: %v", err)
-	}
-	wantHash, _, err := local.HashNARStream(bytes.NewReader(nixDump))
+	wantHash, _, err := local.NarHashAndSize(nixPhys)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotHash, _, err := local.HashNARStream(bytes.NewReader(goDump))
+	gotHash, _, err := local.NarHashAndSize(goPhys)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotHash != wantHash {
 		t.Fatalf("NAR hash go=%s nix=%s", gotHash, wantHash)
 	}
-}
-
-// storeEffects lets an evaluation add files to st, and not to the host's store.
-func storeEffects(st *local.Store) eval.ChrootIOEffects {
-	return eval.ChrootIOEffects{PhysRoot: st.Root, Place: func(p string, produce func() error) error {
-		if ok, err := st.HasPath(p); err != nil || ok {
-			return err
-		}
-		if err := produce(); err != nil {
-			return err
-		}
-		phys := local.PhysicalPath(st.Root, p)
-		if err := local.MakeReadOnly(phys); err != nil {
-			return err
-		}
-		narHash, narSize, err := local.NarHashAndSize(phys)
-		if err != nil {
-			return err
-		}
-		refs, err := st.ScanPathReferences(p)
-		if err != nil {
-			return err
-		}
-		return st.RegisterValidPath(p, narHash, narSize, refs)
-	}}
 }

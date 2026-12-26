@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package store wraps github.com/nix-community/go-nix for pure store-path
-// computation (hashes, NAR serialization, derivations, store paths).
-//
-// We reuse go-nix as a library for nixbase32, nixhash, nar, derivation, and
-// storepath. SQLite-backed persistence in go-nix is intentionally not used;
-// goonix will grow its own store interface later.
+// Package store computes store paths, and reads and writes derivations and NARs.
+// It changes no files. For hashes, base 32 and the types of derivations and NAR
+// entries it uses github.com/nix-community/go-nix.
 package store

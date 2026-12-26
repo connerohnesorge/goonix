@@ -66,13 +66,13 @@ func TestGitFlakeDirAndSubmodulesMatchNix(t *testing.T) {
 	}
 	for _, expr := range exprs {
 		want := lay.EvalRaw(t, expr)
-		got := evalPkgsExprString(t, expr)
+		got := evalString(t, expr)
 		if got != want {
 			t.Fatalf("%s\nnix=%s\ngo=%s", expr, want, got)
 		}
 	}
-	withSub := evalPkgsExprString(t, `let t = builtins.fetchTree "`+url+`?submodules=1"; in t.narHash`)
-	without := evalPkgsExprString(t, `let t = builtins.fetchTree "`+url+`"; in t.narHash`)
+	withSub := evalString(t, `let t = builtins.fetchTree "`+url+`?submodules=1"; in t.narHash`)
+	without := evalString(t, `let t = builtins.fetchTree "`+url+`"; in t.narHash`)
 	if withSub == without {
 		t.Fatal("submodules=1 did not change the tree")
 	}

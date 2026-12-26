@@ -89,18 +89,18 @@ func TestDrvDiffFindsTheDifference(t *testing.T) {
 	other := writeNix(t, strings.Replace(twoDrvsNix, "text", "changed", 1))
 	drvPath := strings.TrimSpace(r.run("nix-instantiate", file))
 	same := r.run(r.bin, "drv-diff", "--go-eval", file, "--nix-drv", drvPath)
-	if !strings.HasPrefix(same, "no field mismatch") || strings.Contains(same, "first byte mismatch") {
+	if same != "no difference\n" {
 		t.Errorf("the same derivations give\n%s", same)
 	}
 	diff := r.run(r.bin, "drv-diff", "--go-eval", other, "--nix-instantiate", file)
 	// The input differs, and the top only because of it.
-	for _, s := range []string{`logical="dep"`, "env.changed", "env.text", "first byte mismatch"} {
+	for _, s := range []string{"-dep.drv", "env.changed", "env.text", "output.out"} {
 		if !strings.Contains(diff, s) {
 			t.Errorf("no %q in\n%s", s, diff)
 		}
 	}
-	if n := strings.Count(diff, "first byte mismatch"); n != 1 {
-		t.Errorf("the mismatch is there %d times:\n%s", n, diff)
+	if strings.Contains(diff, "-top.drv") {
+		t.Errorf("the top derivation is in\n%s", diff)
 	}
 }
 

@@ -39,13 +39,3 @@ func NixpkgsPath(t *testing.T) string {
 	}
 	return p
 }
-
-// NixLibPath returns testdata/nixpkgs/lib/default.nix or skips.
-func NixLibPath(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join(NixpkgsPath(t), "lib", "default.nix")
-	if _, err := os.Stat(p); err != nil {
-		t.Skip("testdata/nixpkgs/lib not present")
-	}
-	return p
-}

@@ -17,16 +17,16 @@ import (
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/internal/testutil"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
 // TestExpressionsMatchNix evaluates every line of testdata/expressions/*.nix
 // with goonix and with Nix. Both must give the same value, or fail with the
-// same words. DIR stands for a directory with some files.
+// same words. DIR stands for a directory with some files, NIXPKGS for nixpkgs.
 func TestExpressionsMatchNix(t *testing.T) {
 	oracle.RequireNix224(t)
-	t.Setenv("GOONIX_CHROOT_PHYS", "") // the other tests write to one
-	dir := expressionFiles(t)
+	paths := strings.NewReplacer("DIR", expressionFiles(t), "NIXPKGS", testutil.NixpkgsPath(t))
 	files, err := filepath.Glob("testdata/expressions/*.nix")
 	if err != nil || len(files) == 0 {
 		t.Fatal("no expressions", err)
@@ -42,7 +42,7 @@ func TestExpressionsMatchNix(t *testing.T) {
 			slots := make(chan struct{}, runtime.NumCPU())
 			in := bufio.NewScanner(f)
 			for in.Scan() {
-				src := strings.ReplaceAll(in.Text(), "DIR", dir)
+				src := paths.Replace(in.Text())
 				if src == "" || strings.HasPrefix(src, "#") {
 					continue
 				}
@@ -50,7 +50,7 @@ func TestExpressionsMatchNix(t *testing.T) {
 				slots <- struct{}{}
 				go func() {
 					defer func() { <-slots; wg.Done() }()
-					if got, want := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}), nixResult(src); got != want {
+					if got, want := goonixResult(src, eval.Store{ReadOnly: true}), nixResult(src); got != want {
 						t.Errorf("%s\ngoonix %s\nNix    %s", src, got, want)
 					}
 				}()
@@ -81,6 +81,7 @@ func expressionFiles(t *testing.T) string {
 		"sub/default.nix": "./.",
 		"sub/real/x.nix":  "../y.nix",
 		"a.drv":           "",
+		"interp.nix":      `let s = "a ${./file}"; in { inherit s; context = builtins.getContext s; }`,
 	} {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -107,8 +108,8 @@ func expressionFiles(t *testing.T) string {
 	return dir
 }
 
-func goonixResult(src string, effects eval.Effects) string {
-	return evalResult(eval.NewEvaluator().WithEffects(effects), src)
+func goonixResult(src string, st eval.Store) string {
+	return evalResult(eval.NewEvaluator().WithStore(st), src)
 }
 
 func evalResult(ev *eval.Evaluator, src string) string {

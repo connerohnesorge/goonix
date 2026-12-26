@@ -6,6 +6,7 @@ package local_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/store/local"
 	gonixnar "github.com/nix-community/go-nix/pkg/nar"
+	"github.com/nix-community/go-nix/pkg/nixbase32"
 )
 
 func TestNarHashMatchesGoNixDump(t *testing.T) {
@@ -34,10 +36,8 @@ func TestNarHashMatchesGoNixDump(t *testing.T) {
 	if err := gonixnar.DumpPath(&buf, sub); err != nil {
 		t.Fatal(err)
 	}
-	want, _, err := local.HashNARStream(bytes.NewReader(buf.Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	sum := sha256.Sum256(buf.Bytes())
+	want := nixbase32.EncodeToString(sum[:])
 	if got != want {
 		t.Fatalf("hash goonix=%s go-nix=%s", got, want)
 	}
@@ -88,11 +88,9 @@ func TestNarHashMatchesNixStoreDump(t *testing.T) {
 	if err != nil {
 		t.Fatalf("nix-store --dump: %v", err)
 	}
-	want, _, err := local.HashNARStream(bytes.NewReader(out))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _, err := local.FlatNarHashAndSize(p)
+	sum := sha256.Sum256(out)
+	want := nixbase32.EncodeToString(sum[:])
+	got, _, err := local.NarHashAndSize(p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,16 +1,12 @@
 package builder_test
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
@@ -125,40 +121,6 @@ func TestBuildWithoutAllowRelocatedUsesLogicalStore(t *testing.T) {
 	}
 }
 
-func realiseAttrs(t *testing.T, st *local.Store, attrs string, allowRelocated bool) error {
-	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	expr, err := parser.ParseString(`builtins.derivationStrict ` + attrs)
-	if err != nil {
-		return err
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		return err
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		return err
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		return err
-	}
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return errNotRegistered
-	}
-	var buf bytes.Buffer
-	if err := store.WriteDerivation(&buf, gd); err != nil {
-		return err
-	}
-	if err := st.WriteDerivation(buf.Bytes(), drvPath); err != nil {
-		return err
-	}
-	b := &builder.Builder{Store: st, Config: builder.Config{AllowRelocated: allowRelocated}}
-	return b.BuildRealisation(drvPath)
-}
-
 func TestBuildWithoutMkdirOutFailsLikeNix(t *testing.T) {
 	if _, err := exec.LookPath("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
@@ -184,37 +146,7 @@ func TestBuildWithoutMkdirOutFailsLikeNix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	expr, err := parser.ParseString(`builtins.derivationStrict ` + attrs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		t.Fatal(err)
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	av, _ := parser.ParseString(attrs)
-	attrsV, _ := ev.EvalWithBuiltins(av)
-	attrsV, _ = ev.ForceValue(attrsV)
-	drv, _ := ev.AttrsToDerivation(attrsV)
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	_ = eval.PrepareDerivationPaths(ev, cfg, drv)
-	var buf bytes.Buffer
-	aterm, _ := eval.SerializeDerivation(cfg, drv)
-	buf.Write(aterm)
-	_ = st.WriteDerivation(buf.Bytes(), drvPath)
-
-	b := &builder.Builder{Store: st, Config: builder.Config{AllowRelocated: true}}
-	err = b.BuildRealisation(drvPath)
-	if err == nil {
+	if err := realiseAttrs(t, st, attrs, true); err == nil {
 		t.Fatal("goonix build succeeded without mkdir $out (expected failure)")
 	}
 }

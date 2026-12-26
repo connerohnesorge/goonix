@@ -120,15 +120,13 @@ func TestGoNixAgainstGoldens(t *testing.T) {
 		Outputs: map[string]*derivation.Output{"out": {Path: "/nix/store/0c4d8f5d9aqlyqgvlm0aqs0hmqvd4x5r-q"}},
 		Builder: "/bin/sh", Platform: "x86_64-linux", Arguments: []string{`"`}, Env: map[string]string{"name": "q"},
 	}
-	var ours, theirs bytes.Buffer
-	if err := store.WriteDerivation(&ours, quoted); err != nil {
-		t.Fatal(err)
-	}
+	ours := string(store.ATerm(quoted))
+	var theirs bytes.Buffer
 	if err := quoted.WriteDerivation(&theirs); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ours.String(), `["\""]`) || !strings.Contains(theirs.String(), `["""]`) {
-		t.Errorf("a quote in an argument: goonix\n%s\ngo-nix\n%s", &ours, &theirs)
+	if !strings.Contains(ours, `["\""]`) || !strings.Contains(theirs.String(), `["""]`) {
+		t.Errorf("a quote in an argument: goonix\n%s\ngo-nix\n%s", ours, &theirs)
 	}
 
 	if runtime.GOOS != "darwin" { // where the files A and a of one tree are the same

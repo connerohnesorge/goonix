@@ -47,7 +47,7 @@ func TestManyDownloads(t *testing.T) {
 	if err := store.DumpPath(&nar, src); err != nil {
 		t.Fatal(err)
 	}
-	hash, size, err := local.HashNARStream(bytes.NewReader(nar.Bytes()))
+	hash, size, err := local.NarHashAndSize(src)
 	if err != nil {
 		t.Fatal(err)
 	}

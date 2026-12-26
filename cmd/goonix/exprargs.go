@@ -237,7 +237,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 			}
 			values[name] = ev.LazyExpr(e)
 		}
-		ev.Intern.Intern(name) // before the names in the next one
+		ev.Intern(name) // before the names in the next one
 	}
 	auto := ev.AttrsOf(values)
 
@@ -285,7 +285,7 @@ func evalSource(ev *eval.Evaluator, src string) (*eval.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ev.EvalWithBuiltins(e)
+	return ev.Eval(e)
 }
 
 // evalFile evaluates a file argument, which may be a <lookup/path>.

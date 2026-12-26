@@ -44,11 +44,6 @@ func (c Config) LogicalStoreDir() string {
 	return c.storeDir()
 }
 
-// ParseRelative parses the `hash-name` portion of a store path.
-func ParseRelative(s string) (*storepath.StorePath, error) {
-	return storepath.FromString(s)
-}
-
 // ParseAbsolute parses a full store path, validating the configured prefix.
 func (c Config) ParseAbsolute(abs string) (*storepath.StorePath, error) {
 	base, ok := strings.CutPrefix(abs, c.storeDir()+"/")

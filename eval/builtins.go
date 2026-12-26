@@ -44,7 +44,7 @@ func allBuiltins() []*Builtin {
 		{Name: "nixVersion", Fn: constant(Str(nixversion.Version, 0))},
 		{Name: "null", Fn: constant(Null())},
 		{Name: "storeDir", Fn: func(ev *Evaluator, pos parser.Pos, _ []*Value) (*Value, error) {
-			return Str(ev.Effects.StoreDir(), pos), nil
+			return Str(ev.store.dir(), pos), nil
 		}},
 		{Name: "true", Fn: constant(Bool(true))},
 
@@ -180,7 +180,7 @@ func (ev *Evaluator) BuiltinAttrSet() *Value {
 	}
 	set := Attrs(&AttrSet{})
 	put := func(name string, v *Value) {
-		set.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v})
+		set.Attrs().put(Attr{Sym: ev.Intern(name), Value: v})
 	}
 	put("builtins", set)
 	for name, b := range ev.Builtins {

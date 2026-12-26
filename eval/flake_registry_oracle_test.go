@@ -82,29 +82,29 @@ func TestFlakeRegistryResolvesLikeNix(t *testing.T) {
 	}
 	for _, expr := range cases {
 		want := nixEvalRegistry(t, expr)
-		got := evalPkgsExprString(t, expr)
+		got := evalString(t, expr)
 		if got != want {
 			t.Fatalf("%s\ngo=%s\nnix=%s", expr, got, want)
 		}
 	}
 	// User registry wins over system and global, so foo is flake A.
-	directA := evalPkgsExprString(t, `let t = builtins.fetchTree { type = "path"; path = "`+flakeA+`"; }; in "${t.outPath} ${t.narHash}"`)
-	foo := evalPkgsExprString(t, `let t = builtins.fetchTree "flake:foo"; in "${t.outPath} ${t.narHash}"`)
+	directA := evalString(t, `let t = builtins.fetchTree { type = "path"; path = "`+flakeA+`"; }; in "${t.outPath} ${t.narHash}"`)
+	foo := evalString(t, `let t = builtins.fetchTree "flake:foo"; in "${t.outPath} ${t.narHash}"`)
 	if foo != directA {
 		t.Fatalf("user registry did not win\nfoo=%s\nA=%s", foo, directA)
 	}
-	chainMain := evalPkgsExprString(t, `let t = builtins.fetchTree "flake:chain/main"; in "${t.outPath} ${t.narHash}"`)
+	chainMain := evalString(t, `let t = builtins.fetchTree "flake:chain/main"; in "${t.outPath} ${t.narHash}"`)
 	if chainMain != directA {
 		t.Fatalf("ref override\nchain/main=%s\nA=%s", chainMain, directA)
 	}
-	directB := evalPkgsExprString(t, `let t = builtins.fetchTree { type = "path"; path = "`+flakeB+`"; }; in "${t.outPath} ${t.narHash}"`)
-	chain := evalPkgsExprString(t, `let t = builtins.fetchTree "flake:chain"; in "${t.outPath} ${t.narHash}"`)
+	directB := evalString(t, `let t = builtins.fetchTree { type = "path"; path = "`+flakeB+`"; }; in "${t.outPath} ${t.narHash}"`)
+	chain := evalString(t, `let t = builtins.fetchTree "flake:chain"; in "${t.outPath} ${t.narHash}"`)
 	if chain != directB {
 		t.Fatalf("chain without ref\nchain=%s\nB=%s", chain, directB)
 	}
 
 	_, nerr := nixEvalRegistryErr(t, `builtins.fetchTree { type = "indirect"; id = "not-a-real-flake-id-goonix"; }`)
-	_, gerr := evalPkgsExprStringAllowError(t, `builtins.fetchTree { type = "indirect"; id = "not-a-real-flake-id-goonix"; }`)
+	_, gerr := evalStringErr(t, `builtins.fetchTree { type = "indirect"; id = "not-a-real-flake-id-goonix"; }`)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), "cannot find flake 'flake:not-a-real-flake-id-goonix'") || !strings.Contains(gerr.Error(), "cannot find flake 'flake:not-a-real-flake-id-goonix'") {
 		t.Fatalf("missing id\nnix=%v\ngo=%v", nerr, gerr)
 	}
@@ -156,7 +156,7 @@ func TestFlakeRegistryTarballTargetMatchesNix(t *testing.T) {
 	}
 	for _, expr := range cases {
 		want := nixEvalRegistry(t, expr)
-		got := evalPkgsExprString(t, expr)
+		got := evalString(t, expr)
 		if got != want {
 			t.Fatalf("%s\ngo=%s\nnix=%s", expr, got, want)
 		}

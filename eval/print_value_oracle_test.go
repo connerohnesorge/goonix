@@ -69,7 +69,7 @@ func printValue(src string, strict bool) (string, error) {
 		return "", err
 	}
 	ev := eval.NewEvaluator()
-	v, err := ev.EvalWithBuiltins(expr)
+	v, err := ev.Eval(expr)
 	if err == nil && strict {
 		err = ev.ForceDeep(v)
 	}

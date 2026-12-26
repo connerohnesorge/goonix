@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"github.com/connerohnesorge/goonix/eval"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 func cmdInstantiate(args []string) error {
@@ -18,11 +17,7 @@ func cmdInstantiate(args []string) error {
 		return err
 	}
 	// --store is the same physical root build uses. Logical paths stay /nix/store.
-	var eff eval.Effects = eval.IOEffects{}
-	if storeRoot != "" {
-		eff = eval.ChrootIOEffects{PhysRoot: storeRoot}
-	}
-	ev, err := a.configure(eval.NewEvaluator().WithEffects(eff))
+	ev, err := a.configure(eval.NewEvaluator().WithStore(eval.Store{Root: storeRoot}))
 	if err != nil {
 		return err
 	}
@@ -45,7 +40,7 @@ func cmdInstantiate(args []string) error {
 		return nil
 	})
 	// Those before one that fails are still written and printed.
-	if err := ev.WriteDerivationClosure(store.Config{}, nil); err != nil {
+	if err := ev.WriteDerivations(); err != nil {
 		return err
 	}
 	for _, p := range paths {

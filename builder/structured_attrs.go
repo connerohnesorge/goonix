@@ -19,8 +19,6 @@ import (
 	"strconv"
 	"strings"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -29,7 +27,7 @@ var shVarName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // writeStructuredAttrsFiles writes .attrs.json and .attrs.sh the way Nix 2.24.9
 // prepareStructuredAttrs + writeStructuredAttrsShell do. The derivation env
 // keeps only __json; these files are what the builder reads.
-func (b *Builder) writeStructuredAttrsFiles(d *gonixdrv.Derivation, outPaths map[string]string, tmpDir string) error {
+func (b *Builder) writeStructuredAttrsFiles(d *store.Derivation, outPaths map[string]string, tmpDir string) error {
 	if d == nil || d.Env == nil || d.Env["__json"] == "" {
 		return nil
 	}
@@ -47,7 +45,7 @@ func (b *Builder) writeStructuredAttrsFiles(d *gonixdrv.Derivation, outPaths map
 // set, is applied to every string in the document before it is encoded (a
 // native build's physical store spelling); output placeholders map to
 // outPaths, or to rewrite's result for them.
-func (b *Builder) structuredAttrsBodies(d *gonixdrv.Derivation, outPaths map[string]string, rewrite func(string) string) (string, string, error) {
+func (b *Builder) structuredAttrsBodies(d *store.Derivation, outPaths map[string]string, rewrite func(string) string) (string, string, error) {
 	doc, err := parseNixJSON(d.Env["__json"])
 	if err != nil {
 		return "", "", fmt.Errorf("cannot process __json attribute: %s", err.Error())
@@ -230,7 +228,7 @@ func shellEscape(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (b *Builder) expandExportReferencesGraph(d *gonixdrv.Derivation, doc map[string]any) error {
+func (b *Builder) expandExportReferencesGraph(d *store.Derivation, doc map[string]any) error {
 	raw, ok := doc["exportReferencesGraph"]
 	if !ok {
 		return nil
@@ -281,7 +279,7 @@ func (b *Builder) expandExportReferencesGraph(d *gonixdrv.Derivation, doc map[st
 
 // inputClosure is the closure of the sources of d and of the outputs that it
 // takes from its input derivations: all that its builder may see.
-func (b *Builder) inputClosure(d *gonixdrv.Derivation) (map[string]struct{}, error) {
+func (b *Builder) inputClosure(d *store.Derivation) (map[string]struct{}, error) {
 	set := map[string]struct{}{}
 	var walk func(string) error
 	walk = func(p string) error {
@@ -323,10 +321,7 @@ func (b *Builder) inputClosure(d *gonixdrv.Derivation) (map[string]struct{}, err
 		if err != nil || dep == nil {
 			continue
 		}
-		depOuts, err := store.LogicalOutputPaths(dep)
-		if err != nil {
-			return nil, err
-		}
+		depOuts := store.LogicalOutputPaths(dep)
 		for _, name := range outs {
 			if err := walk(depOuts[name]); err != nil {
 				return nil, err

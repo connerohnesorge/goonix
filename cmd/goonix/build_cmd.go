@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
 
 	"github.com/connerohnesorge/goonix/builder"
@@ -80,7 +79,7 @@ func cmdBuild(args []string) error {
 			Substituter:    sub,
 			AllowRelocated: allowRelocated,
 		},
-		Load: func(p string) (*gonixdrv.Derivation, error) {
+		Load: func(p string) (*store.Derivation, error) {
 			if d, ok := ev.RegisteredDerivation(p); ok {
 				return d, nil
 			}
@@ -93,7 +92,7 @@ func cmdBuild(args []string) error {
 		},
 	}
 	target := &buildStore{store: st, builder: b, written: map[string]bool{}}
-	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place, Store: target}))
+	ev, err = a.configure(eval.NewEvaluator().WithStore(eval.Store{Root: physRoot, Place: place, Valid: target}))
 	if err != nil {
 		return err
 	}
@@ -108,7 +107,7 @@ func cmdBuild(args []string) error {
 		return err
 	}
 	var targets []builder.Target
-	var drvs []*gonixdrv.Derivation // of the targets
+	var drvs []*store.Derivation // of the targets
 	targeted := map[string]bool{}
 	// Every output is built, whichever is wanted.
 	addTarget := func(drvPath, output string) error {
@@ -154,19 +153,14 @@ func cmdBuild(args []string) error {
 		return err
 	}
 	for _, drv := range drvs {
-		if err := printOutputs(st, drv); err != nil {
-			return err
-		}
+		printOutputs(st, drv)
 	}
 	return nil
 }
 
 // printOutputs prints the name and path of every output.
-func printOutputs(st *local.Store, drv *gonixdrv.Derivation) error {
-	outPaths, err := store.LogicalOutputPaths(drv)
-	if err != nil {
-		return err
-	}
+func printOutputs(st *local.Store, drv *store.Derivation) {
+	outPaths := store.LogicalOutputPaths(drv)
 	for _, name := range slices.Sorted(maps.Keys(outPaths)) {
 		p := st.Config().RewriteDefaultStoreDir(outPaths[name])
 		// On Windows the result is printed where it is on disk, the path a
@@ -176,7 +170,6 @@ func printOutputs(st *local.Store, drv *gonixdrv.Derivation) error {
 		}
 		fmt.Printf("%s=%s\n", name, p)
 	}
-	return nil
 }
 
 // buildStore is the store that goonix build evaluates with. What an evaluation
@@ -198,11 +191,7 @@ func (s *buildStore) WriteDerivation(drvPath string) error {
 		if err != nil {
 			return err
 		}
-		aterm, err := eval.SerializeGoNixDerivation(drv)
-		if err != nil {
-			return err
-		}
-		if err := s.store.WriteDerivation(aterm, p); err != nil {
+		if err := s.store.WriteDerivation(p, drv); err != nil {
 			return err
 		}
 	}

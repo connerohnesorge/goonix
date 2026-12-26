@@ -11,7 +11,6 @@ import (
 
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/nixhash"
 )
 
@@ -20,61 +19,62 @@ func builtinDerivationStrict(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if err != nil {
 		return nil, err
 	}
-	drv, err := ev.strictDerivation(attrs, pos)
+	drvPath, drv, err := ev.strictDerivation(attrs, pos)
 	if err != nil {
 		return nil, err
 	}
 	set := map[string]*Value{
-		"drvPath": StrWithContext(drv.DrvPath, []StringContextElem{{DrvPath: drv.DrvPath, AllOutputs: true}}, pos),
+		"drvPath": StrWithContext(drvPath, []StringContextElem{{DrvPath: drvPath, AllOutputs: true}}, pos),
 	}
-	for name, p := range drv.OutPaths {
-		set[name] = StrWithContext(p, []StringContextElem{{DrvPath: drv.DrvPath, Output: name}}, pos)
+	for name, o := range drv.Outputs {
+		set[name] = StrWithContext(o.Path, []StringContextElem{{DrvPath: drvPath, Output: name}}, pos)
 	}
-	return ev.set(set), nil
+	return ev.AttrsOf(set), nil
 }
 
-// strictDerivation makes the derivation that attrs describes and remembers it
-// under its path. It follows Nix's derivationStrict.
-func (ev *Evaluator) strictDerivation(attrs *Value, pos parser.Pos) (*DerivationValue, error) {
-	nameValue, err := ev.getAttr(attrs, ev.Intern.Intern("name"), pos)
+// strictDerivation makes the derivation that attrs describes. It follows Nix's
+// derivationStrict.
+func (ev *Evaluator) strictDerivation(attrs *Value, pos parser.Pos) (drvPath string, drv *store.Derivation, err error) {
+	nameValue, err := ev.getAttr(attrs, ev.Intern("name"), pos)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	name, err := ev.forceString(nameValue, pos)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if err := store.CheckName(name); err != nil {
-		return nil, evalErr(pos, "invalid derivation name: %s. Please pass a different 'name'.", err)
+		return "", nil, evalErr(pos, "invalid derivation name: %s. Please pass a different 'name'.", err)
 	}
 	b := &derivationBuilder{
-		ev:  ev,
-		pos: pos,
-		drv: &DerivationValue{
-			Name:    name,
+		ev:   ev,
+		pos:  pos,
+		name: name,
+		drv: &store.Derivation{
 			Env:     map[string]string{},
-			Outputs: map[string]struct{}{"out": {}},
+			Outputs: map[string]*store.Output{"out": {}},
 		},
 	}
 	if b.structured, err = ev.optionalBool(attrs, "__structuredAttrs", pos); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if b.ignoreNulls, err = ev.optionalBool(attrs, "__ignoreNulls", pos); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	for _, key := range attrNames(ev, attrs) {
 		if key == "__ignoreNulls" {
 			continue
 		}
-		if err := b.attribute(key, attrs.Attrs().Get(ev.Intern.Intern(key)).Value); err != nil {
-			return nil, err
+		if err := b.attribute(key, attrs.Attrs().Get(ev.Intern(key)).Value); err != nil {
+			return "", nil, err
 		}
 	}
-	return b.finish()
+	drvPath, err = b.finish()
+	return drvPath, b.drv, err
 }
 
 func (ev *Evaluator) optionalBool(set *Value, name string, pos parser.Pos) (bool, error) {
-	b := set.Attrs().Get(ev.Intern.Intern(name))
+	b := set.Attrs().Get(ev.Intern(name))
 	if b == nil {
 		return false, nil
 	}
@@ -83,9 +83,10 @@ func (ev *Evaluator) optionalBool(set *Value, name string, pos parser.Pos) (bool
 
 // derivationBuilder collects the attributes of one derivation.
 type derivationBuilder struct {
-	ev  *Evaluator
-	pos parser.Pos
-	drv *DerivationValue
+	ev   *Evaluator
+	pos  parser.Pos
+	name string
+	drv  *store.Derivation
 
 	structured  bool // __structuredAttrs
 	ignoreNulls bool // __ignoreNulls
@@ -146,7 +147,7 @@ func (b *derivationBuilder) attribute(key string, v *Value) error {
 			if err != nil {
 				return err
 			}
-			b.drv.Args = append(b.drv.Args, s)
+			b.drv.Arguments = append(b.drv.Arguments, s)
 		}
 		return nil
 	}
@@ -201,7 +202,7 @@ func (b *derivationBuilder) structuredAttribute(key string, v *Value) error {
 		}
 		return b.setOutputs(names)
 	case "allowedReferences", "allowedRequisites", "disallowedReferences", "disallowedRequisites", "maxSize", "maxClosureSize":
-		ev.warn("In a derivation named '%s', 'structuredAttrs' disables the effect of the derivation attribute '%s'; use 'outputChecks.<output>.%s' instead", b.drv.Name, key, key)
+		ev.warn("In a derivation named '%s', 'structuredAttrs' disables the effect of the derivation attribute '%s'; use 'outputChecks.<output>.%s' instead", b.name, key, key)
 	}
 	return nil
 }
@@ -241,7 +242,7 @@ func (b *derivationBuilder) special(key, s string) error {
 	case "builder":
 		b.drv.Builder = s
 	case "system":
-		b.drv.System = s
+		b.drv.Platform = s
 	case "outputHash":
 		b.hash = &s
 	case "outputHashAlgo":
@@ -262,7 +263,7 @@ func (b *derivationBuilder) special(key, s string) error {
 }
 
 func (b *derivationBuilder) setOutputs(names []string) error {
-	outputs := make(map[string]struct{}, len(names))
+	outputs := make(map[string]*store.Output, len(names))
 	for _, name := range names {
 		if _, dup := outputs[name]; dup {
 			return evalErr(b.pos, "duplicate derivation output '%s'", name)
@@ -270,7 +271,7 @@ func (b *derivationBuilder) setOutputs(names []string) error {
 		if name == "drvPath" {
 			return evalErr(b.pos, "invalid derivation output name 'drvPath'")
 		}
-		outputs[name] = struct{}{}
+		outputs[name] = &store.Output{}
 	}
 	if len(outputs) == 0 {
 		return evalErr(b.pos, "derivation cannot have an empty set of outputs")
@@ -280,36 +281,36 @@ func (b *derivationBuilder) setOutputs(names []string) error {
 }
 
 // finish checks the derivation and gives it its paths.
-func (b *derivationBuilder) finish() (*DerivationValue, error) {
+func (b *derivationBuilder) finish() (drvPath string, err error) {
 	ev, drv := b.ev, b.drv
 	if b.structured {
 		if b.jsonErr != nil {
-			return nil, b.jsonErr
+			return "", b.jsonErr
 		}
 		drv.Env["__json"] = "{" + b.json.String() + "}"
 	}
 	inputs := derivationInputs{drvs: map[string]map[string]struct{}{}, srcs: map[string]struct{}{}}
 	for _, elem := range b.ctx.elems {
 		if err := inputs.add(ev, elem); err != nil {
-			return nil, atPos(err, b.pos)
+			return "", atPos(err, b.pos)
 		}
 	}
 	drv.InputDerivations, drv.InputSources = inputs.sorted()
 
 	if drv.Builder == "" {
-		return nil, evalErr(b.pos, "required attribute 'builder' missing")
+		return "", evalErr(b.pos, "required attribute 'builder' missing")
 	}
-	if drv.System == "" {
-		return nil, evalErr(b.pos, "required attribute 'system' missing")
+	if drv.Platform == "" {
+		return "", evalErr(b.pos, "required attribute 'system' missing")
 	}
 	_, out := drv.Outputs["out"]
 	onlyOut := out && len(drv.Outputs) == 1
-	if strings.HasSuffix(drv.Name, ".drv") && (b.hashMode != "text" || !onlyOut) {
-		return nil, evalErr(b.pos, "derivation names are allowed to end in '.drv' only if they produce a single derivation file")
+	if strings.HasSuffix(b.name, ".drv") && (b.hashMode != "text" || !onlyOut) {
+		return "", evalErr(b.pos, "derivation names are allowed to end in '.drv' only if they produce a single derivation file")
 	}
 	if b.hash != nil {
 		if !onlyOut {
-			return nil, evalErr(b.pos, "multiple outputs are not supported in fixed-output derivations")
+			return "", evalErr(b.pos, "multiple outputs are not supported in fixed-output derivations")
 		}
 		var algo *nixhash.Algorithm // Nix ignores one that it does not know
 		if a, err := nixhash.ParseAlgorithm(b.hashAlgo); err == nil {
@@ -317,22 +318,21 @@ func (b *derivationBuilder) finish() (*DerivationValue, error) {
 		}
 		hash, err := ev.expectedHash(*b.hash, algo, b.pos)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		method := map[string]string{"nar": "r:", "recursive": "r:", "text": "text:", "git": "git:"}[b.hashMode]
-		drv.fixed = &gonixdrv.Output{
-			Hash:          hash.Format(nixhash.Base16, false),
-			HashAlgorithm: method + hash.Algo().String(),
+		drv.Outputs["out"].Hash = hash.Format(nixhash.Base16, false)
+		drv.Outputs["out"].HashAlgorithm = method + hash.Algo().String()
+	} else {
+		for name := range drv.Outputs {
+			drv.Env[name] = "" // in the hash that the output paths come from
 		}
 	}
-
-	var err error
-	drv.DrvPath, drv.OutPaths, err = computeDerivationPaths(ev, ev.storeConfig(), drv)
-	if err != nil {
-		return nil, evalErr(b.pos, "%s", err)
+	if drvPath, err = ev.derivations().SetPaths(ev.store.config(), b.name, drv); err != nil {
+		return "", evalErr(b.pos, "%s", err)
 	}
-	ev.rememberStrictDerivation(drv)
-	return drv, nil
+	ev.newDrvs = append(ev.newDrvs, drvPath)
+	return drvPath, nil
 }
 
 // derivationInputs are the store paths that a derivation depends on.

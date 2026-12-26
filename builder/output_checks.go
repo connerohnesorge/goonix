@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strings"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 
 	"github.com/connerohnesorge/goonix/store"
@@ -25,7 +24,7 @@ import (
 // checkOutputs applies what d asks of its outputs. infos has the outputs that
 // this build made, which are at physOuts, and loses the references that d
 // discards. order has the outputs after those that they refer to.
-func (b *Builder) checkOutputs(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string, infos map[string]local.PathMeta) (order []string, err error) {
+func (b *Builder) checkOutputs(drvPath string, d *store.Derivation, outPaths, physOuts map[string]string, infos map[string]local.PathMeta) (order []string, err error) {
 	names := slices.Sorted(maps.Keys(infos))
 	specs, err := outputCheckSpecs(drvPath, d, names)
 	if err != nil {
@@ -61,7 +60,7 @@ func (b *Builder) checkOutputs(drvPath string, d *gonixdrv.Derivation, outPaths,
 
 // outputCheckSpecs is what d asks of each output: outputChecks of the structured
 // attributes, or without those the same four variables for every output.
-func outputCheckSpecs(drvPath string, d *gonixdrv.Derivation, names []string) (map[string]map[string]any, error) {
+func outputCheckSpecs(drvPath string, d *store.Derivation, names []string) (map[string]map[string]any, error) {
 	specs := make(map[string]map[string]any, len(names))
 	if d.Env["__json"] == "" {
 		spec := map[string]any{"ignoreSelfRefs": true}
@@ -98,7 +97,7 @@ var referenceChecks = []string{"allowedReferences", "allowedRequisites", "disall
 
 // discardReferences empties the references of the outputs for which d sets
 // unsafeDiscardReferences.
-func discardReferences(drvPath string, d *gonixdrv.Derivation, infos map[string]local.PathMeta) error {
+func discardReferences(drvPath string, d *store.Derivation, infos map[string]local.PathMeta) error {
 	if d.Env["__json"] == "" {
 		return nil
 	}
@@ -159,7 +158,7 @@ func sortOutputs(drvPath string, outPaths map[string]string, infos map[string]lo
 
 // checkFixedKind refuses what a flat or text hash cannot tell from a plain file:
 // links, which would be followed out of the sandbox, and executables.
-func checkFixedKind(d *gonixdrv.Derivation, logical, phys string) error {
+func checkFixedKind(d *store.Derivation, logical, phys string) error {
 	if mode, _, ok := strings.Cut(d.Outputs["out"].HashAlgorithm, ":"); ok && mode != "text" {
 		return nil
 	}
@@ -175,7 +174,7 @@ func checkFixedKind(d *gonixdrv.Derivation, logical, phys string) error {
 
 // checkFixedReferences refuses references in a fixed output: its path says
 // nothing about them. hash checks the hash of the output.
-func checkFixedReferences(drvPath string, d *gonixdrv.Derivation, refs []string, hash func() error) error {
+func checkFixedReferences(drvPath string, d *store.Derivation, refs []string, hash func() error) error {
 	if len(refs) == 0 {
 		return nil
 	}
@@ -329,7 +328,7 @@ var referenceGraphFile = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 // asks for into tmpDir. It is a list of file names, each followed by a store path
 // whose closure the file describes in the format of
 // "nix-store --register-validity".
-func (b *Builder) writeReferenceGraphs(d *gonixdrv.Derivation, tmpDir string) error {
+func (b *Builder) writeReferenceGraphs(d *store.Derivation, tmpDir string) error {
 	value := d.Env["exportReferencesGraph"]
 	words := strings.Fields(value)
 	if len(words)%2 != 0 {
@@ -397,11 +396,7 @@ func (b *Builder) exportReferences(graph *pathGraph, roots []string, inputs map[
 		if err != nil {
 			return nil, err
 		}
-		outs, err := store.LogicalOutputPaths(dep)
-		if err != nil {
-			return nil, err
-		}
-		roots = slices.AppendSeq(slices.Clone(roots), maps.Values(outs))
+		roots = slices.AppendSeq(slices.Clone(roots), maps.Values(store.LogicalOutputPaths(dep)))
 	}
 	return graph.closure(roots)
 }

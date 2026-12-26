@@ -197,9 +197,3 @@ func (p *drvParser) string() string {
 	p.err = errors.New("unterminated string")
 	return ""
 }
-
-// WriteDerivation writes d in ATerm form, as it is in the .drv file. go-nix's
-// own writer does not escape builder arguments.
-func WriteDerivation(w io.Writer, d *Derivation) error {
-	return WriteDerivationForHash(w, d, false, nil)
-}

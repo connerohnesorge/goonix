@@ -33,7 +33,7 @@ func TestReadDerivationDrvPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.DrvPathFromDerivation(store.Config{}, "bash44-023", drv)
+	got, err := store.DrvPath(store.Config{}, "bash44-023", drv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestDrvPathCustomStoreDir(t *testing.T) {
 			"bar": dir + "/hylqp24wkwqqrw8lpkfr9pchimkvn3fj-bar", "builder": ":", "name": "foo", "out": out, "system": ":",
 		},
 	}
-	got, err := store.DrvPathFromDerivation(store.Config{StoreDir: dir}, "foo", drv)
+	got, err := store.DrvPath(store.Config{StoreDir: dir}, "foo", drv)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,12 +34,12 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-store=$GOONIX_CHROOT_PHYS/store/
+store=$STORE/store/
 args=("${args[@]//"$store"//nix/store/}")
 if [ "$write" ] && [ "$json" ]; then
-  "$GOONIX" eval "${args[@]}" | sed "s|^\"/nix/store/|\"$store|"
+  "$GOONIX" eval --store "$STORE" "${args[@]}" | sed "s|^\"/nix/store/|\"$store|"
 else
-  exec "$GOONIX" eval "${args[@]}"
+  exec "$GOONIX" eval --store "$STORE" "${args[@]}"
 fi
 `
 
@@ -81,7 +81,7 @@ func TestNixpkgsLibTests(t *testing.T) {
 		cmd.Env = append(os.Environ(),
 			"PATH="+shims+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"GOONIX="+bin,
-			"GOONIX_CHROOT_PHYS="+t.TempDir(), // an empty store
+			"STORE="+t.TempDir(), // an empty store
 			"HOME="+t.TempDir(),
 			"NIX_PATH=nixpkgs="+nixpkgs,
 			"TEST_LIB="+lib,
@@ -103,7 +103,7 @@ func TestNixpkgsLibTests(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if out := run(t, bin, "eval", "--strict", "--json", "-E", c.expr); out != c.want {
+			if out := run(t, bin, "eval", "--store", t.TempDir(), "--strict", "--json", "-E", c.expr); out != c.want {
 				t.Errorf("%s gives %s, want %s", c.expr, out, c.want)
 			}
 		})

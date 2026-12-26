@@ -82,7 +82,7 @@ func (c *fakeCache) add(t *testing.T, name, contents string, refs []string, edit
 	if err := store.DumpPath(&nar, src); err != nil {
 		t.Fatal(err)
 	}
-	narHash, narSize, err := local.HashNARStream(bytes.NewReader(nar.Bytes()))
+	narHash, narSize, err := local.NarHashAndSize(src)
 	if err != nil {
 		t.Fatal(err)
 	}

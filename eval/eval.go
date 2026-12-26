@@ -18,15 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // EvalError reports evaluation failures with source context.
@@ -88,8 +85,7 @@ func isThrown(err error) bool {
 
 // Evaluator walks the parser AST with lazy semantics.
 type Evaluator struct {
-	Intern   *data.Interner
-	Effects  Effects
+	symbols  symbolTable
 	Builtins map[string]*Builtin
 	NixPath  *NixPath
 
@@ -100,6 +96,8 @@ type Evaluator struct {
 	nesting      int // see nest
 	stackCheck   int // the nesting at which to look at the stack again
 
+	store Store
+
 	importCache map[string]*Value
 
 	// textRefs holds the references of files written by builtins.toFile.
@@ -107,21 +105,16 @@ type Evaluator struct {
 	// foreignRefs holds the references of paths that were in the store before.
 	foreignRefs map[string][]string
 
-	copyPathTrace []CopyPathTraceEvent
-	kept          map[string]string      // store paths that are in the cache, see placeFetched
-	copiedPaths   map[string]string      // copyPathToStore's results by source path
-	dirInfo       map[string]fs.FileInfo // the directories that lstat has seen
-	regexes       map[string]*regex
-	searchDirs    map[string]string // what resolveEntry downloaded
+	kept        map[string]string      // store paths that are in the cache, see placeFetched
+	copiedPaths map[string]string      // copyPathToStore's results by source path
+	dirInfo     map[string]fs.FileInfo // the directories that lstat has seen
+	regexes     map[string]*regex
+	searchDirs  map[string]string // what resolveEntry downloaded
 
-	forceTrace  bool
-	forceFrames []string
-
-	drvStrictByPath map[string]*DerivationValue
-	added           map[string]bool                 // the store paths that this evaluation has added
-	foreign         map[string]bool                 // those that an expression names, see references
-	strictDrvs      map[string]*gonixdrv.Derivation // every derivationStrict result, keyed by drvPath
-	moduloCache     *store.ModuloCache
+	newDrvs []string        // the derivations that this evaluation has made
+	added   map[string]bool // the store paths that this evaluation has added
+	foreign map[string]bool // those that an expression names, see references
+	drvs    store.Derivations
 
 	builtinsSet *Value   // cached BuiltinAttrSet
 	globals     []*Value // by symbol, see global
@@ -131,70 +124,44 @@ type Evaluator struct {
 	xp map[string]bool
 }
 
-// CopyPathTraceEvent records a store copy during evaluation (testing/diagnostics).
-type CopyPathTraceEvent struct {
-	SourcePath string
-	Pos        parser.Pos
-}
-
-// NewEvaluator constructs an evaluator with default builtins and pure effects.
+// NewEvaluator makes an evaluator that reads /nix/store and writes nothing.
 func NewEvaluator() *Evaluator {
-	intern := data.NewInterner()
 	e := &Evaluator{
-		Intern:       intern,
 		MaxCallDepth: 10000,
-		Effects:      defaultEffects(),
+		store:        Store{ReadOnly: true},
 		NixPath:      NewNixPathFromEnv(),
 		importCache:  make(map[string]*Value),
 		dirInfo:      make(map[string]fs.FileInfo),
 		regexes:      make(map[string]*regex),
 		searchDirs:   make(map[string]string),
+		xp:           make(map[string]bool),
 	}
 	e.registerBuiltins()
 	e.internNixSymbols()
-	if os.Getenv("GOONIX_TRACE_FORCE") != "" {
-		e.forceTrace = true
-	}
 	return e
 }
 
-// WithEffects returns a copy using the given effects implementation.
-func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
-	c := *ev
-	c.builtinsSet, c.globals = nil, nil // they depend on the settings
-	c.copiedPaths = nil                 // these effects may not have written them
-	c.Effects = coalesceEffects(eff)
-	c.importCache = make(map[string]*Value)
-	c.dirInfo = make(map[string]fs.FileInfo)
-	c.regexes = make(map[string]*regex)
-	c.searchDirs = make(map[string]string)
-	return &c
+// WithStore makes ev use the given store. It is for before the first evaluation.
+func (ev *Evaluator) WithStore(st Store) *Evaluator {
+	ev.store = st
+	return ev
 }
 
-// WithExperimental enables Nix experimental features. "flakes" also enables "fetch-tree".
+// WithExperimental enables experimental features of Nix. "flakes" also enables
+// "fetch-tree". It is for before the first evaluation.
 func (ev *Evaluator) WithExperimental(features ...string) *Evaluator {
-	c := *ev
-	c.builtinsSet, c.globals = nil, nil // they depend on the settings
-	c.xp = make(map[string]bool, len(ev.xp)+len(features))
-	for k, v := range ev.xp {
-		c.xp[k] = v
-	}
 	for _, f := range features {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-		c.xp[f] = true
+		ev.xp[f] = true
 		if f == "flakes" {
-			c.xp["fetch-tree"] = true
+			ev.xp["fetch-tree"] = true
 		}
 	}
-	c.registerBuiltins()
-	return &c
+	ev.registerBuiltins()
+	return ev
 }
 
 func (ev *Evaluator) requireExperimental(pos parser.Pos, feature string) error {
-	if ev.xp != nil && ev.xp[feature] {
+	if ev.xp[feature] {
 		return nil
 	}
 	return evalErr(pos, "experimental Nix feature '%s' is disabled; add '--extra-experimental-features %s' to enable it", feature, feature)
@@ -216,9 +183,6 @@ func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
 	return ownCell(v), nil
 }
 
-// EvalWithBuiltins is Eval.
-func (ev *Evaluator) EvalWithBuiltins(expr parser.Expr) (*Value, error) { return ev.Eval(expr) }
-
 // ForceValue evaluates v if that has not been done yet.
 func (ev *Evaluator) ForceValue(v *Value) (*Value, error) {
 	return ev.forceValue(v)
@@ -235,15 +199,6 @@ func (ev *Evaluator) syntax() []parser.Feature {
 		return []parser.Feature{parser.PipeOperators}
 	}
 	return nil
-}
-
-// EvalString parses and evaluates source text.
-func (ev *Evaluator) EvalString(src string) (*Value, error) {
-	expr, err := ev.ParseString(src)
-	if err != nil {
-		return nil, err
-	}
-	return ev.Eval(expr)
 }
 
 func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
@@ -561,19 +516,8 @@ func thunkOf(e parser.Expr, env *Env) *Value {
 // again.
 func (ev *Evaluator) evalThunk(v *Value) error {
 	t := v.thunk()
-	if ev.forceTrace {
-		ev.forceFrames = append(ev.forceFrames, describeThunk(t))
-		defer func() { ev.forceFrames = ev.forceFrames[:len(ev.forceFrames)-1] }()
-	}
 	if v.num == blackhole {
-		msg := "infinite recursion encountered"
-		if ev.forceTrace {
-			msg += "\nforce stack (innermost last):\n  " + strings.Join(ev.forceFrames, "\n  ")
-		}
-		return evalErr(t.code.Pos(), "%s", msg)
-	}
-	if statsOn {
-		countThunk(t.code.Pos())
+		return evalErr(t.code.Pos(), "infinite recursion encountered")
 	}
 	if err := ev.nest(); err != nil {
 		return err
@@ -595,11 +539,6 @@ func (ev *Evaluator) evalThunk(v *Value) error {
 	ev.unnest()
 	if err != nil {
 		v.num = 0
-		// GOONIX_TRACE_FORCE: attach the force stack once, at the innermost
-		// thunk that failed, so the error shows what demanded the value.
-		if ee, ok := err.(*EvalError); ok && ev.forceTrace && !strings.Contains(ee.Msg, "\nforce stack") {
-			ee.Msg += "\nforce stack (innermost last):\n  " + strings.Join(ev.forceFrames, "\n  ")
-		}
 		return err
 	}
 	*v = *r
@@ -641,22 +580,4 @@ func updateAttrs(l, r *Value) *Value {
 		return r
 	}
 	return Attrs(l.Attrs().update(r.Attrs()))
-}
-
-func describeThunk(t *Thunk) string {
-	pos := t.code.Pos().Place()
-	switch e := t.code.(type) {
-	case *lazyCode, *callCode:
-		return fmt.Sprintf("lazy@%s:%d", pos.File, pos.Line)
-	case *parser.Var:
-		return fmt.Sprintf("var %q@%s:%d", e.Name, pos.File, pos.Line)
-	case *parser.Select:
-		return fmt.Sprintf("select@%s:%d", pos.File, pos.Line)
-	case *parser.SelectOr:
-		return fmt.Sprintf("selectOr@%s:%d", pos.File, pos.Line)
-	case *parser.Call:
-		return fmt.Sprintf("call@%s:%d", pos.File, pos.Line)
-	default:
-		return fmt.Sprintf("%T@%s:%d", e, pos.File, pos.Line)
-	}
 }

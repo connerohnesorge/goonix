@@ -24,7 +24,7 @@ import (
 )
 
 func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, error) {
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
+	cfg := ev.store.config()
 	logical, err := cfg.StorePathForFilesystemPath(sourceDir, name)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func builtinFetchTree(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 		if err != nil {
 			return nil, err
 		}
-		if ev.xp == nil || !ev.xp["flakes"] {
+		if !ev.xp["flakes"] {
 			return nil, evalErr(pos, "passing a string argument to 'fetchTree' requires the 'flakes' experimental feature")
 		}
 		if in, err = fetch.URLAttrs(raw); err != nil {
@@ -168,7 +168,7 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		return nil, err
 	}
 	out := Attrs(&AttrSet{})
-	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
+	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern(name), Value: v}) }
 	set("outPath", tree.outPath(pos))
 	if branch, ok := tree.attrs["ref"].(string); ok {
 		set("branch", Str(branch, pos))
@@ -254,7 +254,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 		algo = "r:sha256"
 	}
 	if want != "" {
-		p, err := store.FixedOutputPath(ev.storeConfig(), name, algo, want)
+		p, err := store.FixedOutputPath(ev.store.config(), name, algo, want)
 		if err != nil {
 			return nil, err
 		}
@@ -296,7 +296,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 	if want != "" && got != want {
 		return nil, evalErr(pos, "hash mismatch in file downloaded from '%s':\n  specified: %s\n  got:       %s", raw, sha256Nix32(want), sha256Nix32(got))
 	}
-	logical, err := store.FixedOutputPath(ev.storeConfig(), name, algo, got)
+	logical, err := store.FixedOutputPath(ev.store.config(), name, algo, got)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +310,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 // when it only evaluates, since the expression will read it. goonix eval writes no
 // store, and keeps it in its cache.
 func (ev *Evaluator) placeFetched(file, logical string) error {
-	if ev.readOnly() && !ev.inStore(logical) {
+	if ev.store.ReadOnly && !ev.inStore(logical) {
 		dir, err := fetch.Keep(file, path.Base(logical))
 		if err != nil {
 			return err
@@ -528,7 +528,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree,
 		if err != nil {
 			return nil, err
 		}
-		p, err := store.FixedOutputPath(ev.storeConfig(), in.Name(), "r:sha256", base16)
+		p, err := store.FixedOutputPath(ev.store.config(), in.Name(), "r:sha256", base16)
 		if err != nil {
 			return nil, evalErr(pos, "%s", err)
 		}
@@ -555,7 +555,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree,
 	if err != nil {
 		return nil, err
 	}
-	p, err := store.FixedOutputPath(ev.storeConfig(), in.Name(), "r:sha256", base16)
+	p, err := store.FixedOutputPath(ev.store.config(), in.Name(), "r:sha256", base16)
 	if err != nil {
 		return nil, err
 	}
@@ -578,7 +578,7 @@ func (ev *Evaluator) fetchTreeInput(pos parser.Pos, in fetch.Attrs, withEmptyRev
 // treeAttrs are the attributes of a tree that expressions see.
 func (ev *Evaluator) treeAttrs(pos parser.Pos, tree *fetchedTree, withEmptyRev bool) (*Value, error) {
 	out := Attrs(&AttrSet{})
-	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
+	set := func(name string, v *Value) { out.Attrs().put(Attr{Sym: ev.Intern(name), Value: v}) }
 	set("outPath", tree.outPath(pos))
 	set("narHash", Str(tree.narHash, pos))
 	if tree.attrs["type"] == "git" {
@@ -651,7 +651,7 @@ func treeMaxMtime(root string) (int64, error) {
 
 // getAttrString gives the text of a string without its context, which these functions ignore.
 func getAttrString(ev *Evaluator, set *Value, name string) (string, error) {
-	v, err := ev.getAttr(set, ev.Intern.Intern(name), 0)
+	v, err := ev.getAttr(set, ev.Intern(name), 0)
 	if err != nil {
 		return "", err
 	}
@@ -662,7 +662,7 @@ func getAttrString(ev *Evaluator, set *Value, name string) (string, error) {
 }
 
 func getAttrBool(ev *Evaluator, set *Value, name string) (value, ok bool, err error) {
-	b := set.Attrs().Get(ev.Intern.Intern(name))
+	b := set.Attrs().Get(ev.Intern(name))
 	if b == nil {
 		return false, false, nil
 	}

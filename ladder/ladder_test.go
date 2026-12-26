@@ -5,110 +5,97 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/drvdiff"
-	"github.com/connerohnesorge/goonix/internal/golden"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store/drvshow"
+	"github.com/connerohnesorge/goonix/internal/testutil"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 func ladderRoot(t *testing.T) string {
 	t.Helper()
-	root, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		root = filepath.Dir(root)
-	}
-	nixpkgs := filepath.Join(root, "testdata", "nixpkgs")
-	if _, err := os.Stat(nixpkgs); err != nil {
-		t.Skip("testdata/nixpkgs not present")
-	}
-	return root
+	testutil.NixpkgsPath(t)
+	return testutil.ModuleRoot(t)
 }
 
-func evalLadderDrvPath(t *testing.T, nixFile string) string {
-	t.Helper()
+// TestLadderMatchesNix evaluates each step on the way to a package of nixpkgs.
+// The derivation must be the one that Nix gives, now and when the golden file was
+// written.
+func TestLadderMatchesNix(t *testing.T) {
 	lay := oracle.MustLayout(t)
-	want := lay.EvalFileRaw(t, nixFile)
+	root := ladderRoot(t)
+	for _, step := range []string{"input_drv", "tofile", "stdenv_nocc", "hello", "curl"} {
+		t.Run(step, func(t *testing.T) {
+			golden, err := os.ReadFile(filepath.Join(root, "testdata", "golden", step+".drvPath"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.TrimSpace(string(golden))
+			src := "import " + filepath.Join(root, "testdata", "ladder", step+".nix")
+			if nix := lay.EvalRaw(t, src); nix != want {
+				t.Errorf("the golden file has %s, Nix gives %s", want, nix)
+			}
+			ev, got := drvPathOf(t, lay, src)
+			if got != want {
+				diff, err := firstDifference(ev, lay, src, got)
+				t.Fatalf("goonix gives %s, want %s\n%s%v", got, want, diff, err)
+			}
+		})
+	}
+}
 
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
+// drvPathOf evaluates src to the path of a derivation.
+func drvPathOf(t *testing.T, lay oracle.Layout, src string) (*eval.Evaluator, string) {
+	t.Helper()
+	ev := eval.NewEvaluator()
 	ev.NixPath.PrependEntries("nixpkgs=" + lay.Nixpkgs)
 	ev.NixPath.PrependEntries("nix=" + lay.Nix)
-	expr, err := parser.ParseFile(nixFile)
+	expr, err := ev.ParseString(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(expr)
+	v, err := ev.Eval(expr)
+	if err == nil {
+		v, err = ev.ForceValue(v)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		t.Fatal(err)
+	if v.Kind != eval.VKString {
+		t.Fatalf("%s is a %v, want a string", src, v.Kind)
 	}
-	got, err := forceDrvPathString(t, ev, fv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Errorf("drvPath mismatch\nnix=%q\ngo=%q", want, got)
-		diff, err := firstDifference(ev, lay, nixFile, got)
-		t.Log(diff, err)
-		t.FailNow()
-	}
-	return got
+	return ev, v.Text()
 }
 
 // firstDifference describes the first .drv that differs while its inputs do not,
-// in the closures of got and of the drvPath that nixFile gives with Nix.
-func firstDifference(ev *eval.Evaluator, lay oracle.Layout, nixFile, got string) (string, error) {
+// in the closures of got and of the drvPath that src gives with Nix.
+func firstDifference(ev *eval.Evaluator, lay oracle.Layout, src, got string) (string, error) {
 	// Evaluation alone writes no .drv.
-	cmd := exec.Command("nix-instantiate", append(lay.InstantiateArgs(), "--eval", "--read-write-mode", nixFile)...)
-	cmd.Env = lay.HermeticEnv()
+	cmd := exec.Command("nix-instantiate", append(lay.InstantiateArgs(), "--eval", "--read-write-mode", "-E", src)...)
+	cmd.Env = oracle.HermeticEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
 	}
 	want := strings.Trim(strings.TrimSpace(string(out)), `"`)
-	nixDoc, err := drvshow.NixClosure(want)
-	if err != nil {
-		return "", err
-	}
-	goDoc, err := ev.DerivationShowClosure(got)
-	if err != nil {
-		return "", err
-	}
-	res, err := drvdiff.Compare(nixDoc, goDoc, drvshow.DrvKey(want), drvshow.DrvKey(got))
-	if err != nil {
-		return "", err
-	}
-	return drvdiff.FormatResult(res), nil
+	return drvdiff.First(want, got, func(p string) (*store.Derivation, error) {
+		f, err := os.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return store.ReadDerivation(f)
+	}, ev.Derivation)
 }
 
 func TestFirstDifferenceIsShown(t *testing.T) {
-	oracle.RequireNix224(t)
+	lay := oracle.MustLayout(t)
 	const top = `(derivation { name = "top"; system = "s"; builder = "b"; dep = derivation { name = "dep"; system = "s"; builder = "%s"; }; }).drvPath`
-	file := filepath.Join(t.TempDir(), "top.nix")
-	if err := os.WriteFile(file, []byte(fmt.Sprintf(top, "nix"+t.TempDir())), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	expr, err := ev.ParseString(fmt.Sprintf(top, "other"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	diff, err := firstDifference(ev, oracle.MustLayout(t), file, v.Text())
+	ev, got := drvPathOf(t, lay, fmt.Sprintf(top, "other"))
+	diff, err := firstDifference(ev, lay, fmt.Sprintf(top, "nix"+t.TempDir()), got)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,76 +103,3 @@ func TestFirstDifferenceIsShown(t *testing.T) {
 		t.Errorf("the difference is in the builder of dep, not in\n%s", diff)
 	}
 }
-
-func TestHelloDrvPathMatchesGolden(t *testing.T) {
-	got := evalLadderDrvPath(t, filepath.Join(ladderRoot(t), "testdata", "ladder", "hello.nix"))
-	got = strings.TrimSpace(got) + "\n"
-	golden.CompareFile(t, "hello.drvPath", []byte(got))
-}
-
-func TestInputDrvLadderMatchesGolden(t *testing.T) {
-	got := evalLadderDrvPath(t, filepath.Join(ladderRoot(t), "testdata", "ladder", "input_drv.nix"))
-	got = strings.TrimSpace(got) + "\n"
-	golden.CompareFile(t, "input_drv.drvPath", []byte(got))
-}
-
-func TestToFileLadderMatchesGolden(t *testing.T) {
-	got := evalLadderDrvPath(t, filepath.Join(ladderRoot(t), "testdata", "ladder", "tofile.nix"))
-	got = strings.TrimSpace(got) + "\n"
-	golden.CompareFile(t, "tofile.drvPath", []byte(got))
-}
-
-func TestStdenvNoCCLadderMatchesGolden(t *testing.T) {
-	got := evalLadderDrvPath(t, filepath.Join(ladderRoot(t), "testdata", "ladder", "stdenv_nocc.nix"))
-	got = strings.TrimSpace(got) + "\n"
-	golden.CompareFile(t, "stdenv_nocc.drvPath", []byte(got))
-}
-
-func TestCurlLadderMatchesGolden(t *testing.T) {
-	if testing.Short() {
-		t.Skip("curl instantiates a large closure")
-	}
-	got := evalLadderDrvPath(t, filepath.Join(ladderRoot(t), "testdata", "ladder", "curl.nix"))
-	got = strings.TrimSpace(got) + "\n"
-	golden.CompareFile(t, "curl.drvPath", []byte(got))
-}
-
-var drvPathRe = regexp.MustCompile(`(/nix/store/[a-z0-9]+-[^/\s]+\.drv)`)
-
-func forceDrvPathString(t *testing.T, ev *eval.Evaluator, val *eval.Value) (string, error) {
-	t.Helper()
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		return "", err
-	}
-	switch fv.Kind {
-	case eval.VKPath:
-		return fv.Path(), nil
-	case eval.VKString:
-		return strings.TrimSpace(fv.Text()), nil
-	case eval.VKAttrs:
-		sym := ev.Intern.Intern("drvPath")
-		if b := fv.Attrs().Get(sym); b != nil {
-			raw := b.Value
-			dv, err := ev.ForceValue(raw)
-			if err != nil {
-				return "", err
-			}
-			if dv.Kind == eval.VKPath && dv.Path() != "" {
-				return dv.Path(), nil
-			}
-			if dv.Kind == eval.VKString {
-				return strings.TrimSpace(dv.Text()), nil
-			}
-		}
-		text := fv.DisplayString(ev, ev.Intern)
-		if m := drvPathRe.FindString(text); m != "" {
-			return m, nil
-		}
-	}
-	return "", errMissing("drvPath")
-}
-
-type errMissing string
-
-func (e errMissing) Error() string { return string(e) }

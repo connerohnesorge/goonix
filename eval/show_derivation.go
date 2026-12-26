@@ -14,9 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
-	"github.com/connerohnesorge/goonix/store/drvshow"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // shownDrv is a derivation as `nix derivation show` prints it. The fields are
@@ -73,7 +71,7 @@ func (ev *Evaluator) DerivationClosure(drvPath string, seen map[string]bool) []s
 
 // ShowDerivations is what `nix derivation show` prints for the derivations at
 // drvPaths. load finds a derivation by its path.
-func ShowDerivations(drvPaths []string, load drvshow.Loader) (string, error) {
+func ShowDerivations(drvPaths []string, load func(drvPath string) (*store.Derivation, error)) (string, error) {
 	all := map[string]shownDrv{}
 	for _, p := range drvPaths {
 		d, err := load(p)
@@ -95,7 +93,7 @@ func ShowDerivations(drvPaths []string, load drvshow.Loader) (string, error) {
 	return out.String(), nil
 }
 
-func showDerivation(drvPath string, d *gonixdrv.Derivation) (shownDrv, error) {
+func showDerivation(drvPath string, d *store.Derivation) (shownDrv, error) {
 	_, name, _ := strings.Cut(strings.TrimSuffix(path.Base(drvPath), ".drv"), "-")
 	s := shownDrv{
 		Args:      append([]string{}, d.Arguments...),

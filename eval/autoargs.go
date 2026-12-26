@@ -7,7 +7,9 @@ package eval
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +23,7 @@ import (
 // An --arg that nothing uses is never evaluated.
 func (ev *Evaluator) LazyExpr(e parser.Expr) *Value {
 	return lazy(e.Pos(), func(ev *Evaluator) (*Value, error) {
-		return ev.EvalWithBuiltins(e)
+		return ev.Eval(e)
 	})
 }
 
@@ -34,13 +36,13 @@ func (ev *Evaluator) EvalFile(path string) (*Value, error) {
 	return ev.importFile(path)
 }
 
-// AttrsOf returns an attribute set of values.
+// AttrsOf is the set with these attributes.
 func (ev *Evaluator) AttrsOf(values map[string]*Value) *Value {
-	av := Attrs(&AttrSet{})
-	for name, v := range values {
-		av.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v})
+	out := make([]Attr, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		out = append(out, Attr{Sym: ev.Intern(name), Value: values[name]})
 	}
-	return av
+	return Attrs(newAttrSet(out))
 }
 
 // AutoCall is Nix's autoCallFunction. A function that takes a set is called
@@ -52,7 +54,7 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 		return nil, err
 	}
 	for calls := 0; fv.Kind == VKAttrs; calls++ {
-		b := fv.Attrs().Get(ev.Intern.Intern("__functor"))
+		b := fv.Attrs().Get(ev.Intern("__functor"))
 		if b == nil {
 			return fv, nil
 		}
@@ -74,7 +76,7 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 	if !fv.Lambda().Expr.Formals.Ellipsis {
 		passed = Attrs(&AttrSet{})
 		for _, f := range fv.Lambda().Expr.Formals.Params {
-			sym := ev.Intern.Intern(f.Name)
+			sym := ev.Intern(f.Name)
 			if b := args.Attrs().Get(sym); b != nil {
 				passed.Attrs().put(*b)
 			} else if f.Default == nil {
@@ -119,7 +121,7 @@ func (ev *Evaluator) SelectPath(args, v *Value, path string) (*Value, error) {
 		if name == "" {
 			return nil, fmt.Errorf("empty attribute name in selection path '%s'", path)
 		}
-		b := fv.Attrs().Get(ev.Intern.Intern(name))
+		b := fv.Attrs().Get(ev.Intern(name))
 		if b == nil {
 			return nil, fmt.Errorf("attribute '%s' in selection path '%s' not found", name, path)
 		}

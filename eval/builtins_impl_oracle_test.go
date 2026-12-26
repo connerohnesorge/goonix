@@ -103,9 +103,9 @@ func TestBuiltinImplementationsMatchNix(t *testing.T) {
 		t.Run(expr, func(t *testing.T) {
 			want := lay.EvalRaw(t, expr)
 			if strings.Contains(expr, "toXML") {
-				want = lay.EvalRawExact(t, expr)
+				want = lay.EvalRaw(t, expr)
 			}
-			got := evalPkgsExprString(t, expr)
+			got := evalString(t, expr)
 			if want != got {
 				t.Fatalf("nix=%q\ngo=%q", want, got)
 			}
@@ -188,8 +188,8 @@ func TestNix224ErrorTextMatch(t *testing.T) {
 	}
 	ver, _ := exec.Command("nix-instantiate", "--version").CombinedOutput()
 	for _, c := range cases {
-		_, nerr := lay.EvalExprAllowError(t, c.expr)
-		_, gerr := evalPkgsExprStringAllowError(t, c.expr)
+		_, nerr := lay.EvalExprAllowError(c.expr)
+		_, gerr := evalStringErr(t, c.expr)
 		if gerr == nil || !strings.Contains(gerr.Error(), c.goHas) {
 			t.Fatalf("%s\ngo=%v", c.expr, gerr)
 		}
@@ -234,7 +234,7 @@ func TestUnsafeGetAttrPosInheritAndListToAttrsMatchNix(t *testing.T) {
 		`builtins.toJSON (builtins.unsafeGetAttrPos "a" (import ` + nixPath(l2a) + `))`,
 	} {
 		want := lay.EvalRaw(t, expr)
-		got := evalPkgsExprString(t, expr)
+		got := evalString(t, expr)
 		if want != got {
 			t.Fatalf("%s\nnix=%s\ngo=%s", expr, want, got)
 		}
@@ -247,32 +247,32 @@ func TestUnsafeGetAttrPosInheritAndListToAttrsMatchNix(t *testing.T) {
 func TestFromTOMLDuplicateAndReadFileTypeMatchNix(t *testing.T) {
 	lay := oracle.MustLayout(t)
 	dup := "builtins.fromTOML ''\na = 1\na = 2\n''"
-	_, nerr := lay.EvalExprAllowError(t, dup)
-	_, gerr := evalPkgsExprStringAllowError(t, dup)
+	_, nerr := lay.EvalExprAllowError(dup)
+	_, gerr := evalStringErr(t, dup)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), "already exists") || !strings.Contains(gerr.Error(), `value ("a") already exists`) {
 		t.Fatalf("duplicate key\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	table := "builtins.fromTOML ''\n[t]\nx = 1\n[t]\ny = 2\n''"
-	_, nerr = lay.EvalExprAllowError(t, table)
-	_, gerr = evalPkgsExprStringAllowError(t, table)
+	_, nerr = lay.EvalExprAllowError(table)
+	_, gerr = evalStringErr(t, table)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), `table ("t") already exists`) || !strings.Contains(gerr.Error(), `table ("t") already exists`) {
 		t.Fatalf("duplicate table\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	dotted := "builtins.fromTOML ''\na.b = 1\n[a]\n''"
-	_, nerr = lay.EvalExprAllowError(t, dotted)
-	_, gerr = evalPkgsExprStringAllowError(t, dotted)
+	_, nerr = lay.EvalExprAllowError(dotted)
+	_, gerr = evalStringErr(t, dotted)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), `table ("a") already exists`) || !strings.Contains(gerr.Error(), `table ("a") already exists`) {
 		t.Fatalf("dotted then header\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	arr := "builtins.fromTOML ''\n[[t]]\n[t]\n''"
-	_, nerr = lay.EvalExprAllowError(t, arr)
-	_, gerr = evalPkgsExprStringAllowError(t, arr)
+	_, nerr = lay.EvalExprAllowError(arr)
+	_, gerr = evalStringErr(t, arr)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), `array of tables ("t") already exists`) || !strings.Contains(gerr.Error(), `array of tables ("t") already exists`) {
 		t.Fatalf("array then table\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	inline := "builtins.fromTOML ''\na = { b = 1 }\na.c = 2\n''"
-	_, nerr = lay.EvalExprAllowError(t, inline)
-	_, gerr = evalPkgsExprStringAllowError(t, inline)
+	_, nerr = lay.EvalExprAllowError(inline)
+	_, gerr = evalStringErr(t, inline)
 	inlineFrag := "inserting to an inline table (a) but inline tables are immutable"
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), inlineFrag) || !strings.Contains(gerr.Error(), inlineFrag) {
 		t.Fatalf("inline table\nnix=%v\ngo=%v", nerr, gerr)
@@ -285,30 +285,30 @@ func TestFromTOMLDuplicateAndReadFileTypeMatchNix(t *testing.T) {
 		`builtins.toJSON (builtins.fromTOML "a = -nan")`,
 		"builtins.toJSON (builtins.fromTOML ''\na.b = 1\na.c = 2\n'')",
 	} {
-		if want, got := lay.EvalRaw(t, expr), evalPkgsExprString(t, expr); want != got {
+		if want, got := lay.EvalRaw(t, expr), evalString(t, expr); want != got {
 			t.Fatalf("%s\nnix=%s\ngo=%s", expr, want, got)
 		}
 	}
 	arrVal := "builtins.fromTOML ''\na = [1]\n[[a]]\n''"
-	_, nerr = lay.EvalExprAllowError(t, arrVal)
-	_, gerr = evalPkgsExprStringAllowError(t, arrVal)
+	_, nerr = lay.EvalExprAllowError(arrVal)
+	_, gerr = evalStringErr(t, arrVal)
 	arrFrag := `array of table ("a") collides with existing value`
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), arrFrag) || !strings.Contains(gerr.Error(), arrFrag) {
 		t.Fatalf("array then array-of-tables\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	nestedInline := "builtins.fromTOML ''\na = { b = { c = 1 } }\n[a.b]\n''"
-	_, nerr = lay.EvalExprAllowError(t, nestedInline)
-	_, gerr = evalPkgsExprStringAllowError(t, nestedInline)
+	_, nerr = lay.EvalExprAllowError(nestedInline)
+	_, gerr = evalStringErr(t, nestedInline)
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), inlineFrag) || !strings.Contains(gerr.Error(), inlineFrag) {
 		t.Fatalf("header inside inline table\nnix=%v\ngo=%v", nerr, gerr)
 	}
 	reopen := "builtins.toJSON (builtins.fromTOML ''\n[a.b]\nc = 1\n[a]\n'')"
-	if want, got := lay.EvalRaw(t, reopen), evalPkgsExprString(t, reopen); want != got {
+	if want, got := lay.EvalRaw(t, reopen), evalString(t, reopen); want != got {
 		t.Fatalf("header parent reopen\nnix=%s\ngo=%s", want, got)
 	}
 	missing := `builtins.readFileType "/no/such/goonix-readfiletype"`
-	_, nerr = lay.EvalExprAllowError(t, missing)
-	_, gerr = evalPkgsExprStringAllowError(t, missing)
+	_, nerr = lay.EvalExprAllowError(missing)
+	_, gerr = evalStringErr(t, missing)
 	want := "path '/no/such/goonix-readfiletype' does not exist"
 	if nerr == nil || gerr == nil || !strings.Contains(nerr.Error(), want) || !strings.Contains(gerr.Error(), want) {
 		t.Fatalf("readFileType\nnix=%v\ngo=%v", nerr, gerr)
@@ -321,11 +321,11 @@ func TestGetFlakeErrorsMatchNix(t *testing.T) {
 		`builtins.getFlake "not a flake"`,
 		`builtins.parseFlakeRef "???"`,
 	} {
-		_, nixErr := lay.EvalExprAllowError(t, expr)
+		_, nixErr := lay.EvalExprAllowError(expr)
 		if nixErr == nil {
 			t.Fatalf("nix accepted %s", expr)
 		}
-		_, goErr := evalPkgsExprStringAllowError(t, expr)
+		_, goErr := evalStringErr(t, expr)
 		if goErr == nil {
 			t.Fatalf("go accepted %s", expr)
 		}
@@ -337,8 +337,8 @@ func TestGetFlakeErrorsMatchNix(t *testing.T) {
 	}
 	missing := t.TempDir()
 	expr := `builtins.getFlake "` + missing + `"`
-	_, nixErr := lay.EvalExprAllowError(t, expr)
-	_, goErr := evalPkgsExprStringAllowError(t, expr)
+	_, nixErr := lay.EvalExprAllowError(expr)
+	_, goErr := evalStringErr(t, expr)
 	if nixErr == nil || goErr == nil {
 		t.Fatalf("expected missing flake to fail nix=%v go=%v", nixErr, goErr)
 	}
@@ -423,7 +423,7 @@ func TestFetchAndPathBuiltinsMatchNix(t *testing.T) {
 	for _, expr := range cases {
 		t.Run(expr, func(t *testing.T) {
 			want := lay.EvalRaw(t, expr)
-			got := evalPkgsExprString(t, expr)
+			got := evalString(t, expr)
 			if want != got {
 				t.Fatalf("nix=%q\ngo=%q", want, got)
 			}
@@ -465,8 +465,8 @@ func TestReadDirOfUnwrittenSourceFailsLikeNix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = eval.NewEvaluator().WithEffects(eval.ReadOnlyEffects{Effects: eval.PureEffects{}}).Eval(expr)
-	_, nixErr := lay.EvalExprAllowError(t, src)
+	_, err = eval.NewEvaluator().Eval(expr)
+	_, nixErr := lay.EvalExprAllowError(src)
 	const want = "is not valid"
 	if err == nil || nixErr == nil || !strings.Contains(err.Error(), want) || !strings.Contains(nixErr.Error(), want) {
 		t.Fatalf("goonix: %v\nNix: %v", err, nixErr)

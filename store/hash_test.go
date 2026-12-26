@@ -62,10 +62,3 @@ func (b *bytesWriter) Write(p []byte) (int, error) {
 	*b.buf = append(*b.buf, p...)
 	return len(p), nil
 }
-
-func TestCompressHash(t *testing.T) {
-	out := store.CompressHash([]byte{1, 2, 3, 4, 5}, 4)
-	if len(out) != 4 {
-		t.Fatalf("len = %d, want 4", len(out))
-	}
-}

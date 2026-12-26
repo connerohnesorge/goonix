@@ -10,9 +10,6 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -55,43 +52,20 @@ func TestRealiseSubstitutableRootSkipsInputs(t *testing.T) {
 	expr := `let
 	  dep = derivation { name = "never-built"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "exit 1" ]; };
 	in derivation { name = "top"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo ${dep} > $out" ]; }`
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	parsed, err := parser.ParseString(expr)
+	drvPath, drv, err := instantiate(newEvaluator(st), st, expr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	val, err := ev.EvalWithBuiltins(parsed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		t.Fatal(err)
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeRegisteredClosure(st, ev, drvPath, map[string]bool{}); err != nil {
-		t.Fatal(err)
-	}
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		t.Fatal(errNotRegistered)
-	}
-	outs, err := store.LogicalOutputPaths(gd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sub := &fakeSubstituter{have: map[string]string{outs["out"]: "cached\n"}}
+	out := drv.Outputs["out"].Path
+	sub := &fakeSubstituter{have: map[string]string{out: "cached\n"}}
 	b := &builder.Builder{Store: st, Config: builder.Config{Substituter: sub}}
 	if err := b.BuildRealisation(drvPath); err != nil {
 		t.Fatal(err)
 	}
-	if len(sub.asked) != 1 || sub.asked[0] != outs["out"] {
-		t.Fatalf("substituter asked for %v, want only %s", sub.asked, outs["out"])
+	if len(sub.asked) != 1 || sub.asked[0] != out {
+		t.Fatalf("substituter asked for %v, want only %s", sub.asked, out)
 	}
-	body, err := os.ReadFile(local.PhysicalPath(st.Root, outs["out"]))
+	body, err := os.ReadFile(local.PhysicalPath(st.Root, out))
 	if err != nil {
 		t.Fatal(err)
 	}

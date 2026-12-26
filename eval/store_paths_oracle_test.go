@@ -22,7 +22,6 @@ import (
 // have put there.
 func TestStorePathsMatchNix(t *testing.T) {
 	oracle.RequireNix224(t)
-	t.Setenv("GOONIX_CHROOT_PHYS", "")
 	dir := t.TempDir()
 	for name, text := range map[string]string{
 		"src/a":           "the text of a, in a test of goonix",
@@ -57,7 +56,7 @@ func TestStorePathsMatchNix(t *testing.T) {
 		if src == "" || strings.HasPrefix(src, "#") {
 			continue
 		}
-		got := goonixResult(defs+src, eval.ChrootIOEffects{PhysRoot: goStore})
+		got := goonixResult(defs+src, eval.Store{Root: goStore})
 		if want := nixResult(defs+src, "--store", nixStore, "--read-write-mode"); got != want {
 			t.Errorf("%s\ngoonix %s\nNix    %s", src, got, want)
 		}
@@ -71,7 +70,6 @@ func TestStorePathsMatchNix(t *testing.T) {
 // here the two share one.
 func TestImportDerivationMatchesNix(t *testing.T) {
 	oracle.RequireNix224(t)
-	t.Setenv("GOONIX_CHROOT_PHYS", "")
 	dir := t.TempDir()
 	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", dir).Run() })
 	t.Setenv("NIX_STORE_DIR", dir+"/store")
@@ -87,7 +85,7 @@ func TestImportDerivationMatchesNix(t *testing.T) {
 	} {
 		src = `let drv = name: attrs: derivation ({ inherit name; system = "s"; builder = "b"; } // attrs); in ` + src
 		want := nixResult(src, "--read-write-mode")
-		if got := goonixResult(src, eval.IOEffects{Root: dir + "/store"}); got != want {
+		if got := goonixResult(src, eval.Store{Dir: dir + "/store"}); got != want {
 			t.Errorf("%s\ngoonix %s\nNix    %s", src, got, want)
 		}
 	}

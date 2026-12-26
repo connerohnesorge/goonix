@@ -23,10 +23,7 @@ import (
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 
 	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
@@ -274,20 +271,8 @@ func goonixBuiltPaths(t *testing.T, root, expr string, sub builder.Substituter, 
 	defer st.Close()
 	// Only root can remove read-only directories.
 	t.Cleanup(func() { _ = local.RemoveStoreTree(root) })
-	ev := eval.NewEvaluator().WithEffects(storeEffects(st)).WithExperimental(features...)
-	parsed, err := parser.ParseString(expr)
+	drvPath, drv, err := instantiate(newEvaluator(st).WithExperimental(features...), st, expr)
 	if err != nil {
-		t.Fatal(err)
-	}
-	val, err := ev.EvalWithBuiltins(parsed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, val)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeRegisteredClosure(st, ev, drvPath, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
 	b := &builder.Builder{Store: st, Config: builder.Config{Substituter: sub}}
@@ -299,13 +284,9 @@ func goonixBuiltPaths(t *testing.T, root, expr string, sub builder.Substituter, 
 		}
 		return builtPaths{err: plainWords(err.Error()), status: status}
 	}
-	gd, _ := ev.RegisteredDerivation(drvPath)
-	outs, err := store.LogicalOutputPaths(gd)
-	if err != nil {
-		t.Fatal(err)
-	}
 	built := builtPaths{info: map[string]string{}}
-	for _, out := range outs {
+	for _, o := range drv.Outputs {
+		out := o.Path
 		info, err := st.QueryPathMeta(out)
 		if err != nil {
 			t.Fatal(err)

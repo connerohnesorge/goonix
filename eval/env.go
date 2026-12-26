@@ -15,7 +15,6 @@
 package eval
 
 import (
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -28,12 +27,12 @@ type Env struct {
 	// names. The first is in the frame itself; a frame with more than envMapAt
 	// names has them in big.
 	vars []envVar
-	big  map[data.Symbol]*Value
+	big  map[Symbol]*Value
 	one  [1]envVar
 }
 
 type envVar struct {
-	sym data.Symbol
+	sym Symbol
 	v   *Value
 }
 
@@ -62,14 +61,14 @@ func (e *Env) reserve(n int) {
 
 // toMap moves the names to a map that has room for n.
 func (e *Env) toMap(n int) {
-	e.big = make(map[data.Symbol]*Value, n)
+	e.big = make(map[Symbol]*Value, n)
 	for _, v := range e.vars {
 		e.big[v.sym] = v.v
 	}
 	e.vars, e.one = nil, [1]envVar{}
 }
 
-func (e *Env) bind(sym data.Symbol, v *Value) {
+func (e *Env) bind(sym Symbol, v *Value) {
 	if e.big != nil {
 		e.big[sym] = v
 		return
@@ -89,7 +88,7 @@ func (e *Env) bind(sym data.Symbol, v *Value) {
 }
 
 // local returns the value of sym in this frame only, or nil.
-func (e *Env) local(sym data.Symbol) *Value {
+func (e *Env) local(sym Symbol) *Value {
 	if e.big != nil {
 		return e.big[sym]
 	}
@@ -101,7 +100,7 @@ func (e *Env) local(sym data.Symbol) *Value {
 	return nil
 }
 
-func (e *Env) lookup(sym data.Symbol) *Value {
+func (e *Env) lookup(sym Symbol) *Value {
 	for cur := e; cur != nil; cur = cur.Parent {
 		if v := cur.local(sym); v != nil {
 			return v
@@ -113,7 +112,7 @@ func (e *Env) lookup(sym data.Symbol) *Value {
 // lookupEnv finds a variable: first in the scopes around it, then among the
 // global names, and last in the sets of with, the innermost first. It returns
 // nil if nothing defines it.
-func (ev *Evaluator) lookupEnv(env *Env, sym data.Symbol) (*Value, error) {
+func (ev *Evaluator) lookupEnv(env *Env, sym Symbol) (*Value, error) {
 	if v := env.lookup(sym); v != nil {
 		return v, nil
 	}
@@ -148,7 +147,7 @@ var globalNames = map[string]bool{
 
 // global finds a global name, which is a builtin. It returns nil if there is
 // none, so that with pkgs; fetchurl is pkgs.fetchurl.
-func (ev *Evaluator) global(sym data.Symbol) *Value {
+func (ev *Evaluator) global(sym Symbol) *Value {
 	if ev.globals == nil {
 		ev.findGlobals()
 	}
@@ -163,11 +162,11 @@ func (ev *Evaluator) global(sym data.Symbol) *Value {
 func (ev *Evaluator) findGlobals() {
 	ev.globals = []*Value{}
 	for _, a := range ev.BuiltinAttrSet().Attrs().All() {
-		name := ev.Intern.Lookup(a.Sym)
+		name := ev.symbolName(a.Sym)
 		if !globalNames[name] {
 			name = "__" + name
 		}
-		sym := int(ev.Intern.Intern(name))
+		sym := int(ev.Intern(name))
 		for len(ev.globals) <= sym {
 			ev.globals = append(ev.globals, nil)
 		}
@@ -176,9 +175,9 @@ func (ev *Evaluator) findGlobals() {
 }
 
 // age is less for a name whose symbol is older.
-func (ev *Evaluator) age(name string) int { return int(ev.Intern.Intern(name)) }
+func (ev *Evaluator) age(name string) int { return int(ev.Intern(name)) }
 
-func (ev *Evaluator) isGlobal(name string) bool { return ev.global(ev.Intern.Intern(name)) != nil }
+func (ev *Evaluator) isGlobal(name string) bool { return ev.global(ev.Intern(name)) != nil }
 
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
 // finds it before it evaluates anything, even in code that is never used. Like

@@ -21,8 +21,6 @@ import (
 	"os"
 	"runtime/debug"
 	"runtime/pprof"
-	"strconv"
-	"time"
 
 	"github.com/connerohnesorge/goonix/builder"
 	"github.com/connerohnesorge/goonix/eval"
@@ -30,45 +28,32 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 )
 
-// startProfile writes a CPU profile to $GOONIX_CPUPROFILE. With
-// $GOONIX_PROFILE_SECONDS it stops after that many seconds, writes a heap
-// profile to $GOONIX_HEAPPROFILE if set, and exits, so a run that never
-// finishes still leaves profiles.
-func startProfile() func() {
-	path := os.Getenv("GOONIX_CPUPROFILE")
-	if path == "" {
-		return func() {}
+// startProfile starts a CPU profile in $GOONIX_CPUPROFILE. The function that it
+// returns ends that, and writes a heap profile to $GOONIX_HEAPPROFILE.
+func startProfile() (stop func(), err error) {
+	cpu, heap := os.Getenv("GOONIX_CPUPROFILE"), os.Getenv("GOONIX_HEAPPROFILE")
+	if cpu != "" {
+		f, err := os.Create(cpu)
+		if err != nil {
+			return nil, err
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return nil, err
+		}
 	}
-	f, err := os.Create(path)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if err := pprof.StartCPUProfile(f); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	stop := func() { pprof.StopCPUProfile(); f.Close() }
-	if secs, err := strconv.Atoi(os.Getenv("GOONIX_PROFILE_SECONDS")); err == nil && secs > 0 {
-		go func() {
-			time.Sleep(time.Duration(secs) * time.Second)
-			stop()
-			eval.RequestStatsDump()
-			if hp := os.Getenv("GOONIX_HEAPPROFILE"); hp != "" {
-				if hf, err := os.Create(hp); err == nil {
-					_ = pprof.WriteHeapProfile(hf)
-					hf.Close()
-				}
-			}
-			if os.Getenv("GOONIX_EVAL_STATS") != "" {
-				// Give the evaluator time to print its counters and exit.
-				time.Sleep(10 * time.Second)
-			}
-			fmt.Fprintln(os.Stderr, "goonix: profile time limit reached")
-			os.Exit(3)
-		}()
-	}
-	return stop
+	return func() {
+		pprof.StopCPUProfile()
+		if heap == "" {
+			return
+		}
+		f, err := os.Create(heap)
+		if err == nil {
+			err = errors.Join(pprof.WriteHeapProfile(f), f.Close())
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}, nil
 }
 
 // commands maps each subcommand to its function.
@@ -84,9 +69,11 @@ var commands = map[string]func([]string) error{
 }
 
 func main() {
-	stop := startProfile()
-	err := run(os.Args[1:])
-	stop()
+	stop, err := startProfile()
+	if err == nil {
+		err = run(os.Args[1:])
+		stop()
+	}
 	os.Exit(report(err))
 }
 

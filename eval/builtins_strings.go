@@ -321,7 +321,7 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		return nil, err
 	}
 	attr := func(name string) (string, error) {
-		v, err := ev.getAttr(set, ev.Intern.Intern(name), pos)
+		v, err := ev.getAttr(set, ev.Intern(name), pos)
 		if err != nil {
 			return "", err
 		}
@@ -332,7 +332,7 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		return nil, err
 	}
 	var algo *nixhash.Algorithm
-	if b := set.Attrs().Get(ev.Intern.Intern("hashAlgo")); b != nil {
+	if b := set.Attrs().Get(ev.Intern("hashAlgo")); b != nil {
 		a, err := ev.hashAlgorithm(b.Value, pos)
 		if err != nil {
 			return nil, err
@@ -463,9 +463,9 @@ func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 			}
 			info["outputs"] = List(names...)
 		}
-		out[path] = ev.set(info)
+		out[path] = ev.AttrsOf(info)
 	}
-	return ev.set(out), nil
+	return ev.AttrsOf(out), nil
 }
 
 func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -480,8 +480,8 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 	var ctx contextUnion
 	ctx.add(s.Ctx())
 	for _, a := range set.Attrs().All() {
-		path := ev.Intern.Lookup(a.Sym)
-		if _, err := ev.storeConfig().ParseAbsolute(path); err != nil {
+		path := ev.symbolName(a.Sym)
+		if _, err := ev.store.config().ParseAbsolute(path); err != nil {
 			return nil, evalErr(pos, "context key '%s' is not a store path", parser.QuoteAttrName(path))
 		}
 		if err := ev.ensurePath(path); err != nil {
@@ -494,7 +494,7 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 			return nil, err
 		}
 		flag := func(name string) (bool, error) {
-			b := info.Attrs().Get(ev.Intern.Intern(name))
+			b := info.Attrs().Get(ev.Intern(name))
 			if b == nil {
 				return false, nil
 			}
@@ -513,7 +513,7 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 			}
 			ctx.add([]StringContextElem{{DrvPath: path, AllOutputs: true}})
 		}
-		b := info.Attrs().Get(ev.Intern.Intern("outputs"))
+		b := info.Attrs().Get(ev.Intern("outputs"))
 		if b == nil {
 			continue
 		}

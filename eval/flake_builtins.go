@@ -425,7 +425,7 @@ func flakeURLString(base string, f flakeRef) string {
 func flakeRefAttrs(ev *Evaluator, f flakeRef, pos parser.Pos) *Value {
 	set := Attrs(&AttrSet{})
 	put := func(k, v string) {
-		set.Attrs().put(Attr{Sym: ev.Intern.Intern(k), Value: Str(v, pos)})
+		set.Attrs().put(Attr{Sym: ev.Intern(k), Value: Str(v, pos)})
 	}
 	put("type", f.Type)
 	switch f.Type {
@@ -476,7 +476,7 @@ func flakeRefAttrs(ev *Evaluator, f flakeRef, pos parser.Pos) *Value {
 				put("dir", f.Dir)
 			}
 			if f.Submodules != nil {
-				set.Attrs().put(Attr{Sym: ev.Intern.Intern("submodules"), Value: Bool(*f.Submodules)})
+				set.Attrs().put(Attr{Sym: ev.Intern("submodules"), Value: Bool(*f.Submodules)})
 			}
 		}
 	}
@@ -614,7 +614,7 @@ func (ev *Evaluator) fetchFlake(pos parser.Pos, ref string) (dir string, tree *f
 func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*Value, error) {
 	inTree := path.Clean("/" + dir)
 	flakeNix := path.Join(tree.path, inTree, "flake.nix")
-	if _, err := ev.Effects.Stat(ev.keptPath(flakeNix)); err != nil {
+	if _, err := os.Stat(ev.hostPath(flakeNix)); err != nil {
 		if os.IsNotExist(err) {
 			return nil, evalErr(pos, "path '%s' does not exist", flakeNix)
 		}
@@ -642,7 +642,7 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 	// The flake gets itself as the argument self. That includes the outputs,
 	// so a call that needs self at once is an infinite recursion.
 	self := Attrs(&AttrSet{})
-	set := func(name string, v *Value) { self.Attrs().put(Attr{Sym: ev.Intern.Intern(name), Value: v}) }
+	set := func(name string, v *Value) { self.Attrs().put(Attr{Sym: ev.Intern(name), Value: v}) }
 	for _, b := range sourceInfo.Attrs().All() {
 		self.Attrs().put(b)
 	}
@@ -657,7 +657,7 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 	arg := Attrs(&AttrSet{})
 	lazySelf := lazy(pos, nil)
 	lazySelf.num = blackhole
-	arg.Attrs().put(Attr{Sym: ev.Intern.Intern("self"), Value: lazySelf})
+	arg.Attrs().put(Attr{Sym: ev.Intern("self"), Value: lazySelf})
 	outputs, err := ev.call(outputsVal, pos, arg)
 	if err != nil {
 		return nil, err
@@ -676,7 +676,7 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 }
 
 func attrValue(ev *Evaluator, set *Value, name string) (*Value, bool, error) {
-	sym := ev.Intern.Intern(name)
+	sym := ev.Intern(name)
 	b := set.Attrs().Get(sym)
 	if b == nil {
 		return nil, false, nil

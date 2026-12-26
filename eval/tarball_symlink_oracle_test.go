@@ -23,9 +23,9 @@ func TestFetchTarballSymlinkMatchesNix(t *testing.T) {
 	raw := "file://" + tarPath
 	fetchTar := fmt.Sprintf("builtins.fetchTarball %q", raw)
 	tree := fmt.Sprintf("builtins.fetchTree { type = \"tarball\"; url = %q; }", raw)
-	goTar := evalPkgsExprString(t, fetchTar)
-	goOut := evalPkgsExprString(t, "("+tree+").outPath")
-	goNar := evalPkgsExprString(t, "("+tree+").narHash")
+	goTar := evalString(t, fetchTar)
+	goOut := evalString(t, "("+tree+").outPath")
+	goNar := evalString(t, "("+tree+").narHash")
 	if goTar != goOut {
 		t.Fatalf("fetchTarball and fetchTree disagree\nfetchTarball=%s\nfetchTree=%s", goTar, goOut)
 	}

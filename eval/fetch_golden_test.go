@@ -127,7 +127,7 @@ func runNixCases(t *testing.T, file string, names map[string]string, cases []fet
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			if haveNix {
 				var got fetchGolden
-				if v, err := oracle.MustLayout(t).EvalExprAllowError(t, expr); err != nil {
+				if v, err := oracle.MustLayout(t).EvalExprAllowError(expr); err != nil {
 					got.Error = unfill(nixErrorMessage(err.Error()))
 				} else {
 					got.Value = v
@@ -142,7 +142,7 @@ func runNixCases(t *testing.T, file string, names map[string]string, cases []fet
 			if !ok {
 				t.Fatalf("no result of Nix in %s", file)
 			}
-			got, err := evalPkgsExprStringAllowError(t, expr)
+			got, err := evalStringErr(t, expr)
 			switch {
 			case want.Error != "" && err == nil:
 				t.Fatalf("nix failed: %s\ngot %s", want.Error, got)

@@ -16,15 +16,11 @@ package eval
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"path"
-	"strconv"
 	"unsafe"
 
-	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // ValueKind classifies runtime values during evaluation.
@@ -195,23 +191,6 @@ type LambdaValue struct {
 	Env  *Env
 }
 
-// DerivationValue holds evaluated derivation fields.
-type DerivationValue struct {
-	// fixed has the hash of a fixed-output derivation, or is nil.
-	fixed *gonixdrv.Output
-
-	Name             string
-	System           string
-	Builder          string
-	Args             []string
-	Env              map[string]string
-	Outputs          map[string]struct{}
-	InputDerivations map[string][]string
-	InputSources     []string
-	DrvPath          string
-	OutPaths         map[string]string
-}
-
 // Thunk is how to evaluate a value: an expression in a scope, or Go code.
 type Thunk struct {
 	code code
@@ -249,57 +228,6 @@ func deferred(t *Thunk) *Value { return &Value{Kind: VKDeferred, ptr: unsafe.Poi
 // A value that is being evaluated has blackhole as its num: needing it then is
 // an infinite recursion.
 const blackhole = 1
-
-func (v *Value) DisplayString(e *Evaluator, intern *data.Interner) string {
-	switch v.Kind {
-	case VKNull:
-		return "null"
-	case VKBool:
-		if v.Bool() {
-			return "true"
-		}
-		return "false"
-	case VKInt:
-		return strconv.FormatInt(v.Int(), 10)
-	case VKFloat:
-		return strconv.FormatFloat(v.Float(), 'g', -1, 64)
-	case VKString:
-		return v.Text()
-	case VKPath:
-		return showPath(v.Path())
-	case VKList:
-		var parts []string
-		for _, el := range v.List() {
-			f, err := e.forceValue(el)
-			if err != nil {
-				return "<list>"
-			}
-			parts = append(parts, f.DisplayString(e, intern))
-		}
-		return "[ " + joinStrings(parts, " ") + " ]"
-	case VKAttrs:
-		return "{ ... }"
-	case VKLambda:
-		return "<lambda>"
-	case VKBuiltin:
-		return "<builtin>"
-	case VKDeferred:
-		return "<deferred>"
-	default:
-		return fmt.Sprintf("<%d>", v.Kind)
-	}
-}
-
-func joinStrings(ss []string, sep string) string {
-	if len(ss) == 0 {
-		return ""
-	}
-	out := ss[0]
-	for _, s := range ss[1:] {
-		out += sep + s
-	}
-	return out
-}
 
 // null, true and false are shared.
 var (

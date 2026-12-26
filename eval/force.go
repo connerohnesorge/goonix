@@ -81,7 +81,7 @@ func (ev *Evaluator) forceFunction(v *Value, pos parser.Pos) (*Value, error) {
 	case VKLambda, VKBuiltin, VKPartialBuiltin:
 		return v, nil
 	case VKAttrs:
-		if v.Attrs().Get(ev.Intern.Intern("__functor")) != nil {
+		if v.Attrs().Get(ev.Intern("__functor")) != nil {
 			return v, nil
 		}
 	}

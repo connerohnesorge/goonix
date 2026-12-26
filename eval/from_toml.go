@@ -47,7 +47,7 @@ func parseTOMLDocument(ev *Evaluator, src string) (*Value, error) {
 	p.Reset([]byte(src))
 	doc := &tomlDoc{ev: ev, root: Attrs(&AttrSet{}), cur: nil, closed: map[*Value]bool{}, inline: map[*Value]bool{}, arrays: map[*Value][]*Value{}}
 	doc.cur = doc.root
-	timestamps := ev.xp != nil && ev.xp["parse-toml-timestamps"]
+	timestamps := ev.xp["parse-toml-timestamps"]
 	for p.NextExpression() {
 		n := p.Expression()
 		switch n.Kind {
@@ -102,11 +102,11 @@ func tomlKey(n *unstable.Node) []string {
 }
 
 func (d *tomlDoc) put(set *Value, key string, val *Value) {
-	set.Attrs().put(Attr{Sym: d.ev.Intern.Intern(key), Value: val})
+	set.Attrs().put(Attr{Sym: d.ev.Intern(key), Value: val})
 }
 
 func (d *tomlDoc) get(set *Value, key string) (*Value, bool) {
-	b := set.Attrs().Get(d.ev.Intern.Intern(key))
+	b := set.Attrs().Get(d.ev.Intern(key))
 	if b == nil {
 		return nil, false
 	}
