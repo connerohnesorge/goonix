@@ -31,6 +31,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
+| Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
@@ -42,17 +43,18 @@ on macOS, and newer versions of Nix or nixpkgs.
   Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
 - `goonix eval --json` prints goonix's own representation. Wrap the expression in
   `builtins.toJSON`.
-- Builds run one at a time. A builder's output goes to stdout. The build group id
-  is 1000 and not 100, and `PATH`, `HOME` and `NIX_STORE` from the derivation are
-  overridden.
+- Builds run one at a time.
 - There is no setting that turns the sandbox off.
+- Builders run as the user who runs goonix. Nix has build users when root runs
+  it. goonix makes the kernel's settings in `/proc` read-only instead, and then a
+  builder cannot make a sandbox of its own.
 - A cache has to sign every path. Nix takes a content-addressed path without a
   signature.
 - Mercurial fetches run `hg`, and are not compared with Nix. Git fetches run
   `git`.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
-- Test coverage of `builder` and `cmd/goonix` is higher than reported, because
-  the sandbox and the commands run as separate processes.
+- Test coverage of `cmd/goonix` is higher than reported, because the commands run
+  as separate processes.
 
 ## How it is checked
 
