@@ -3,31 +3,30 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
 
 	"github.com/connerohnesorge/goonix/store/local"
 )
 
-func cmdGC(args []string) {
-	fs := flag.NewFlagSet("gc", flag.ExitOnError)
+func cmdGC(args []string) error {
+	fs := flag.NewFlagSet("gc", flag.ContinueOnError)
 	storeFlag := fs.String("store", "", "physical store root (contains store/ and gcroots/)")
-	_ = fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *storeFlag == "" {
-		fmt.Fprintln(os.Stderr, "gc requires --store")
-		os.Exit(2)
+		return usagef("gc requires --store")
 	}
 	st, err := local.OpenStore(*storeFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	defer st.Close()
 	deleted, err := st.CollectGarbage()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	for _, p := range deleted {
 		fmt.Println(p)
 	}
+	return nil
 }

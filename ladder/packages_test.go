@@ -148,11 +148,7 @@ func (c *packageComparison) nix(expr string) ([]byte, error) {
 }
 
 func (c *packageComparison) goonix(expr string) ([]byte, string, error) {
-	file := filepath.Join(c.t.TempDir(), "e.nix")
-	if err := os.WriteFile(file, []byte("builtins.toJSON ("+expr+")"), 0o644); err != nil {
-		return nil, "", err
-	}
-	cmd := exec.Command(c.bin, "eval", file)
+	cmd := exec.Command(c.bin, "eval", "--strict", "--json", "-E", expr)
 	cmd.Env = c.env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

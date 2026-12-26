@@ -17,6 +17,7 @@ package eval
 import (
 	"bytes"
 	"encoding/json"
+	"unicode/utf8"
 )
 
 // marshalNixJSON encodes v the way Nix writes JSON (builtins.toJSON and
@@ -57,4 +58,19 @@ func marshalNixJSON(v any) ([]byte, error) {
 		i++
 	}
 	return out, nil
+}
+
+// invalidUTF8 returns the index of the first byte that is not valid UTF-8, or
+// -1. Nix's JSON writer refuses such strings.
+func invalidUTF8(s string) int {
+	if utf8.ValidString(s) {
+		return -1
+	}
+	for i := 0; ; {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			return i
+		}
+		i += size
+	}
 }
