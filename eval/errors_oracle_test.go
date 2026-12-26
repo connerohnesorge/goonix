@@ -138,7 +138,10 @@ func evalResult(ev *eval.Evaluator, src string) string {
 }
 
 func nixResult(src string, args ...string) string {
-	cmd := exec.Command("nix-instantiate", append(args, "--eval", "--strict", "-E", src)...)
+	return nixCommandResult(exec.Command("nix-instantiate", append(args, "--eval", "--strict", "-E", src)...))
+}
+
+func nixCommandResult(cmd *exec.Cmd) string {
 	cmd.Env = append(os.Environ(), "NIX_CONFIG=experimental-features =")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
