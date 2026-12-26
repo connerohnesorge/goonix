@@ -8,15 +8,7 @@ import (
 func literalString(e Expr) string {
 	switch x := e.(type) {
 	case *String:
-		var b strings.Builder
-		for _, p := range x.Parts {
-			if p.Interp != nil {
-				b.WriteString("<interp>")
-			} else {
-				b.WriteString(p.Text)
-			}
-		}
-		return b.String()
+		return x.Text
 	case *ConcatStrings:
 		var b strings.Builder
 		for _, p := range x.Parts {

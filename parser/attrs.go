@@ -15,44 +15,9 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
-	"strings"
 )
-
-// staticAttrName turns ${"a"} and "a" into the static name a, as Nix's
-// grammar does. Interpolated names stay dynamic.
-func staticAttrName(n AttrName) AttrName {
-	if n.Expr == nil {
-		return n
-	}
-	e := n.Expr
-	for {
-		pe, ok := e.(*Parens)
-		if !ok {
-			break
-		}
-		e = pe.Expr
-	}
-	if s, ok := e.(*String); ok {
-		if len(s.Parts) == 0 {
-			return AttrName{Name: "", Pos: n.pos()}
-		}
-		if len(s.Parts) == 1 && s.Parts[0].Interp == nil {
-			return AttrName{Name: s.Parts[0].Text, Pos: n.pos()}
-		}
-	}
-	return n
-}
-
-func unparen(e Expr) Expr {
-	for {
-		pe, ok := e.(*Parens)
-		if !ok {
-			return e
-		}
-		e = pe.Expr
-	}
-}
 
 const staticIndexAt = 16
 
@@ -70,8 +35,8 @@ func findStatic(set *AttrSet, name string) (bind *Binding, inherited *Pos) {
 		}
 		for _, inh := range set.Inherit {
 			for _, n := range inh.Names {
-				if _, dup := set.static[n.Name]; n.Expr == nil && !dup {
-					set.static[n.Name] = staticRef{bind: -1, pos: inh.Pos}
+				if _, dup := set.static[n.Name]; !dup {
+					set.static[n.Name] = staticRef{bind: -1, pos: n.Pos}
 				}
 			}
 		}
@@ -96,8 +61,8 @@ func findStatic(set *AttrSet, name string) (bind *Binding, inherited *Pos) {
 	}
 	for _, inh := range set.Inherit {
 		for _, n := range inh.Names {
-			if n.Expr == nil && n.Name == name {
-				p := inh.Pos
+			if n.Name == name {
+				p := n.Pos
 				return nil, &p
 			}
 		}
@@ -117,16 +82,10 @@ func appendBind(set *AttrSet, b Binding) {
 }
 
 func dupAttr(path []AttrName, pos, prev Pos) error {
-	var names []string
-	for _, n := range path {
-		if n.Expr != nil {
-			names = append(names, `"${...}"`)
-		} else {
-			names = append(names, n.Name)
-		}
-	}
+	var b bytes.Buffer
+	printAttrPath(&b, path)
 	return fmt.Errorf("%s:%d:%d: attribute '%s' already defined at %s:%d:%d",
-		pos.File, pos.Line, pos.Col, strings.Join(names, "."), prev.File, prev.Line, prev.Col)
+		pos.File, pos.Line, pos.Col, b.String(), prev.File, prev.Line, prev.Col)
 }
 
 // addAttr is Nix's ParserState::addAttr. It desugars a.b.c = e into nested
@@ -134,9 +93,6 @@ func dupAttr(path []AttrName, pos, prev Pos) error {
 // and rejects any other duplicate. Every binding it leaves has a one-element
 // path.
 func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
-	for i := range path {
-		path[i] = staticAttrName(path[i])
-	}
 	for _, seg := range path[:len(path)-1] {
 		if seg.Expr != nil {
 			nested := &AttrSet{P: pos}
@@ -149,7 +105,7 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 		case inh != nil:
 			return dupAttr(path, pos, *inh)
 		case b != nil:
-			nested, ok := unparen(b.Value).(*AttrSet)
+			nested, ok := b.Value.(*AttrSet)
 			if !ok {
 				return dupAttr(path, pos, b.Pos)
 			}
@@ -170,8 +126,8 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 	case inh != nil:
 		return dupAttr(path, pos, *inh)
 	case b != nil:
-		into, ok1 := unparen(b.Value).(*AttrSet)
-		from, ok2 := unparen(val).(*AttrSet)
+		into, ok1 := b.Value.(*AttrSet)
+		from, ok2 := val.(*AttrSet)
 		if !ok1 || !ok2 {
 			return dupAttr(path, pos, b.Pos)
 		}
@@ -188,9 +144,6 @@ func mergeAttrs(into, from *AttrSet) error {
 	for _, m := range from.Members {
 		if m.Inherit != nil {
 			for _, n := range m.Inherit.Names {
-				if n.Expr != nil {
-					continue
-				}
 				if b, inh := findStatic(into, n.Name); b != nil || inh != nil {
 					var prev Pos
 					if b != nil {
@@ -198,7 +151,7 @@ func mergeAttrs(into, from *AttrSet) error {
 					} else {
 						prev = *inh
 					}
-					return dupAttr([]AttrName{n}, prev, m.Inherit.Pos)
+					return dupAttr([]AttrName{n}, prev, n.Pos)
 				}
 			}
 			inh := *m.Inherit
@@ -227,11 +180,6 @@ func mergeAttrs(into, from *AttrSet) error {
 // addInherit records inh in set, failing on a name that is already defined.
 func addInherit(set *AttrSet, inh Inherit) error {
 	for i, n := range inh.Names {
-		n = staticAttrName(n)
-		inh.Names[i] = n
-		if n.Expr != nil {
-			continue
-		}
 		if b, prev := findStatic(set, n.Name); b != nil || prev != nil {
 			var pp Pos
 			if b != nil {
@@ -239,11 +187,11 @@ func addInherit(set *AttrSet, inh Inherit) error {
 			} else {
 				pp = *prev
 			}
-			return dupAttr([]AttrName{n}, inh.Pos, pp)
+			return dupAttr([]AttrName{n}, n.Pos, pp)
 		}
 		for _, m := range inh.Names[:i] {
-			if m.Expr == nil && m.Name == n.Name {
-				return dupAttr([]AttrName{n}, inh.Pos, inh.Pos)
+			if m.Name == n.Name {
+				return dupAttr([]AttrName{n}, n.Pos, m.Pos)
 			}
 		}
 	}
@@ -259,8 +207,8 @@ func indexInherit(set *AttrSet, inh Inherit) {
 		return
 	}
 	for _, n := range inh.Names {
-		if _, dup := set.static[n.Name]; n.Expr == nil && !dup {
-			set.static[n.Name] = staticRef{bind: -1, pos: inh.Pos}
+		if _, dup := set.static[n.Name]; !dup {
+			set.static[n.Name] = staticRef{bind: -1, pos: n.Pos}
 		}
 	}
 }

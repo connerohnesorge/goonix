@@ -27,6 +27,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
+| Language | 152 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
 | `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
@@ -37,9 +38,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: `let { … }`, carriage returns in source, leftmost-longest regular
-  expressions, `tryEval` giving the error text as its value, deep recursion in
-  `deepSeq` and printing, and numbers accepted where Nix wants a string.
+- Language: leftmost-longest regular expressions, `tryEval` giving the error text
+  as its value, deep recursion in `deepSeq` and printing, numbers accepted where
+  Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
 - `goonix eval --json` prints goonix's own representation. Wrap the expression in
   `builtins.toJSON`.
 - Builds run one at a time. A builder's output goes to stdout. The build group id
