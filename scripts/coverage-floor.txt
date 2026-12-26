@@ -8,5 +8,5 @@ internal/oracle 19.2
 parser 83.5
 store 69.0
 store/drvshow 20.4
-store/local 69.0
+store/local 69.5
 substituter 94.0
