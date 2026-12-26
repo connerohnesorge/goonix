@@ -25,6 +25,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -637,37 +638,53 @@ func builtinDeepSeq(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	if err := ev.deepForce(args[0]); err != nil {
+	if err := ev.deepForce(args[0], make(map[any]bool)); err != nil {
 		return nil, err
 	}
 	return args[1], nil
 }
 
-func (ev *Evaluator) deepForce(v *Value) error {
+// listID identifies a list by its elements' memory.
+type listID struct {
+	first **Value
+	n     int
+}
+
+// deepForce forces v and all it contains. As in Nix, seen holds the sets and
+// lists already reached, so that a value containing itself ends. Attributes are
+// forced in symbol order, so that a set with two bad attributes always gives the
+// same error.
+func (ev *Evaluator) deepForce(v *Value, seen map[any]bool) error {
 	fv, err := ev.forceValue(v)
 	if err != nil {
 		return err
 	}
 	switch fv.Kind {
 	case VKList:
+		if len(fv.List) == 0 {
+			return nil
+		}
+		id := listID{&fv.List[0], len(fv.List)}
+		if seen[id] {
+			return nil
+		}
+		seen[id] = true
 		for _, el := range fv.List {
-			if err := ev.deepForce(el); err != nil {
+			if err := ev.deepForce(el, seen); err != nil {
 				return err
 			}
 		}
 	case VKAttrs:
-		for _, bind := range fv.Attrs.Binds {
-			if bind.Thunk != nil {
-				val, err := ev.forceThunk(bind.Thunk)
-				if err != nil {
-					return err
-				}
-				if err := ev.deepForce(val); err != nil {
-					return err
-				}
-				continue
+		if seen[fv.Attrs] {
+			return nil
+		}
+		seen[fv.Attrs] = true
+		for _, sym := range slices.Sorted(maps.Keys(fv.Attrs.Binds)) {
+			val, err := ev.attrsBindingForce(fv.Attrs.Binds[sym])
+			if err != nil {
+				return err
 			}
-			if err := ev.deepForce(bind.Value); err != nil {
+			if err := ev.deepForce(val, seen); err != nil {
 				return err
 			}
 		}
@@ -700,7 +717,7 @@ func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	msg, err := ev.forceString(args[0])
+	msg, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -711,7 +728,7 @@ func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	msg, err := ev.forceString(args[0])
+	msg, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -1149,22 +1166,11 @@ func (ev *Evaluator) jsonAttrsCoerce(fv *Value) (any, []StringContextElem, bool,
 }
 
 func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {
-	storeDir := ev.Effects.StoreDir()
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
-	}
-	if p == storeDir || strings.HasPrefix(p, storeDir+"/") {
-		return p, []StringContextElem{{StorePath: p}}, nil
-	}
-	name := filepath.Base(p)
-	if name == "" || name == "." || name == "/" {
-		name = "source"
-	}
-	v, err := ev.materializeTreeSource(p, name)
+	v, err := ev.copyPathToStore(p, parser.Pos{})
 	if err != nil {
 		return "", nil, err
 	}
-	return v.String, copyStringContext(v.Ctx), nil
+	return v.String, v.Ctx, nil
 }
 
 func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1175,10 +1181,22 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(p, ev.Effects.StoreDir()+"/") {
+	p = path.Clean(filepath.ToSlash(p))
+	storeDir := ev.Effects.StoreDir()
+	// As in Nix, symlinks are followed unless p is a store object itself.
+	if path.Dir(p) != storeDir {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			p = filepath.ToSlash(resolved)
+		}
+	}
+	if !strings.HasPrefix(p, storeDir+"/") {
 		return nil, evalErr(pos, "path '%s' is not in the Nix store", p)
 	}
-	return StrWithContext(p, []StringContextElem{{StorePath: p}}, pos), nil
+	object := topStorePath(storeDir, p)
+	if _, err := (store.Config{StoreDir: storeDir}).ParseAbsolute(object); err != nil {
+		return nil, evalErr(pos, "path '%s' is not a valid store path: %s", object, err.Error())
+	}
+	return StrWithContext(p, []StringContextElem{{StorePath: object}}, pos), nil
 }
 
 func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2434,7 +2452,7 @@ func builtinSubstring(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 	if err != nil {
 		return nil, err
 	}
-	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos})
+	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {
 		return nil, err
 	}
@@ -2473,7 +2491,7 @@ func builtinStringLength(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceString(args[0])
+	s, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2495,7 +2513,7 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	var b strings.Builder
 	var ctx contextUnion
 	ctx.add(sep.Ctx)
-	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: false}
+	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true}
 	for i, el := range list {
 		if i > 0 {
 			b.WriteString(sep.String)
@@ -2536,7 +2554,7 @@ func builtinUnsafeDiscardStringContext(ev *Evaluator, pos parser.Pos, args []*Va
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceString(args[0])
+	s, err := ev.forceStringCopied(args[0], pos)
 	if err != nil {
 		return nil, err
 	}

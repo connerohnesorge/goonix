@@ -223,8 +223,8 @@ func nixXMLFloat(f float64) string {
 
 func xmlEscape(s string) string {
 	var b strings.Builder
-	for _, r := range s {
-		switch r {
+	for i := range len(s) { // bytes: Nix strings need not be UTF-8
+		switch c := s[i]; c {
 		case '&':
 			b.WriteString("&amp;")
 		case '<':
@@ -233,8 +233,11 @@ func xmlEscape(s string) string {
 			b.WriteString("&gt;")
 		case '"':
 			b.WriteString("&quot;")
+		case '\n':
+			// A newline in an attribute would be read back as a space.
+			b.WriteString("&#xA;")
 		default:
-			b.WriteRune(r)
+			b.WriteByte(c)
 		}
 	}
 	return b.String()
