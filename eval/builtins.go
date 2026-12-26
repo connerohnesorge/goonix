@@ -201,6 +201,9 @@ func (ev *Evaluator) importModule(path string) (*Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
 	prev := ev.curFile
 	ev.curFile = path
 	defer func() { ev.curFile = prev }()
@@ -342,6 +345,9 @@ func builtinFilter(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 		if b {
 			out = append(out, el)
 		}
+	}
+	if len(out) == len(elems) {
+		return List(elems...), nil // the list itself, as in Nix
 	}
 	return List(out...), nil
 }
@@ -637,42 +643,10 @@ func builtinDeepSeq(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	if err := ev.deepForce(args[0]); err != nil {
+	if err := ev.ForceDeep(args[0]); err != nil {
 		return nil, err
 	}
 	return args[1], nil
-}
-
-func (ev *Evaluator) deepForce(v *Value) error {
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return err
-	}
-	switch fv.Kind {
-	case VKList:
-		for _, el := range fv.List {
-			if err := ev.deepForce(el); err != nil {
-				return err
-			}
-		}
-	case VKAttrs:
-		for _, bind := range fv.Attrs.Binds {
-			if bind.Thunk != nil {
-				val, err := ev.forceThunk(bind.Thunk)
-				if err != nil {
-					return err
-				}
-				if err := ev.deepForce(val); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := ev.deepForce(bind.Value); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2008,7 +1982,15 @@ func builtinConcatLists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, sub...)
+		switch {
+		case len(sub) == 0:
+		case out == nil:
+			// Clipped, so that appending copies it. If nothing follows, the
+			// result is the list itself, as in Nix.
+			out = slices.Clip(sub)
+		default:
+			out = append(out, sub...)
+		}
 	}
 	return List(out...), nil
 }

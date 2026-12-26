@@ -11,6 +11,9 @@
 - Run one part of the package comparison with
   `GOONIX_PACKAGES=1/60 go test ./ladder -run PackageDrvPaths -v`.
 - `GOONIX_FUZZ_NIX=1 go test ./parser -run FuzzParse` compares the parser with
-  `nix-instantiate --parse`. It fails until the known language gaps are closed.
+  `nix-instantiate --parse`. Add `-fuzz FuzzParse` to try random programs.
+- `ladder.TestNixLanguageSuite` runs Nix's own language tests. They are LGPL, so
+  they are downloaded and not kept here. `testdata/parity/lang-exceptions.txt`
+  lists the cases that differ, and only shrinks.
 - To move to another Nix or nixpkgs, edit `internal/oracle/pins.go`, run
   `scripts/update-goldens.sh`, and say so in the pull request.

@@ -18,17 +18,20 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// ParseString parses a Nix expression from source text.
+// ParseString parses a Nix expression from source text. Its relative paths
+// start at the current directory.
 func ParseString(src string) (Expr, error) {
-	lr, err := lex([]byte(src), "")
+	dir, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
-	return parse(lr)
+	return parse(newSource("«string»", src), dir)
 }
 
 // ParseFile parses a Nix expression from a file.
@@ -37,367 +40,290 @@ func ParseFile(path string) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	lr, err := lex(src, path)
+	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	return parse(lr)
+	return parse(newSource(path, string(src)), filepath.Dir(abs))
 }
 
-func parse(lr *lexResult) (Expr, error) {
-	p := &Parser{lr: lr}
-	expr, err := p.parseExpression()
+// parse parses src, whose relative paths start at dir.
+func parse(src *source, dir string) (Expr, error) {
+	tokens, lexErr := lex(src)
+	p := &parser{source: src, dir: dir, tokens: tokens, lexErr: lexErr}
+	expr, err := p.parseExpr()
 	if err != nil {
 		return nil, err
 	}
-	if p.cur().Type != tokenEOF {
-		return nil, p.errorf("unexpected token %s", p.cur().Type)
+	if _, err := p.expect(tokEOF); err != nil {
+		return nil, err
 	}
 	return expr, nil
 }
 
-// Parser is a recursive-descent parser over a token stream.
-type Parser struct {
-	lr *lexResult
-	i  int
+// maxStack is how many symbols Nix's Bison parser keeps on its stack before it
+// gives up with "memory exhausted". Counting them here refuses the same
+// expressions, but for a few symbols: Bison needs more room where it cannot
+// tell yet if a { starts a function or a set.
+const maxStack = 9996
+
+// parser is a recursive-descent parser for the grammar in Nix's parser.y.
+type parser struct {
+	*source
+	dir    string
+	tokens []token // ends with tokEOF or tokBad
+	lexErr error   // reported if the parser gets as far as tokBad
+	i      int
+	stack  int // symbols of unfinished rules, as Bison would have them
 }
 
-func (p *Parser) cur() Token {
-	if p.i >= len(p.lr.tokens) {
-		return Token{Type: tokenEOF}
-	}
-	return p.lr.tokens[p.i]
+func (p *parser) cur() token { return p.tokens[p.i] }
+
+func (p *parser) is(typ tokenType) bool { return p.tokens[p.i].typ == typ }
+
+// peek is the type of the token n places ahead.
+func (p *parser) peek(n int) tokenType {
+	return p.tokens[min(p.i+n, len(p.tokens)-1)].typ
 }
 
-func (p *Parser) advance() Token {
-	t := p.cur()
-	if p.i < len(p.lr.tokens) {
+func (p *parser) advance() token {
+	t := p.tokens[p.i]
+	if p.i < len(p.tokens)-1 {
 		p.i++
 	}
 	return t
 }
 
-func (p *Parser) text(t Token) string {
-	return p.lr.slice(t.Start, t.End)
-}
-
-// nixFloatLiteralOK rejects values outside the normal float64 range. Nix
-// reports those literals as invalid, including 5.0e-324.
-func nixFloatLiteralOK(text string) bool {
-	f, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-		return false
-	}
-	if f == 0 {
+// accept moves past the current token if it is a typ.
+func (p *parser) accept(typ tokenType) bool {
+	if p.is(typ) {
+		p.advance()
 		return true
 	}
-	const minNormal = 2.2250738585072014e-308
-	abs := math.Abs(f)
-	return abs >= minNormal && abs <= math.MaxFloat64
+	return false
 }
 
-func (p *Parser) errorf(format string, args ...interface{}) error {
-	t := p.cur()
-	return fmt.Errorf("%s:%d:%d: %s", t.Pos.File, t.Pos.Line, t.Pos.Col, fmt.Sprintf(format, args...))
-}
-
-func (p *Parser) expect(typ TokenType) (Token, error) {
-	t := p.cur()
-	if t.Type != typ {
-		return t, p.errorf("expected %s, got %s", typ, t.Type)
+func (p *parser) expect(typ tokenType) (token, error) {
+	if p.is(tokBad) {
+		return token{}, p.lexErr
+	}
+	if !p.is(typ) {
+		return token{}, p.errorAt(p.cur().start, "syntax error, unexpected %s, expecting %s", p.cur().typ, typ)
 	}
 	return p.advance(), nil
 }
 
-func (p *Parser) expectArgName() (Token, error) {
-	t := p.cur()
-	if t.Type != tokenID && t.Type != tokenArgID {
-		return t, p.errorf("expected id, got %s", t.Type)
+func (p *parser) unexpected() error {
+	if p.is(tokBad) {
+		return p.lexErr
 	}
-	return p.advance(), nil
+	return p.errorAt(p.cur().start, "syntax error, unexpected %s", p.cur().typ)
 }
 
-func (p *Parser) parseExpression() (Expr, error) {
-	return p.parseExprFunction()
+// here is the position of the current token.
+func (p *parser) here() Pos { return p.pos(p.cur().start) }
+
+// nested runs parse, which is one of the methods below, in a rule that has n
+// symbols before it.
+func nested[T any](p *parser, n int, parse func() (T, error)) (T, error) {
+	if p.stack += n; p.stack > maxStack {
+		var none T
+		return none, p.errorAt(p.cur().start, "memory exhausted")
+	}
+	v, err := parse()
+	p.stack -= n
+	return v, err
 }
 
-func (p *Parser) parseExprFunction() (Expr, error) {
-	switch p.cur().Type {
-	case tokenAssert:
-		return p.parseAssert()
-	case tokenIf:
-		return p.parseIf()
-	case tokenLet:
-		return p.parseLet()
-	case tokenWith:
-		return p.parseWith()
-	case tokenID, tokenArgID, tokenArgBracket, tokenLBrace:
-		fn, ok, err := p.tryParseFunction()
+// parseExpr parses a function, or something that extends as far to the right
+// as a function does.
+func (p *parser) parseExpr() (Expr, error) {
+	switch p.cur().typ {
+	case tokID:
+		if next := p.peek(1); next == ':' || next == '@' {
+			return p.parseLambda()
+		}
+	case '{':
+		if p.atFormals() {
+			return p.parseLambda()
+		}
+	case tokAssert:
+		pos := p.here()
+		p.advance()
+		cond, body, err := p.parsePair(';')
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			return fn, nil
+		return &Assert{P: pos, Cond: cond, Body: body}, nil
+	case tokWith:
+		pos := p.here()
+		p.advance()
+		attrs, body, err := p.parsePair(';')
+		if err != nil {
+			return nil, err
 		}
+		return &With{P: pos, Attrs: attrs, Body: body}, nil
+	case tokLet:
+		if p.peek(1) != '{' {
+			return p.parseLet()
+		}
+	case tokIf:
+		pos := p.here()
+		p.advance()
+		cond, then, err := p.parsePair(tokThen)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(tokElse); err != nil {
+			return nil, err
+		}
+		els, err := nested(p, 5, p.parseExpr)
+		if err != nil {
+			return nil, err
+		}
+		return &If{P: pos, Cond: cond, Then: then, Else: els}, nil
 	}
-	return p.parseExprOp()
+	return p.parseOp(precImpl)
 }
 
-func (p *Parser) parseAssert() (Expr, error) {
-	pos := p.advance().Pos
-	cond, err := p.parseExpression()
+// parsePair parses two expressions with sep between them, after a keyword.
+func (p *parser) parsePair(sep tokenType) (Expr, Expr, error) {
+	a, err := nested(p, 1, p.parseExpr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if _, err := p.expect(tokenSemi); err != nil {
-		return nil, err
+	if _, err := p.expect(sep); err != nil {
+		return nil, nil, err
 	}
-	body, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-	return &Assert{P: pos, Cond: cond, Body: body}, nil
+	b, err := nested(p, 3, p.parseExpr)
+	return a, b, err
 }
 
-func (p *Parser) parseIf() (Expr, error) {
-	pos := p.advance().Pos
-	cond, err := p.parseExpression()
+func (p *parser) parseLet() (Expr, error) {
+	pos := p.here()
+	p.advance()
+	binds, err := p.parseBinds(tokIn)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.expect(tokenThen); err != nil {
-		return nil, err
-	}
-	then, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(tokenElse); err != nil {
-		return nil, err
-	}
-	elseExpr, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-	return &If{P: pos, Cond: cond, Then: then, Else: elseExpr}, nil
-}
-
-func (p *Parser) parseLet() (Expr, error) {
-	pos := p.advance().Pos
-	binds, err := p.parseLetBinds()
+	body, err := nested(p, 3, p.parseExpr)
 	if err != nil {
 		return nil, err
 	}
 	for _, b := range binds.Binds {
 		if b.Path[0].Expr != nil {
-			return nil, fmt.Errorf("%s:%d:%d: dynamic attributes not allowed in let", b.Pos.File, b.Pos.Line, b.Pos.Col)
+			return nil, fmt.Errorf("%s:%d:%d: dynamic attributes not allowed in let", pos.File, pos.Line, pos.Col)
 		}
-	}
-	if _, err := p.expect(tokenIn); err != nil {
-		return nil, err
-	}
-	body, err := p.parseExpression()
-	if err != nil {
-		return nil, err
 	}
 	return &Let{P: pos, Attrs: binds, Body: body}, nil
 }
 
-func (p *Parser) parseLetBinds() (*AttrSet, error) {
-	set := &AttrSet{P: p.cur().Pos}
-	for p.cur().Type != tokenIn && p.cur().Type != tokenEOF {
-		if p.cur().Type == tokenInherit {
-			inh, err := p.parseInherit()
+// atFormals reports whether the { here opens the arguments of a function and
+// not an attribute set.
+func (p *parser) atFormals() bool {
+	switch p.peek(1) {
+	case tokEllipsis:
+		return true
+	case tokID:
+		next := p.peek(2)
+		return next == ',' || next == '?' || next == '}'
+	case '}':
+		next := p.peek(2)
+		return next == ':' || next == '@'
+	}
+	return false
+}
+
+// parseLambda parses x: e, { a }: e, { a } @ x: e and x @ { a }: e.
+func (p *parser) parseLambda() (Expr, error) {
+	fn := &Lambda{P: p.here()}
+	var err error
+	if p.is(tokID) {
+		fn.Arg = p.advance().text
+		if p.accept('@') {
+			fn.ArgFirst = true
+			if fn.Formals, err = p.parseFormals(); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if fn.Formals, err = p.parseFormals(); err != nil {
+			return nil, err
+		}
+		if p.accept('@') {
+			arg, err := p.expect(tokID)
 			if err != nil {
 				return nil, err
 			}
-			if err := addInherit(set, *inh); err != nil {
-				return nil, err
-			}
-			continue
+			fn.Arg = arg.text
 		}
-		path, err := p.parseAttrPath()
-		if err != nil {
-			return nil, err
+	}
+	if _, err := p.expect(':'); err != nil {
+		return nil, err
+	}
+	symbols := 2 // x :
+	if fn.Formals != nil {
+		symbols = 4 // { formals } :
+		if fn.Arg != "" {
+			symbols = 6
 		}
-		if _, err := p.expect(tokenEq); err != nil {
-			return nil, err
-		}
-		val, err := p.parseExpression()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(tokenSemi); err != nil {
-			return nil, err
-		}
-		if err := addAttr(set, path, val, path[0].pos()); err != nil {
+	}
+	if fn.Body, err = nested(p, symbols, p.parseExpr); err != nil {
+		return nil, err
+	}
+	if fn.Formals != nil {
+		if err := checkFormals(fn); err != nil {
 			return nil, err
 		}
 	}
-	return set, nil
+	return fn, nil
 }
 
-func (p *Parser) parseWith() (Expr, error) {
-	pos := p.advance().Pos
-	attrs, err := p.parseExpression()
-	if err != nil {
+func (p *parser) parseFormals() (*Formals, error) {
+	f := &Formals{P: p.here()}
+	if _, err := p.expect('{'); err != nil {
 		return nil, err
 	}
-	if _, err := p.expect(tokenSemi); err != nil {
-		return nil, err
-	}
-	body, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-	return &With{P: pos, Attrs: attrs, Body: body}, nil
-}
-
-func (p *Parser) tryParseFunction() (Expr, bool, error) {
-	saved := p.i
-
-	// id @ { formals } : expr
-	if p.cur().Type == tokenID || p.cur().Type == tokenArgID {
-		argTok := p.advance()
-		if p.cur().Type == tokenAt {
-			p.advance()
-			formals, err := p.parseArgSet()
-			if err != nil {
-				return nil, true, err
-			}
-			if _, err := p.expect(tokenColon); err != nil {
-				return nil, true, err
-			}
-			body, err := p.parseExpression()
-			if err != nil {
-				return nil, true, err
-			}
-			return &Lambda{P: argTok.Pos, Arg: p.text(argTok), Formals: formals, Body: body, ArgFirst: true}, true, nil
-		}
-		p.i = saved
-	}
-
-	// id : expr
-	if p.cur().Type == tokenID || p.cur().Type == tokenArgID {
-		argTok := p.advance()
-		if p.cur().Type == tokenColon {
-			p.advance()
-			body, err := p.parseExpression()
-			if err != nil {
-				return nil, true, err
-			}
-			return &Lambda{P: argTok.Pos, Arg: p.text(argTok), Body: body}, true, nil
-		}
-		p.i = saved
-	}
-
-	// { formals } : expr  OR  { formals } @ id : expr
-	if p.cur().Type == tokenLBrace || p.cur().Type == tokenArgBracket {
-		formals, err := p.parseArgSet()
-		if err != nil {
-			p.i = saved
-			return nil, false, nil
-		}
-		if p.cur().Type == tokenAt {
-			p.advance()
-			argTok, err := p.expectArgName()
-			if err != nil {
-				return nil, true, err
-			}
-			if _, err := p.expect(tokenColon); err != nil {
-				return nil, true, err
-			}
-			body, err := p.parseExpression()
-			if err != nil {
-				return nil, true, err
-			}
-			return &Lambda{P: formals.P, Formals: formals, Arg: p.text(argTok), Body: body, ArgFirst: false}, true, nil
-		}
-		if p.cur().Type == tokenColon {
-			p.advance()
-			body, err := p.parseExpression()
-			if err != nil {
-				return nil, true, err
-			}
-			return &Lambda{P: formals.P, Formals: formals, Body: body}, true, nil
-		}
-		p.i = saved
-	}
-	return nil, false, nil
-}
-
-func (p *Parser) parseArgSet() (*Formals, error) {
-	open, err := p.expect(p.cur().Type)
-	if err != nil {
-		return nil, err
-	}
-	if open.Type != tokenLBrace && open.Type != tokenArgBracket {
-		return nil, p.errorf("expected argument set")
-	}
-	f := &Formals{P: open.Pos}
 	for {
-		switch p.cur().Type {
-		case tokenRBrace:
-			p.advance()
-			return f, nil
-		case tokenEllipsis:
-			p.advance()
+		if p.accept(tokEllipsis) {
 			f.Ellipsis = true
-			if _, err := p.expect(tokenRBrace); err != nil {
+			break
+		}
+		if !p.is(tokID) {
+			break
+		}
+		param := Formal{P: p.here(), Name: p.advance().text}
+		if p.accept('?') {
+			var err error
+			if param.Default, err = nested(p, 3+2*len(f.Params), p.parseExpr); err != nil {
 				return nil, err
 			}
-			return f, nil
-		case tokenID, tokenOrKW:
-			arg, err := p.parseFormal()
-			if err != nil {
-				return nil, err
-			}
-			f.Params = append(f.Params, *arg)
-			if p.cur().Type == tokenComma {
-				p.advance()
-				continue
-			}
-			if p.cur().Type == tokenEllipsis {
-				p.advance()
-				f.Ellipsis = true
-				if _, err := p.expect(tokenRBrace); err != nil {
-					return nil, err
-				}
-				return f, nil
-			}
-			if _, err := p.expect(tokenRBrace); err != nil {
-				return nil, err
-			}
-			return f, nil
-		default:
-			return nil, p.errorf("unexpected token %s in argument set", p.cur().Type)
+		}
+		f.Params = append(f.Params, param)
+		if !p.accept(',') {
+			break
 		}
 	}
+	_, err := p.expect('}')
+	return f, err
 }
 
-func (p *Parser) parseFormal() (*Formal, error) {
-	var nameTok Token
-	switch p.cur().Type {
-	case tokenID:
-		nameTok = p.advance()
-	case tokenOrKW:
-		nameTok = p.advance()
-	default:
-		return nil, p.errorf("expected formal parameter name")
-	}
-	f := &Formal{P: nameTok.Pos, Name: p.text(nameTok)}
-	if p.cur().Type == tokenQuestion {
-		p.advance()
-		def, err := p.parseExpression()
-		if err != nil {
-			return nil, err
+// checkFormals rejects an argument name that is used twice.
+func checkFormals(fn *Lambda) error {
+	seen := make(map[string]bool, len(fn.Formals.Params))
+	for _, f := range fn.Formals.Params {
+		if seen[f.Name] {
+			return fmt.Errorf("%s:%d:%d: duplicate formal function argument '%s'", f.P.File, f.P.Line, f.P.Col, f.Name)
 		}
-		f.Default = def
+		seen[f.Name] = true
 	}
-	return f, nil
+	if seen[fn.Arg] {
+		return fmt.Errorf("%s:%d:%d: duplicate formal function argument '%s'", fn.P.File, fn.P.Line, fn.P.Col, fn.Arg)
+	}
+	return nil
 }
 
-// Operator precedence (lower number = looser binding).
+// Operator precedence, loosest first, as parser.y declares it.
 const (
 	precImpl = iota
 	precOr
@@ -410,403 +336,434 @@ const (
 	precMul
 	precConcat
 	precHas
-	precUnary
+	precNegate
+	precApp
 )
 
-func (p *Parser) parseExprOp() (Expr, error) {
-	return p.parseBinOp(precImpl)
+type assoc uint8
+
+const (
+	leftAssoc assoc = iota
+	rightAssoc
+	nonAssoc
+)
+
+type operator struct {
+	prec  int
+	assoc assoc
 }
 
-func (p *Parser) parseBinOp(prec int) (Expr, error) {
-	unaryPrec := prec
-	if prec < precUnary {
-		unaryPrec = precUnary
+func binaryOperator(typ tokenType) (operator, bool) {
+	switch typ {
+	case tokImpl:
+		return operator{precImpl, rightAssoc}, true
+	case tokOr:
+		return operator{precOr, leftAssoc}, true
+	case tokAnd:
+		return operator{precAnd, leftAssoc}, true
+	case tokEq, tokNeq:
+		return operator{precEq, nonAssoc}, true
+	case '<', '>', tokLeq, tokGeq:
+		return operator{precRel, nonAssoc}, true
+	case tokUpdate:
+		return operator{precUpdate, rightAssoc}, true
+	case '+', '-':
+		return operator{precAdd, leftAssoc}, true
+	case '*', '/':
+		return operator{precMul, leftAssoc}, true
+	case tokConcat:
+		return operator{precConcat, rightAssoc}, true
+	case '?':
+		// Nix declares this nonassoc, but its right side is not an operand,
+		// so a ? b ? c is allowed.
+		return operator{precHas, leftAssoc}, true
 	}
-	left, err := p.parseUnary(unaryPrec)
+	return operator{}, false
+}
+
+// parseOp parses operators that bind at least as tightly as prec.
+func (p *parser) parseOp(prec int) (Expr, error) {
+	start := p.here()
+	left, err := p.parsePrefix()
 	if err != nil {
 		return nil, err
 	}
 	for {
-		op, opPrec, err := p.peekBinOp()
-		if err != nil {
-			return nil, err
-		}
-		if op == "" || opPrec < prec {
+		op, ok := binaryOperator(p.cur().typ)
+		if !ok || op.prec < prec {
 			return left, nil
 		}
-		if op == "?" {
-			p.advance()
-			path, err := p.parseAttrPath()
+		pos := p.here()
+		typ := p.advance().typ
+		if typ == '?' {
+			path, err := nested(p, 2, p.parseAttrPath)
 			if err != nil {
 				return nil, err
 			}
-			left = &HasAttr{P: left.Pos(), Expr: left, Path: path}
-			continue
-		}
-		p.advance()
-		// Nix's grammar declares ->, // and ++ %right: a -> b -> c is
-		// a -> (b -> c). The other binary operators are left-associative.
-		nextPrec := opPrec + 1
-		if op == "->" || op == "//" || op == "++" {
-			nextPrec = opPrec
-		}
-		right, err := p.parseBinOp(nextPrec)
-		if err != nil {
-			return nil, err
-		}
-		if op == "+" {
-			left = &ConcatStrings{P: left.Pos(), Parts: []Expr{left, right}}
-			continue
-		}
-		if op == "-" || op == "*" || op == "/" {
-			builtin := "__sub"
-			switch op {
-			case "*":
-				builtin = "__mul"
-			case "/":
-				builtin = "__div"
+			left = &HasAttr{P: start, Expr: left, Path: path}
+		} else {
+			next := op.prec + 1
+			if op.assoc == rightAssoc {
+				next = op.prec
 			}
-			left = &Call{
-				P:    left.Pos(),
-				Fun:  &Var{P: left.Pos(), Name: builtin},
-				Args: []Expr{left, right},
-			}
-			continue
-		}
-		lessThan := func(a, b Expr) Expr {
-			return &Call{P: left.Pos(), Fun: &Var{P: left.Pos(), Name: "__lessThan"}, Args: []Expr{a, b}}
-		}
-		// Like Nix, comparisons call __lessThan, so they can be shadowed:
-		// a > b is b < a, a <= b is !(b < a), a >= b is !(a < b).
-		switch op {
-		case "<":
-			left = lessThan(left, right)
-		case ">":
-			left = lessThan(right, left)
-		case "<=":
-			left = &UnaryOp{P: left.Pos(), Op: "!", Expr: lessThan(right, left)}
-		case ">=":
-			left = &UnaryOp{P: left.Pos(), Op: "!", Expr: lessThan(left, right)}
-		default:
-			left = &BinaryOp{P: left.Pos(), Op: op, Left: left, Right: right}
-		}
-		// == != and < > <= >= are %nonassoc in Nix's grammar: a second
-		// operator of the same group right after is a syntax error.
-		if opPrec == precEq || opPrec == precRel {
-			next, nextPrec, err := p.peekBinOp()
+			at := p.here()
+			right, err := nested(p, 2, func() (Expr, error) { return p.parseOp(next) })
 			if err != nil {
 				return nil, err
 			}
-			if next != "" && nextPrec == opPrec {
-				return nil, p.errorf("syntax error, unexpected '%s'", next)
+			if typ == '+' {
+				left = &ConcatStrings{P: pos, Parts: []Expr{left, right}, At: []Pos{start, at}}
+			} else {
+				left = binaryExpr(typ, pos, left, right)
+			}
+		}
+		if op.assoc == nonAssoc {
+			if next, ok := binaryOperator(p.cur().typ); ok && next.prec == op.prec {
+				return nil, p.unexpected()
 			}
 		}
 	}
 }
 
-func (p *Parser) peekBinOp() (string, int, error) {
-	switch p.cur().Type {
-	case tokenImpl:
-		return "->", precImpl, nil
-	case tokenOr:
-		return "||", precOr, nil
-	case tokenAnd:
-		return "&&", precAnd, nil
-	case tokenEqEq:
-		return "==", precEq, nil
-	case tokenNotEq:
-		return "!=", precEq, nil
-	case tokenLt, tokenGt, tokenLeq, tokenGeq:
-		return p.text(p.cur()), precRel, nil
-	case tokenUpdate:
-		return "//", precUpdate, nil
-	case tokenPlus:
-		return "+", precAdd, nil
-	case tokenMinus:
-		return "-", precAdd, nil
-	case tokenStar:
-		return "*", precMul, nil
-	case tokenSlash:
-		return "/", precMul, nil
-	case tokenConcat:
-		return "++", precConcat, nil
-	case tokenQuestion:
-		return "?", precHas, nil
-	default:
-		return "", 0, nil
-	}
-}
-
-func (p *Parser) parseUnary(prec int) (Expr, error) {
-	if p.cur().Type == tokenMinus && prec >= precUnary {
-		pos := p.advance().Pos
-		inner, err := p.parseUnary(precUnary)
+func (p *parser) parsePrefix() (Expr, error) {
+	pos := p.here()
+	switch {
+	case p.accept('!'):
+		// !a + b is !(a + b), even in -!a + b.
+		e, err := nested(p, 1, func() (Expr, error) { return p.parseOp(precNot + 1) })
 		if err != nil {
 			return nil, err
 		}
-		return &UnaryOp{P: pos, Op: "-", Expr: inner}, nil
-	}
-	if p.cur().Type == tokenBang {
-		pos := p.advance().Pos
-		inner, err := p.parseBinOp(precNot + 1)
+		return &Not{P: pos, Expr: e}, nil
+	case p.accept('-'):
+		e, err := nested(p, 1, func() (Expr, error) { return p.parseOp(precNegate + 1) })
 		if err != nil {
 			return nil, err
 		}
-		return &UnaryOp{P: pos, Op: "!", Expr: inner}, nil
+		return primopCall(pos, "__sub", &Integer{P: pos}, e), nil
 	}
 	return p.parseApply()
 }
 
-func (p *Parser) parseApply() (Expr, error) {
+// primopCall is how Nix's parser writes most operators: as a call to a
+// variable, which a program can shadow.
+func primopCall(pos Pos, name string, args ...Expr) *Call {
+	return &Call{P: pos, Fun: &Var{P: pos, Name: name}, Args: args}
+}
+
+func binaryExpr(typ tokenType, pos Pos, left, right Expr) Expr {
+	switch typ {
+	case '-':
+		return primopCall(pos, "__sub", left, right)
+	case '*':
+		return primopCall(pos, "__mul", left, right)
+	case '/':
+		return primopCall(pos, "__div", left, right)
+	case '<':
+		return primopCall(pos, "__lessThan", left, right)
+	case '>':
+		return primopCall(pos, "__lessThan", right, left)
+	case tokLeq:
+		return &Not{P: pos, Expr: primopCall(pos, "__lessThan", right, left)}
+	case tokGeq:
+		return &Not{P: pos, Expr: primopCall(pos, "__lessThan", left, right)}
+	}
+	return &BinaryOp{P: pos, Op: operatorText[typ], Left: left, Right: right}
+}
+
+var operatorText = map[tokenType]string{
+	tokImpl: "->", tokOr: "||", tokAnd: "&&", tokEq: "==", tokNeq: "!=",
+	tokUpdate: "//", tokConcat: "++",
+}
+
+// parseApply parses function calls: f a b.
+func (p *parser) parseApply() (Expr, error) {
+	pos := p.here()
 	left, err := p.parseSelect()
 	if err != nil {
 		return nil, err
 	}
-	for p.isSelectStart() {
-		arg, err := p.parseSelect()
+	for p.atSimple() {
+		arg, err := nested(p, 1, p.parseSelect)
 		if err != nil {
 			return nil, err
 		}
+		// As in Nix, an argument joins a call that is already there, even
+		// one that an operator made: (a - b) c is __sub a b c.
 		if call, ok := left.(*Call); ok {
 			call.Args = append(call.Args, arg)
-			left = call
 		} else {
-			left = &Call{P: left.Pos(), Fun: left, Args: []Expr{arg}}
+			left = &Call{P: pos, Fun: left, Args: []Expr{arg}}
 		}
 	}
 	return left, nil
 }
 
-func (p *Parser) isSelectStart() bool {
-	switch p.cur().Type {
-	case tokenURI, tokenPath, tokenFloat, tokenInt, tokenID, tokenOrKW,
-		tokenDQuote, tokenIStringOpen, tokenLParen, tokenLBracket, tokenLBrace,
-		tokenRec, tokenAssert, tokenIf, tokenLet, tokenWith:
+// atSimple reports whether the current token starts an operand.
+func (p *parser) atSimple() bool {
+	switch p.cur().typ {
+	case tokID, tokInt, tokFloat, '"', tokIndOpen, tokPath, tokHPath, tokSPath,
+		tokURI, '(', tokLet, tokRec, '{', '[':
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
-func (p *Parser) parseSelect() (Expr, error) {
-	left, err := p.parseAtom()
+// parseSelect parses an operand, a.b.c, and a.b or c.
+func (p *parser) parseSelect() (Expr, error) {
+	pos := p.here()
+	e, err := p.parseSimple()
 	if err != nil {
 		return nil, err
 	}
-	for p.cur().Type == tokenDot {
-		p.advance()
-		path, err := p.parseAttrPath()
+	if p.accept('.') {
+		path, err := nested(p, 2, p.parseAttrPath)
 		if err != nil {
 			return nil, err
 		}
-		if p.cur().Type == tokenOrKW {
-			p.advance()
-			def, err := p.parseSelect()
+		if !p.accept(tokOrKW) {
+			return &Select{P: pos, Expr: e, Path: path}, nil
+		}
+		def, err := nested(p, 4, p.parseSelect)
+		if err != nil {
+			return nil, err
+		}
+		return &SelectOr{P: pos, Expr: e, Path: path, Default: def}, nil
+	}
+	if p.accept(tokOrKW) {
+		// Nixpkgs once had a function called or, so that map or [...] is a
+		// call with the variable or.
+		return &Call{P: pos, Fun: e, Args: []Expr{&Var{P: pos, Name: "or"}}}, nil
+	}
+	return e, nil
+}
+
+func (p *parser) parseSimple() (Expr, error) {
+	pos := p.here()
+	t := p.cur()
+	if !p.atSimple() {
+		return nil, p.unexpected()
+	}
+	p.advance()
+	switch t.typ {
+	case tokID:
+		if t.text == "__curPos" {
+			return &CurPos{P: pos}, nil
+		}
+		return &Var{P: pos, Name: t.text}, nil
+	case tokInt:
+		n, err := strconv.ParseInt(t.text, 10, 64)
+		if err != nil {
+			return nil, p.errorAt(t.start, "invalid integer '%s'", t.text)
+		}
+		return &Integer{P: pos, Value: n}, nil
+	case tokFloat:
+		f, ok := parseFloat(t.text)
+		if !ok {
+			return nil, p.errorAt(t.start, "invalid float '%s'", t.text)
+		}
+		return &Float{P: pos, Value: f}, nil
+	case '"':
+		e, err := nested(p, 1, func() (Expr, error) { return p.parseStringParts(pos) })
+		if err != nil {
+			return nil, err
+		}
+		_, err = p.expect('"')
+		return e, err
+	case tokIndOpen:
+		return p.parseIndString(pos)
+	case tokPath, tokHPath:
+		return p.parsePath(pos, t)
+	case tokSPath:
+		return primopCall(pos, "__findFile", &Var{P: pos, Name: "__nixPath"},
+			&String{P: pos, Text: t.text[1 : len(t.text)-1]}), nil
+	case tokURI:
+		return &String{P: pos, Text: t.text}, nil
+	case '(':
+		e, err := nested(p, 1, p.parseExpr)
+		if err != nil {
+			return nil, err
+		}
+		_, err = p.expect(')')
+		return e, err
+	case tokLet:
+		// let { ..., body = ... } is (rec { ..., body = ... }).body
+		set, err := nested(p, 1, p.parseBraces)
+		if err != nil {
+			return nil, err
+		}
+		set.Recursive = true
+		return &Select{P: pos, Expr: set, Path: []AttrName{{Name: "body", Pos: pos}}}, nil
+	case tokRec:
+		set, err := nested(p, 1, p.parseBraces)
+		if err != nil {
+			return nil, err
+		}
+		set.Recursive = true
+		return set, nil
+	case '{':
+		return p.parseBinds('}')
+	default: // '['
+		list := &List{P: pos}
+		for p.atSimple() {
+			elem, err := nested(p, 2, p.parseSelect)
 			if err != nil {
 				return nil, err
 			}
-			left = &SelectOr{P: left.Pos(), Expr: left, Path: path, Default: def}
-		} else {
-			left = &Select{P: left.Pos(), Expr: left, Path: path}
+			list.Elems = append(list.Elems, elem)
 		}
-	}
-	if p.cur().Type == tokenOrKW {
-		p.advance()
-		left = &Call{
-			P:    left.Pos(),
-			Fun:  left,
-			Args: []Expr{&Var{P: left.Pos(), Name: "or"}},
-		}
-	}
-	return left, nil
-}
-
-func (p *Parser) parseAtom() (Expr, error) {
-	switch p.cur().Type {
-	case tokenURI:
-		t := p.advance()
-		return &URI{P: t.Pos, Text: p.text(t)}, nil
-	case tokenPath:
-		t := p.advance()
-		text := p.text(t)
-		// Like Nix, <name> is __findFile __nixPath "name", so a let or
-		// scopedImport can change how it resolves.
-		if strings.HasPrefix(text, "<") && strings.HasSuffix(text, ">") {
-			return &Call{P: t.Pos, Fun: &Var{P: t.Pos, Name: "__findFile"}, Args: []Expr{
-				&Var{P: t.Pos, Name: "__nixPath"},
-				&String{P: t.Pos, Parts: []StringPart{{Pos: t.Pos, Text: text[1 : len(text)-1]}}},
-			}}, nil
-		}
-		return &Path{P: t.Pos, Text: text}, nil
-	case tokenFloat:
-		t := p.cur()
-		text := p.text(t)
-		if !nixFloatLiteralOK(text) {
-			return nil, fmt.Errorf("%s:%d:%d: invalid float '%s'", t.Pos.File, t.Pos.Line, t.Pos.Col, text)
+		if !p.is(']') {
+			return nil, p.unexpected()
 		}
 		p.advance()
-		return &Float{P: t.Pos, Text: text}, nil
-	case tokenInt:
-		t := p.advance()
-		return &Integer{P: t.Pos, Text: p.text(t)}, nil
-	case tokenID:
-		t := p.advance()
-		if p.text(t) == "__curPos" {
-			return &CurPos{P: t.Pos}, nil
-		}
-		return &Var{P: t.Pos, Name: p.text(t)}, nil
-	case tokenOrKW:
-		t := p.advance()
-		return &Var{P: t.Pos, Name: "or"}, nil
-	case tokenDQuote:
-		return p.parseQuotedString()
-	case tokenIStringOpen:
-		return p.parseIndentedString()
-	case tokenLParen:
-		p.advance()
-		expr, err := p.parseExpression()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(tokenRParen); err != nil {
-			return nil, err
-		}
-		return &Parens{P: expr.Pos(), Expr: expr}, nil
-	case tokenLBracket:
-		return p.parseList()
-	case tokenRec:
-		pos := p.advance().Pos
-		if _, err := p.expect(tokenLBrace); err != nil {
-			return nil, err
-		}
-		binds, err := p.parseBindsInner()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(tokenRBrace); err != nil {
-			return nil, err
-		}
-		binds.Recursive = true
-		binds.P = pos
-		return binds, nil
-	case tokenLBrace:
-		pos := p.advance().Pos
-		binds, err := p.parseBindsInner()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(tokenRBrace); err != nil {
-			return nil, err
-		}
-		binds.P = pos
-		return binds, nil
-	default:
-		return nil, p.errorf("unexpected token %s", p.cur().Type)
+		return list, nil
 	}
 }
 
-func (p *Parser) parseList() (Expr, error) {
-	open := p.advance()
-	list := &List{P: open.Pos}
-	for p.cur().Type != tokenRBracket && p.cur().Type != tokenEOF {
-		elem, err := p.parseSelect()
-		if err != nil {
-			return nil, err
-		}
-		list.Elems = append(list.Elems, elem)
+// parseFloat rejects what C's strtod reports as out of range, which includes
+// numbers too close to zero for full precision.
+func parseFloat(text string) (float64, bool) {
+	f, err := strconv.ParseFloat(text, 64)
+	const minNormal = 0x1p-1022
+	if err != nil || math.Abs(f) < minNormal && !isZero(text) {
+		return 0, false
 	}
-	if _, err := p.expect(tokenRBracket); err != nil {
+	return f, true
+}
+
+// isZero reports whether a float literal has no digit but 0 before its
+// exponent.
+func isZero(text string) bool {
+	for i := 0; i < len(text) && text[i] != 'e' && text[i] != 'E'; i++ {
+		if text[i] >= '1' && text[i] <= '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
+	path := &Path{P: pos, Text: p.absPath(t)}
+	if p.accept(tokPathEnd) {
+		return path, nil
+	}
+	if p.is(tokStr) && p.peek(1) != tokDollarCurly {
+		p.advance() // more text only ever leads up to a ${
+		_, err := p.expect(tokDollarCurly)
 		return nil, err
 	}
-	return list, nil
+	e := &ConcatStrings{P: pos, Parts: []Expr{path}, At: []Pos{pos}}
+	if err := p.parseInterpolated(1, e); err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(tokPathEnd); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
-func (p *Parser) parseQuotedString() (Expr, error) {
-	open := p.advance()
-	parts, err := p.parseStringParts(tokenDQuote)
+// absPath makes a path literal absolute: ./a starts at the directory of the
+// file, and ~/a at the home directory. The slash at the end of ./a/${b} stays.
+func (p *parser) absPath(t token) string {
+	if t.typ == tokHPath {
+		return os.Getenv("HOME") + t.text[1:]
+	}
+	path := t.text
+	if !strings.HasPrefix(path, "/") {
+		path = filepath.Join(p.dir, path)
+	}
+	path = filepath.Clean(path)
+	if strings.HasSuffix(t.text, "/") && len(t.text) > 1 {
+		path += "/"
+	}
+	return path
+}
+
+// parseStringParts parses what is between two quotes.
+func (p *parser) parseStringParts(pos Pos) (Expr, error) {
+	if p.is(tokStr) && p.peek(1) != tokDollarCurly {
+		return &String{P: pos, Text: p.advance().text}, nil
+	}
+	if !p.is(tokStr) && !p.is(tokDollarCurly) {
+		return &String{P: pos}, nil
+	}
+	e := &ConcatStrings{P: pos, ForceString: true}
+	if err := p.parseInterpolated(0, e); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// parseInterpolated adds text and ${e} to into until something else comes.
+// The rule it is part of has n symbols before these.
+func (p *parser) parseInterpolated(n int, into *ConcatStrings) error {
+	first := len(into.Parts)
+	for {
+		at := p.here()
+		switch {
+		case p.is(tokStr):
+			into.add(at, &String{P: at, Text: p.advance().text})
+		case p.is(tokDollarCurly):
+			e, err := nested(p, n+min(len(into.Parts)-first, 1), p.parseInterpolation)
+			if err != nil {
+				return err
+			}
+			into.add(at, e)
+		default:
+			return nil
+		}
+	}
+}
+
+func (p *parser) parseInterpolation() (Expr, error) {
+	if _, err := p.expect(tokDollarCurly); err != nil {
+		return nil, err
+	}
+	e, err := nested(p, 1, p.parseExpr)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.expect(tokenDQuote); err != nil {
-		return nil, err
-	}
-	return &String{P: open.Pos, Parts: parts}, nil
+	_, err = p.expect('}')
+	return e, err
 }
 
-func (p *Parser) parseIndentedString() (Expr, error) {
-	open := p.advance()
-	parts, err := p.parseIndStringParts()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(tokenIStringClose); err != nil {
-		return nil, err
-	}
-	return stripIndentation(open.Pos, parts), nil
-}
-
-func (p *Parser) parseIndStringParts() ([]indStringPart, error) {
+func (p *parser) parseIndString(pos Pos) (Expr, error) {
 	var parts []indStringPart
-	for p.cur().Type != tokenIStringClose && p.cur().Type != tokenEOF {
-		switch p.cur().Type {
-		case tokenISText:
+	for {
+		switch {
+		case p.is(tokIndStr):
+			at := p.here()
 			t := p.advance()
-			raw := p.text(t)
-			text, indent := decodeIndStringText(raw, true)
-			parts = append(parts, indStringPart{pos: t.Pos, text: text, hasIndent: indent})
-		case tokenISPlain:
-			t := p.advance()
-			raw := p.lr.slice(t.Start, t.End)
-			text := raw
-			if len(raw) >= 2 && raw[0] == '\'' && raw[1] == '\'' {
-				text, _ = decodeIndStringEscape([]byte(raw), 0)
-			}
-			parts = append(parts, indStringPart{pos: t.Pos, text: text, hasIndent: false})
-		case tokenInterpOpen:
-			p.advance()
-			expr, err := p.parseExpression()
+			parts = append(parts, indStringPart{pos: at, text: t.text, hasIndent: t.indent})
+		case p.is(tokDollarCurly):
+			at := p.here()
+			e, err := nested(p, 2, p.parseInterpolation)
 			if err != nil {
 				return nil, err
 			}
-			if _, err := p.expect(tokenInterpClose); err != nil {
-				return nil, err
-			}
-			parts = append(parts, indStringPart{pos: expr.Pos(), interp: expr})
+			parts = append(parts, indStringPart{pos: at, interp: e})
 		default:
-			return nil, p.errorf("unexpected token %s in indented string", p.cur().Type)
+			// The lexer ends the text at a ${, at '' or at the end of the file.
+			if !p.accept(tokIndClose) {
+				return nil, p.errorAt(p.cur().start, "syntax error, unexpected %s, expecting IND_STR or DOLLAR_CURLY or IND_STRING_CLOSE", p.cur().typ)
+			}
+			return stripIndentation(pos, parts), nil
 		}
 	}
-	return parts, nil
 }
 
-func (p *Parser) parseStringParts(close TokenType) ([]StringPart, error) {
-	var parts []StringPart
-	for p.cur().Type != close && p.cur().Type != tokenEOF {
-		switch p.cur().Type {
-		case tokenText:
-			t := p.advance()
-			parts = append(parts, StringPart{Pos: t.Pos, Text: decodeRegularStringText(p.text(t))})
-		case tokenInterpOpen:
-			p.advance()
-			expr, err := p.parseExpression()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(tokenInterpClose); err != nil {
-				return nil, err
-			}
-			parts = append(parts, StringPart{Pos: expr.Pos(), Interp: expr})
-		default:
-			return nil, p.errorf("unexpected token %s in string", p.cur().Type)
-		}
+func (p *parser) parseBraces() (*AttrSet, error) {
+	if _, err := p.expect('{'); err != nil {
+		return nil, err
 	}
-	return parts, nil
+	return p.parseBinds('}')
 }
 
-func (p *Parser) parseBindsInner() (*AttrSet, error) {
-	set := &AttrSet{P: p.cur().Pos}
-	for p.cur().Type != tokenRBrace && p.cur().Type != tokenEOF {
-		if p.cur().Type == tokenInherit {
+// parseBinds parses bindings up to and with the token end.
+func (p *parser) parseBinds(end tokenType) (*AttrSet, error) {
+	set := &AttrSet{P: p.pos(p.tokens[p.i-1].start)}
+	for !p.accept(end) {
+		if p.is(tokInherit) {
 			inh, err := p.parseInherit()
 			if err != nil {
 				return nil, err
@@ -816,141 +773,98 @@ func (p *Parser) parseBindsInner() (*AttrSet, error) {
 			}
 			continue
 		}
-		path, err := p.parseAttrPath()
+		if !p.atAttrName() {
+			return nil, p.unexpected()
+		}
+		pos := p.here()
+		path, err := nested(p, 2, p.parseAttrPath)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := p.expect(tokenEq); err != nil {
+		if _, err := p.expect('='); err != nil {
 			return nil, err
 		}
-		val, err := p.parseExpression()
+		val, err := nested(p, 4, p.parseExpr)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := p.expect(tokenSemi); err != nil {
+		if _, err := p.expect(';'); err != nil {
 			return nil, err
 		}
-		if err := addAttr(set, path, val, path[0].pos()); err != nil {
+		if err := addAttr(set, path, val, pos); err != nil {
 			return nil, err
 		}
 	}
 	return set, nil
 }
 
-func (p *Parser) parseInherit() (*Inherit, error) {
-	pos := p.advance().Pos
-	inh := &Inherit{Pos: pos}
-	if p.cur().Type == tokenLParen {
-		p.advance()
-		from, err := p.parseExpression()
+func (p *parser) parseInherit() (*Inherit, error) {
+	inh := &Inherit{Pos: p.here()}
+	p.advance()
+	if p.accept('(') {
+		var err error
+		if inh.From, err = nested(p, 4, p.parseExpr); err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(')'); err != nil {
+			return nil, err
+		}
+	}
+	for p.atAttrName() {
+		name, err := p.parseAttrName()
 		if err != nil {
 			return nil, err
 		}
-		if _, err := p.expect(tokenRParen); err != nil {
-			return nil, err
+		if name.Expr != nil {
+			return nil, fmt.Errorf("%s:%d:%d: dynamic attributes not allowed in inherit", name.Pos.File, name.Pos.Line, name.Pos.Col)
 		}
-		inh.From = from
+		inh.Names = append(inh.Names, name)
 	}
-	names, err := p.parseInheritList()
-	if err != nil {
-		return nil, err
-	}
-	inh.Names = names
-	if _, err := p.expect(tokenSemi); err != nil {
-		return nil, err
-	}
-	return inh, nil
+	_, err := p.expect(';')
+	return inh, err
 }
 
-func (p *Parser) parseInheritList() ([]AttrName, error) {
-	var names []AttrName
-	for p.cur().Type != tokenSemi && p.cur().Type != tokenRBrace && p.cur().Type != tokenEOF {
-		name, err := p.parseInterpID()
+func (p *parser) parseAttrPath() ([]AttrName, error) {
+	var path []AttrName
+	for {
+		name, err := nested(p, 2*min(len(path), 1), p.parseAttrName)
 		if err != nil {
 			return nil, err
 		}
-		names = append(names, name)
+		path = append(path, name)
+		if !p.accept('.') {
+			return slices.Clip(path), nil
+		}
 	}
-	return names, nil
 }
 
-func (p *Parser) parseAttrPath() ([]AttrName, error) {
-	first, err := p.parseInterpID()
-	if err != nil {
-		return nil, err
-	}
-	path := []AttrName{first}
-	for p.cur().Type == tokenDot {
-		p.advance()
-		seg, err := p.parseInterpID()
-		if err != nil {
-			return nil, err
-		}
-		path = append(path, seg)
-	}
-	return path, nil
+func (p *parser) atAttrName() bool {
+	return p.is(tokID) || p.is(tokOrKW) || p.is('"') || p.is(tokDollarCurly)
 }
 
-func (p *Parser) parseInterpID() (AttrName, error) {
-	switch p.cur().Type {
-	case tokenID, tokenOrKW:
-		t := p.advance()
-		return AttrName{Name: p.text(t), Pos: t.Pos}, nil
-	case tokenDQuote:
-		qpos := p.cur().Pos
-		p.advance()
-		parts, err := p.parseStringParts(tokenDQuote)
-		if err != nil {
-			return AttrName{}, err
+// parseAttrName parses a, "a" and ${e}. A string without interpolations gives
+// a static name in either form.
+func (p *parser) parseAttrName() (AttrName, error) {
+	pos := p.here()
+	var e Expr
+	var err error
+	switch {
+	case p.is(tokID), p.is(tokOrKW):
+		return AttrName{Name: p.advance().text, Pos: pos}, nil
+	case p.accept('"'):
+		if e, err = nested(p, 1, func() (Expr, error) { return p.parseStringParts(pos) }); err == nil {
+			_, err = p.expect('"')
 		}
-		if _, err := p.expect(tokenDQuote); err != nil {
-			return AttrName{}, err
-		}
-		if len(parts) == 0 {
-			return AttrName{Name: "", Pos: qpos}, nil
-		}
-		if len(parts) == 1 && parts[0].Interp == nil {
-			return AttrName{Name: parts[0].Text, Pos: qpos}, nil
-		}
-		return AttrName{Expr: stringExpr(parts[0].Pos, parts)}, nil
-	case tokenInterpOpen:
-		p.advance()
-		expr, err := p.parseExpression()
-		if err != nil {
-			return AttrName{}, err
-		}
-		if _, err := p.expect(tokenInterpClose); err != nil {
-			return AttrName{}, err
-		}
-		return AttrName{Expr: expr}, nil
+	case p.is(tokDollarCurly):
+		e, err = p.parseInterpolation()
 	default:
-		return AttrName{}, p.errorf("expected attribute name")
+		err = p.unexpected()
 	}
-}
-
-func stringExpr(pos Pos, parts []StringPart) Expr {
-	if len(parts) == 1 && parts[0].Interp == nil {
-		return &String{P: pos, Parts: parts}
+	if err != nil {
+		return AttrName{}, err
 	}
-	var exprs []Expr
-	for _, part := range parts {
-		if part.Interp != nil {
-			exprs = append(exprs, part.Interp)
-		} else if part.Text != "" {
-			exprs = append(exprs, &String{P: part.Pos, Parts: []StringPart{{Pos: part.Pos, Text: part.Text}}})
-		}
+	if s, ok := e.(*String); ok {
+		return AttrName{Name: s.Text, Pos: pos}, nil
 	}
-	// A quoted "${x}" stays a one-part concatenation, as in Nix: it coerces
-	// x to a string.
-	return &ConcatStrings{P: pos, Parts: exprs, ForceString: true}
-}
-
-func (a AttrName) pos() Pos {
-	if a.Pos.Line != 0 || a.Pos.File != "" {
-		return a.Pos
-	}
-	if a.Expr != nil {
-		return a.Expr.Pos()
-	}
-	return Pos{}
+	return AttrName{Expr: e, Pos: pos}, nil
 }

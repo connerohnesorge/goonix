@@ -73,14 +73,3 @@ func TestInfiniteRecursionBlackhole(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
-
-func TestResolveLet(t *testing.T) {
-	expr, err := parser.ParseString(`let a = 1; in a`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = eval.Resolve(expr, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
