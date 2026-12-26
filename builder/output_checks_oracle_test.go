@@ -116,6 +116,7 @@ var checkCases = map[string]struct {
 	  args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
 	"structured features no list": {attrs: `__structuredAttrs = true; requiredSystemFeatures = "moon";
 	  args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
+	"no jobs":               {attrs: `args = [ "-c" "echo > $out" ];`, config: "max-jobs = 0"},
 	"no sandbox":            {attrs: `__noChroot = true; args = [ "-c" "echo > $out" ];`},
 	"structured no sandbox": {attrs: `__structuredAttrs = true; __noChroot = "x"; args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
 }
@@ -146,6 +147,7 @@ func TestOutputChecksMatchNix(t *testing.T) {
 		t.Skip("the derivations are for x86_64-linux")
 	}
 	lay := oracle.MustLayout(t)
+	oracle.RequireNix224(t)
 	probe := buildProbe(t)
 	exprOf := func(name string) string {
 		return checkExpr(strings.ReplaceAll(checkCases[name].attrs, "PROBE", probe))
