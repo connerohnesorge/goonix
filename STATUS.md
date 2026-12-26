@@ -27,7 +27,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | All 36,860 files of nixpkgs parse as with `nix-instantiate --parse`. CI compares every 25th | `ladder.TestParsePrintMatchesNix` |
-| Language | All of Nix's 204 language tests pass. About 6,500 expressions, among them every built-in function applied to a value of each type, give the same value as Nix or the same error | `ladder.TestNixLanguageSuite`, `eval.TestExpressionsMatchNix` |
+| Language | All of Nix's 204 language tests pass. About 6,500 expressions, which call every built-in function, give the same value as Nix or the same error | `ladder.TestNixLanguageSuite`, `eval.TestExpressionsMatchNix`, `eval.TestEveryBuiltinIsCompared` |
 | nixpkgs' tests of `lib` | All pass, among them 265 of the module system | `ladder.TestNixpkgsLibTests` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
@@ -35,6 +35,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
 | Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
+| Search path | `-I`, `NIX_PATH`, `nix-path` in `nix.conf`, channels, tarballs and `flake:` references resolve as in Nix | `cmd/goonix.TestNixPathMatchesNix`, `TestDefaultSearchPathMatchesNix` |
 | Commands | `goonix instantiate` finds the packages of sets and lists as `nix-instantiate` does, and `goonix build` those of `nix-build`, with its exit codes. `derivation-show` prints what `nix derivation show` prints | `cmd/goonix.TestInstantiateMatchesNix`, `TestBuildCommandMatchesNix`, `TestDerivationShowMatchesNix` |
 | Builds from source | 65 packages of the pinned nixpkgs, and all 135 derivations from the bootstrap seeds to `stdenv`, have the hash, size and references that Nix's builds have in cache.nixos.org | `builder.TestFiftyPackagesMatchNix`, `TestStdenvFromSeedsMatchesNix` (build tag `nixpkgsparity`, takes hours) |
 | Build order | On random graphs builds run in Nix's order, and of several failures the same one is reported | `builder.TestBuildOrderMatchesNix`, `TestFirstFailureMatchesNix` |
@@ -75,6 +76,9 @@ on macOS, and newer versions of Nix or nixpkgs.
   from archives in which the files of a directory are not next to each other;
   goonix keeps them, so such an archive has another hash. An xz file with the
   x86 filter, and a download that the server compressed with brotli, are errors.
+- There is no pure evaluation and no `restrict-eval`.
+- `goonix eval`, `instantiate` and `build` have `<nix/fetchurl.nix>`, but not
+  `<nix/derivation-internal.nix>`.
 - `getFlake` gives a flake no inputs but `self`, and does not read `flake.lock`.
   It does not refuse unknown attributes in `flake.nix`.
 - `goonix eval` does not write to the store. What it fetches stays in goonix's
@@ -85,7 +89,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## How it is checked
 
-Every pull request runs:
+Every pull request is checked with:
 
 | Job | Checks |
 |-----|--------|

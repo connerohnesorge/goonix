@@ -83,14 +83,16 @@ func TestNixPathFindFile(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	np := eval.ParseNixPath("").WithSearchPath(dir)
+	np := eval.NewEvaluator()
+	np.NixPath = eval.ParseNixPath(dir)
 	if p, err := np.FindFile("hello.nix"); err != nil || p != filepath.Join(dir, "hello.nix") {
 		t.Fatalf("hello.nix = %q, %v", p, err)
 	}
 	if _, err := np.FindFile("hello"); err == nil {
 		t.Fatal("<hello> resolved; Nix does not add .nix")
 	}
-	px := eval.ParseNixPath("x=" + dir)
+	px := eval.NewEvaluator()
+	px.NixPath = eval.ParseNixPath("x=" + dir)
 	if p, err := px.FindFile("x/sub"); err != nil || p != filepath.Join(dir, "sub") {
 		t.Fatalf("x/sub = %q, %v", p, err)
 	}

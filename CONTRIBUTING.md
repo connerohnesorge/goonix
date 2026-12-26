@@ -15,8 +15,9 @@
   with goonix and Nix, in about 8 minutes.
 - `GOONIX_FUZZ_NIX=1 go test ./parser -run FuzzParse` compares the parser with
   `nix-instantiate --parse`. Add `-fuzz FuzzParse` to try random programs.
-- `ladder.TestNixLanguageSuite` runs Nix's own language tests. They are LGPL, so
-  they are downloaded and not kept here. `testdata/parity/lang-exceptions.txt`
+- `ladder.TestNixLanguageSuite` runs Nix's own language tests. It downloads
+  them. A few are in `testdata/lang`, under their own license. `testdata/parity/lang-exceptions.txt`
   lists the cases that differ, and only shrinks.
-- To move to another Nix or nixpkgs, edit `internal/oracle/pins.go`, run
-  `scripts/update-goldens.sh`, and say so in the pull request.
+- To move to another Nix or nixpkgs, edit `internal/oracle/pins.go`,
+  `internal/nixversion/version.go` and the workflows, run
+  `scripts/update-goldens.sh` with that Nix, and say so in the pull request.

@@ -5,6 +5,7 @@
 package ladder_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,17 @@ else
 fi
 `
 
+// plainMkdir is mkdir without slashes at the end of names, which changes nothing
+// for GNU's. The one in Ubuntu 26.04 fails on "a/.//", a name that prop.sh makes.
+const plainMkdir = `#!/usr/bin/env bash
+args=()
+for a; do
+  while [[ $a == ?*/ ]]; do a=${a%%/}; done
+  args+=("$a")
+done
+exec %s "${args[@]}"
+`
+
 // TestNixpkgsLibTests runs the tests that nixpkgs has for its lib, those of
 // lib/tests/test-with-nix.nix, with goonix in place of nix-instantiate. The
 // expected results and errors are in nixpkgs.
@@ -54,6 +66,13 @@ func TestNixpkgsLibTests(t *testing.T) {
 	bin := buildGoonix(t, testutil.ModuleRoot(t), t.TempDir())
 	shims := t.TempDir()
 	if err := os.WriteFile(filepath.Join(shims, "nix-instantiate"), []byte(asNixInstantiate), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mkdir, err := exec.LookPath("mkdir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shims, "mkdir"), []byte(fmt.Sprintf(plainMkdir, mkdir)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	lib := filepath.Join(nixpkgs, "lib")

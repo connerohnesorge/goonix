@@ -172,6 +172,14 @@ func (c langCase) parseFail() string {
 	if err == nil {
 		return "accepted: " + got
 	}
+	// The position comes last, before the lines of the source.
+	places := regexp.MustCompile(`(?m)^ +at «stdin»:(\d+:\d+):$`).FindAllStringSubmatch(c.want("err.exp"), -1)
+	if places == nil {
+		c.t.Fatalf("%s has no position", c.file("err.exp"))
+	}
+	if want := "«string»:" + places[len(places)-1][1] + ": "; !strings.HasPrefix(err.Error(), want) {
+		return fmt.Sprintf("position\nnix    %s\ngoonix %s", want, err)
+	}
 	return c.diffError(err)
 }
 

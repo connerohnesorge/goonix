@@ -487,3 +487,105 @@ func TestEvalInLinkedDirectoryMatchesNix(t *testing.T) {
 		compareEval(t, goonixBinary(t), filepath.Join(dir, "deep"), append([]string{"--xml"}, args...))
 	}
 }
+
+// Without NIX_PATH the search path is in nix.conf. Channels are always at its end.
+func TestDefaultSearchPathMatchesNix(t *testing.T) {
+	oracle.RequireNix224(t)
+	bin := goonixBinary(t)
+	dir := evalFixture(t)
+	home, flake := t.TempDir(), t.TempDir()
+	for _, file := range []string{
+		filepath.Join(home, ".nix-defexpr/channels/mine/default.nix"),
+		filepath.Join(home, "xdg/nix/defexpr/channels/other/default.nix"),
+		filepath.Join(home, "state/profiles/per-user/root/channels/nixpkgs/default.nix"),
+		filepath.Join(flake, "flake.nix"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(`"a file"`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tarball := filepath.Join(home, "one.tar.gz")
+	if out, err := exec.Command("tar", "-C", dir, "-czf", tarball, "one").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	replace := strings.NewReplacer("DIR", dir, "FLAKE", flake, "TARBALL", tarball)
+	const list = "builtins.nixPath"
+	const which = "import <nixpkgs/which.nix>"
+	for _, c := range []struct{ conf, nixPath, expr string }{
+		{"", "unset", list},
+		{"", "", list},
+		{"", "x=y", list},
+		{"", "unset", "[ (import <mine>) (import <nixpkgs>) ]"},
+		{"nix-path = a=b c", "unset", list},
+		{"extra-nix-path = a=b", "unset", list},
+		{"nix-path = a=b\nextra-nix-path = c=d", "unset", list},
+		{"nix-path = a=b", "", list},
+		{"nix-path = a=b", "x=y", list},
+		{"use-xdg-base-directories = true", "unset", list},
+		{"", "nixpkgs=https://localhost:1/a:x=channel:b:y=flake:c:/d", list},
+		{"", "https://localhost/a:b: c d :=e:f=g=h", list},
+		{"", "nixpkgs=file://TARBALL", which},
+		{"", "nixpkgs=file://TARBALL", "<nixpkgs>"},
+		{"", "nixpkgs=file:///missing.tar.gz:nixpkgs=DIR/two", which},
+		{"nix-path = nixpkgs=flake:path:FLAKE", "unset", "<nixpkgs>"},
+		{"nix-path = nixpkgs=flake:path:FLAKE\nexperimental-features = flakes", "unset", "[ <nixpkgs> (import <nixpkgs/flake.nix>) ]"},
+		{"nix-path = nixpkgs=flake:path:FLAKE", "nixpkgs=DIR/one", which},
+		{"experimental-features = flakes", "", "builtins ? getFlake"},
+	} {
+		env := []string{
+			"-u", "NIX_PATH", "HOME=" + home, "XDG_STATE_HOME=" + filepath.Join(home, "xdg"),
+			"NIX_STATE_DIR=" + filepath.Join(home, "state"), "NIX_CONF_DIR=" + home,
+			"NIX_USER_CONF_FILES=", "NIX_REMOTE=" + filepath.Join(home, "root"), "NIX_CONFIG=" + replace.Replace(c.conf),
+		}
+		if c.nixPath != "unset" {
+			env = append(env, "NIX_PATH="+replace.Replace(c.nixPath))
+		}
+		run := func(cmd ...string) cliResult {
+			return runIn(t, dir, "", "env", slices.Concat(env, cmd, []string{"--strict", "-E", c.expr})...)
+		}
+		got, want := run(bin, "eval"), run("nix-instantiate", "--eval")
+		// Nix names a fetched directory by where its store is.
+		want.stdout = strings.ReplaceAll(want.stdout, filepath.Join(home, "root"), "")
+		if got.stdout != want.stdout || got.code != want.code {
+			t.Errorf("%q NIX_PATH=%q %s\n  nix    %q, %d %s\n  goonix %q, %d %s", c.conf, c.nixPath, c.expr,
+				want.stdout, want.code, want.stderr, got.stdout, got.code, got.stderr)
+		}
+	}
+}
+
+// NIX_PATH comes after -I, and <nix/...> after both.
+func TestNixPathMatchesNix(t *testing.T) {
+	oracle.RequireNix224(t)
+	bin := goonixBinary(t)
+	dir := evalFixture(t)
+	for _, c := range []struct {
+		nixPath string
+		args    []string
+	}{
+		{"nixpkgs=DIR/one", []string{"-E", "[ <nixpkgs> <nixpkgs/which.nix> (import <nixpkgs/which.nix>) ]"}},
+		{"nixpkgs=DIR/one", []string{"-I", "nixpkgs=two", "-E", "import <nixpkgs/which.nix>"}},
+		{"nixpkgs=DIR/one", []string{"<nixpkgs/which.nix>"}},
+		{"DIR/one:DIR/two", []string{"-E", "import <which.nix>"}},
+		{"DIR/missing:nixpkgs=DIR/missing:nixpkgs=DIR/two", []string{"-E", "import <nixpkgs/which.nix>"}},
+		{"nixpkgs=DIR/one:DIR/two", []string{"-E", "builtins.nixPath"}},
+		{"nixpkgs=DIR/one", []string{"-I", "two", "-I", "x=y", "-E", "builtins.nixPath"}},
+		{"nixpkgs=DIR/missing", []string{"-E", "<nixpkgs>"}},
+		{"", []string{"-E", "<nixpkgs>"}},
+		{"", []string{"-E", "<nix/fetchurl.nix>"}},
+		{"nixpkgs=DIR/one", []string{"-E", "<nix/fetchurl.nix>"}},
+		{"nix=DIR/one", []string{"-E", "[ <nix/which.nix> <nix/fetchurl.nix> ]"}},
+		{"", []string{"-I", "nix=one", "-E", "[ <nix/which.nix> <nix/fetchurl.nix> ]"}},
+		{"DIR", []string{"-E", "<nix/fetchurl.nix>"}},
+	} {
+		args := append([]string{"--strict"}, c.args...)
+		env := "NIX_PATH=" + strings.ReplaceAll(c.nixPath, "DIR", dir)
+		got := runIn(t, dir, "", "env", append([]string{env, bin, "eval"}, args...)...)
+		want := runIn(t, dir, "", "env", append([]string{env, "nix-instantiate", "--eval"}, args...)...)
+		if got.stdout != want.stdout || got.code != want.code {
+			t.Errorf("%s %v\n  nix    %q, %d\n  goonix %q, %d\n%s", env, c.args, want.stdout, want.code, got.stdout, got.code, got.stderr)
+		}
+	}
+}

@@ -296,7 +296,7 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	p, err := findInSearchPath(entries, name)
+	p, err := ev.findInSearchPath(entries, name)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}

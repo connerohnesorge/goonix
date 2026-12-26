@@ -7,7 +7,7 @@ numbers. An arena is easier on the garbage collector, but it frees nothing befor
 the end, and every access goes through a table.
 
 The first evaluator used plain Go structures: a value of about 150 bytes, and a map for
-each set. A NixOS system took 13.8 s and 4,389 MB, against 5 s and 850 MB for Nix.
+each set. A NixOS system took 33.6 s and 7.6 GB, against 5 s and 850 MB for Nix.
 
 ## Decision
 

@@ -18,7 +18,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 )
 
 // NixPath resolves <name> paths using NIX_PATH and -I entries.
@@ -31,33 +34,93 @@ type nixPathEntry struct {
 	path   string
 }
 
-// NewNixPathFromEnv builds search path from NIX_PATH.
+// NewNixPathFromEnv is Nix's search path without -I: NIX_PATH, or the settings
+// nix-path and extra-nix-path if it is not set, and then the user's and root's
+// channels.
 func NewNixPathFromEnv() *NixPath {
-	raw := os.Getenv("NIX_PATH")
-	return ParseNixPath(raw)
-}
-
-// ParseNixPath parses a NIX_PATH string (prefix=path components separated by ':').
-func ParseNixPath(raw string) *NixPath {
-	np := &NixPath{}
-	if raw == "" {
-		return np
+	raw, ok := os.LookupEnv("NIX_PATH")
+	// Settings with an error are reported where they are applied.
+	settings, _ := nixconf.Load()
+	np := ParseNixPath(raw)
+	if !ok {
+		for _, s := range strings.Fields(settings["nix-path"] + " " + settings["extra-nix-path"]) {
+			np.entries = append(np.entries, parseNixPathEntry(s))
+		}
 	}
-	for _, part := range strings.Split(raw, ":") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if idx := strings.Index(part, "="); idx >= 0 {
-			np.entries = append(np.entries, nixPathEntry{
-				prefix: part[:idx],
-				path:   part[idx+1:],
-			})
-		} else {
-			np.entries = append(np.entries, nixPathEntry{path: part})
-		}
+	if settings["restrict-eval"] != "true" {
+		np.entries = append(np.entries, channelEntries(settings["use-xdg-base-directories"] == "true")...)
 	}
 	return np
+}
+
+// channelEntries is getDefaultNixPath in Nix: the channels that exist.
+func channelEntries(xdg bool) []nixPathEntry {
+	home := os.Getenv("HOME")
+	user := filepath.Join(home, ".nix-defexpr")
+	if xdg {
+		state, ok := os.LookupEnv("XDG_STATE_HOME")
+		if !ok {
+			state = filepath.Join(home, ".local", "state")
+		}
+		user = filepath.Join(state, "nix", "defexpr")
+	}
+	state := os.Getenv("NIX_STATE_DIR")
+	if state == "" {
+		state = "/nix/var/nix"
+	}
+	root := state + "/profiles/per-user/root/channels"
+	var entries []nixPathEntry
+	for _, e := range []nixPathEntry{
+		{path: user + "/channels"},
+		{prefix: "nixpkgs", path: root + "/nixpkgs"},
+		{path: root},
+	} {
+		if _, err := os.Lstat(e.path); err == nil {
+			entries = append(entries, e)
+		}
+	}
+	return entries
+}
+
+func parseNixPathEntry(s string) nixPathEntry {
+	prefix, dir, ok := strings.Cut(s, "=")
+	if !ok {
+		return nixPathEntry{path: s}
+	}
+	return nixPathEntry{prefix: prefix, path: dir}
+}
+
+// ParseNixPath parses a NIX_PATH string, whose entries have a colon between
+// them. An entry can be a URL, which has a colon too.
+func ParseNixPath(raw string) *NixPath {
+	np := &NixPath{}
+	for raw != "" {
+		end := strings.IndexByte(raw, ':')
+		if end < 0 {
+			end = len(raw)
+		} else if start := strings.LastIndexByte(raw[:end], '=') + 1; isPseudoURL(raw[start:]) || strings.HasPrefix(raw[start:], "flake:") {
+			if next := strings.IndexByte(raw[end+1:], ':'); next >= 0 {
+				end += 1 + next
+			} else {
+				end = len(raw)
+			}
+		}
+		// Nix makes a setting of it, where spaces separate entries.
+		for _, s := range strings.Fields(raw[:end]) {
+			np.entries = append(np.entries, parseNixPathEntry(s))
+		}
+		raw = strings.TrimPrefix(raw[end:], ":")
+	}
+	return np
+}
+
+// isPseudoURL tells if Nix downloads an entry with this path.
+func isPseudoURL(s string) bool {
+	if strings.HasPrefix(s, "channel:") {
+		return true
+	}
+	scheme, _, ok := strings.Cut(s, "://")
+	return ok && slices.Contains([]string{"http", "https", "file", "channel", "git", "s3", "ssh"}, scheme)
 }
 
 // PrependEntries adds parsed NIX_PATH components before existing entries.
@@ -71,22 +134,9 @@ func (np *NixPath) PrependEntries(raw string) {
 func (np *NixPath) PrependPaths(paths ...string) {
 	entries := make([]nixPathEntry, 0, len(paths)+len(np.entries))
 	for _, p := range paths {
-		prefix, dir, ok := strings.Cut(p, "=")
-		if !ok {
-			prefix, dir = "", p
-		}
-		entries = append(entries, nixPathEntry{prefix: prefix, path: dir})
+		entries = append(entries, parseNixPathEntry(p))
 	}
 	np.entries = append(entries, np.entries...)
-}
-
-// WithSearchPath prepends -I path entries (absolute directories).
-func (np *NixPath) WithSearchPath(paths ...string) *NixPath {
-	out := &NixPath{entries: append([]nixPathEntry{}, np.entries...)}
-	for _, p := range paths {
-		out.entries = append([]nixPathEntry{{path: p}}, out.entries...)
-	}
-	return out
 }
 
 // WorkingDir is the working directory without symlinks. os.Getwd trusts $PWD,
@@ -110,8 +160,8 @@ func AbsPath(path string) (string, error) {
 
 // FindFile resolves <name> against the search path, as Nix's
 // EvalState::findFile does.
-func (np *NixPath) FindFile(name string) (string, error) {
-	return findInSearchPath(np.entries, name)
+func (ev *Evaluator) FindFile(name string) (string, error) {
+	return ev.findInSearchPath(ev.NixPath.entries, name)
 }
 
 // findInSearchPath tries each entry in order. An entry with a prefix matches
@@ -119,7 +169,7 @@ func (np *NixPath) FindFile(name string) (string, error) {
 // directory that name is looked up in. The first existing candidate wins.
 // Like Nix, a nix/... name that no entry provides falls back to the built-in
 // corepkgs files (<nix/fetchurl.nix>).
-func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
+func (ev *Evaluator) findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 	for _, e := range entries {
 		suffix := name
 		if e.prefix != "" {
@@ -130,19 +180,18 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 			}
 			suffix = strings.TrimPrefix(suffix, "/")
 		}
-		// -I takes a directory relative to the working directory.
-		found, err := AbsPath(e.path)
+		found, ok, err := ev.resolveEntry(e.path)
 		if err != nil {
 			return "", err
 		}
-		if _, err := os.Lstat(found); err != nil {
+		if !ok {
 			continue
 		}
 		if suffix != "" {
 			found += "/" + suffix
 		}
 		// A symlink to nothing exists.
-		if _, err := os.Lstat(found); err == nil {
+		if _, err := os.Lstat(ev.hostPath(found)); err == nil {
 			return filepath.Clean(found), nil
 		}
 	}
@@ -151,4 +200,41 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 		return filepath.Join(corepkgs, filepath.Join(string(filepath.Separator), rest)), nil
 	}
 	return "", thrownErr(0, fmt.Sprintf("file '%s' was not found in the Nix search path (add it using $NIX_PATH or -I)", name))
+}
+
+// resolveEntry is the directory that the path of an entry stands for: a URL is
+// downloaded, once. There is none for a path that does not exist and for a
+// tarball that cannot be downloaded.
+func (ev *Evaluator) resolveEntry(p string) (dir string, ok bool, err error) {
+	if dir, ok := ev.searchDirs[p]; ok {
+		return dir, true, nil
+	}
+	if isPseudoURL(p) {
+		v, err := builtinFetchTarball(ev, 0, []*Value{Str(p, 0)})
+		if err == nil {
+			ev.searchDirs[p] = v.Text()
+			return v.Text(), true, nil
+		}
+		fmt.Fprintf(os.Stderr, "warning: Nix search path entry '%s' cannot be downloaded, ignoring\n", p)
+	}
+	if ref, ok := strings.CutPrefix(p, "flake:"); ok {
+		if err := ev.requireExperimental(0, "flakes"); err != nil {
+			return "", false, err
+		}
+		_, tree, err := ev.fetchFlake(0, ref)
+		if err != nil {
+			return "", false, err
+		}
+		ev.searchDirs[p] = tree.path
+		return tree.path, true, nil
+	}
+	// -I takes a directory relative to the working directory.
+	if dir, err = AbsPath(p); err != nil {
+		return "", false, err
+	}
+	if _, err := os.Lstat(ev.hostPath(dir)); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: Nix search path entry '%s' does not exist, ignoring\n", p)
+		return "", false, nil
+	}
+	return dir, true, nil
 }

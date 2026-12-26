@@ -15,6 +15,7 @@
 package data_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/data"
@@ -47,5 +48,19 @@ func TestValueConstructors(t *testing.T) {
 	}
 	if v.Attrs[key].Int != 42 {
 		t.Fatalf("attr value = %d, want 42", v.Attrs[key].Int)
+	}
+}
+
+// The same names in the same order get the same symbols in every run.
+func TestInternerIsDeterministic(t *testing.T) {
+	names := make([]string, 5000)
+	for i := range names {
+		names[i] = strconv.Itoa(i * i % 1000)
+	}
+	a, b := data.NewInterner(), data.NewInterner()
+	for i, name := range names {
+		if x, y := a.Intern(name), b.Intern(name); x != y {
+			t.Fatalf("name %d, %q, is %d and %d", i, name, x, y)
+		}
 	}
 }

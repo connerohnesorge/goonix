@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/drvdiff"
 	"github.com/connerohnesorge/goonix/internal/golden"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
 func ladderRoot(t *testing.T) string {
@@ -54,9 +56,33 @@ func evalLadderDrvPath(t *testing.T, nixFile string) string {
 		t.Fatal(err)
 	}
 	if got != want {
-		t.Fatalf("drvPath mismatch\nnix=%q\ngo=%q", want, got)
+		t.Errorf("drvPath mismatch\nnix=%q\ngo=%q", want, got)
+		logFirstDifference(t, ev, want, got)
+		t.FailNow()
 	}
 	return got
+}
+
+// logFirstDifference shows the first .drv in the two closures that differs while
+// its inputs do not.
+func logFirstDifference(t *testing.T, ev *eval.Evaluator, want, got string) {
+	t.Helper()
+	nixDoc, err := drvshow.NixClosure(want)
+	if err != nil {
+		t.Logf("no comparison: %v", err)
+		return
+	}
+	goDoc, err := ev.DerivationShowClosure(got)
+	if err != nil {
+		t.Logf("no comparison: %v", err)
+		return
+	}
+	res, err := drvdiff.Compare(nixDoc, goDoc, drvshow.DrvKey(want), drvshow.DrvKey(got))
+	if err != nil {
+		t.Logf("no comparison: %v", err)
+		return
+	}
+	t.Log(drvdiff.FormatResult(res))
 }
 
 func TestHelloDrvPathMatchesGolden(t *testing.T) {

@@ -723,3 +723,5 @@ import <nix/nope.nix>
 import <nix/fetchurl.nix> { }
 builtins.scopedImport { } <nix/fetchurl.nix> { }
 builtins.unsafeGetAttrPos "name" (import <nix/fetchurl.nix> { url = "http://a/b"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+builtins.break 1
+builtins.typeOf builtins.nixPath
