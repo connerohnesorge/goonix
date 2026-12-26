@@ -107,6 +107,9 @@ func TestRealiseWithoutSubstitutes(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the derivations are for x86_64-linux")
 	}
+	if !userMountNSAvailable() {
+		t.Skip("no user namespaces")
+	}
 	t.Setenv("NIX_CONF_DIR", t.TempDir())
 	for _, tc := range []struct {
 		attrs, config string
