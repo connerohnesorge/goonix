@@ -131,7 +131,7 @@ func (p *xmlPrinter) value(v *Value) error {
 		p.ctx.add(fv.Ctx())
 		p.empty("string", xmlAttr{"value", fv.Text()})
 	case VKPath:
-		p.empty("path", xmlAttr{"value", fv.Path()})
+		p.empty("path", xmlAttr{"value", showPath(fv.Path())})
 	case VKNull:
 		p.empty("null")
 	case VKList:

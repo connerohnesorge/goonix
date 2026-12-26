@@ -11,9 +11,11 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/connerohnesorge/goonix/fetch"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
@@ -245,8 +247,40 @@ func (ev *Evaluator) realiseOutput(drvPath, output string) error {
 	return ev.checkValid(o.Path)
 }
 
-// inStore tells if p is complete in the store.
+// setKept notes that the store path p is at host, in the cache.
+func (ev *Evaluator) setKept(p, host string) {
+	if ev.kept == nil {
+		ev.kept = map[string]string{}
+	}
+	ev.kept[p] = host
+}
+
+// keptPath is where p is in the cache, if it is in something that was fetched
+// and is not in the store. Otherwise it is p.
+func (ev *Evaluator) keptPath(p string) string {
+	if len(ev.kept) == 0 || !strings.HasPrefix(p, ev.Effects.StoreDir()+"/") {
+		return p
+	}
+	top := topStorePath(ev.Effects.StoreDir(), p)
+	if host, ok := ev.kept[top]; ok {
+		return host + filepath.FromSlash(p[len(top):])
+	}
+	return p
+}
+
+// inStore tells if p is complete in the store, or in the cache if the store is
+// not written.
 func (ev *Evaluator) inStore(p string) bool {
+	if ev.kept[p] != "" {
+		return true
+	}
+	if ev.readOnly() && !storePathMaterialised(ev.hostPath(p)) {
+		host, ok := fetch.Kept(path.Base(p))
+		if ok {
+			ev.setKept(p, host)
+		}
+		return ok
+	}
 	if st := ev.storeEffects(); st != nil {
 		ok, err := st.IsValid(p)
 		return ok && err == nil

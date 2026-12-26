@@ -108,9 +108,11 @@ type Evaluator struct {
 	foreignRefs map[string][]string
 
 	copyPathTrace []CopyPathTraceEvent
+	kept          map[string]string      // store paths that are in the cache, see placeFetched
 	copiedPaths   map[string]string      // copyPathToStore's results by source path
 	dirInfo       map[string]fs.FileInfo // the directories that lstat has seen
 	regexes       map[string]*regex
+	searchDirs    map[string]string // what resolveEntry downloaded
 
 	forceTrace  bool
 	forceFrames []string
@@ -146,6 +148,7 @@ func NewEvaluator() *Evaluator {
 		importCache:  make(map[string]*Value),
 		dirInfo:      make(map[string]fs.FileInfo),
 		regexes:      make(map[string]*regex),
+		searchDirs:   make(map[string]string),
 	}
 	e.registerBuiltins()
 	e.internNixSymbols()
@@ -164,6 +167,7 @@ func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 	c.importCache = make(map[string]*Value)
 	c.dirInfo = make(map[string]fs.FileInfo)
 	c.regexes = make(map[string]*regex)
+	c.searchDirs = make(map[string]string)
 	return &c
 }
 

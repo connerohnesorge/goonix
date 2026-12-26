@@ -26,7 +26,11 @@ func Load() (Settings, error) {
 	if confDir == "" {
 		confDir = "/etc/nix"
 	}
-	files := append(userConfFiles(), filepath.Join(confDir, "nix.conf"))
+	files, err := userConfFiles()
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, filepath.Join(confDir, "nix.conf"))
 	for _, f := range slices.Backward(files) {
 		if err := s.applyFile(f, false); err != nil {
 			return nil, err
@@ -35,24 +39,47 @@ func Load() (Settings, error) {
 	return s, s.apply(os.Getenv("NIX_CONFIG"), "NIX_CONFIG")
 }
 
-// userConfFiles is most important first.
-func userConfFiles() []string {
-	if v, ok := os.LookupEnv("NIX_USER_CONF_FILES"); ok {
-		return strings.FieldsFunc(v, func(r rune) bool { return r == ':' })
+// boolSettings are the settings that goonix reads with Bool.
+var boolSettings = []string{"always-allow-substitutes", "restrict-eval", "use-xdg-base-directories"}
+
+// Bool is a setting that is true or false. One that is not there is false.
+func (s Settings) Bool(name string) bool {
+	v, _ := parseBool(s[name])
+	return v
+}
+
+func parseBool(s string) (value, ok bool) {
+	switch s {
+	case "true", "yes", "1":
+		return true, true
+	case "false", "no", "0":
+		return false, true
 	}
-	home := os.Getenv("XDG_CONFIG_HOME")
-	if home == "" {
-		home = filepath.Join(os.Getenv("HOME"), ".config")
+	return false, false
+}
+
+// userConfFiles is most important first.
+func userConfFiles() ([]string, error) {
+	if v, ok := os.LookupEnv("NIX_USER_CONF_FILES"); ok {
+		return strings.FieldsFunc(v, func(r rune) bool { return r == ':' }), nil
+	}
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		home, err := Home()
+		if err != nil {
+			return nil, err
+		}
+		config = home + "/.config"
 	}
 	system := os.Getenv("XDG_CONFIG_DIRS")
 	if system == "" {
 		system = "/etc/xdg"
 	}
 	var files []string
-	for _, dir := range append([]string{home}, strings.Split(system, ":")...) {
+	for _, dir := range append([]string{config}, strings.Split(system, ":")...) {
 		files = append(files, filepath.Join(dir, "nix", "nix.conf"))
 	}
-	return files
+	return files, nil
 }
 
 // settingAliases are the old names of the settings that goonix reads.
@@ -106,6 +133,9 @@ func (s Settings) apply(text, path string) error {
 			name = current
 		}
 		value := strings.Join(words[2:], " ")
+		if _, ok := parseBool(value); !ok && !extra && slices.Contains(boolSettings, name) {
+			return fmt.Errorf("Boolean setting '%s' has invalid value '%s'", name, value) //nolint:staticcheck // Nix's words
+		}
 		if extra {
 			s["extra-"+name] = strings.TrimSpace(s["extra-"+name] + " " + value)
 			continue

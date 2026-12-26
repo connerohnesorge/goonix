@@ -108,7 +108,7 @@ func TestKeepTogether(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			dir, err := (&Tree{Path: src}).Keep("x-source")
+			dir, err := Keep(src, "x-source")
 			if err != nil {
 				t.Error(err)
 				return

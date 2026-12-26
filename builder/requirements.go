@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 )
 
 // checkRequirements refuses a derivation that this machine cannot build the way
@@ -176,7 +178,10 @@ func substitutesAllowed(drvPath string, d *gonixdrv.Derivation) (bool, error) {
 		return allowed, err
 	}
 	settings, err := loadNixSettings()
-	return settings["always-allow-substitutes"] == "true", err
+	if err != nil {
+		return false, err
+	}
+	return nixconf.Settings(settings).Bool("always-allow-substitutes"), nil
 }
 
 // boolAttr is the boolean that d has for name.

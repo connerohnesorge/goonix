@@ -5,8 +5,10 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -224,12 +226,18 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 	case unstable.Bool:
 		return Bool(string(n.Data) == "true"), nil
 	case unstable.Integer:
+		if !tomlInteger.Match(n.Data) {
+			return nil, fmt.Errorf("invalid number %s", n.Data)
+		}
 		i, err := parseTOMLInt(string(n.Data))
 		if err != nil {
 			return nil, err
 		}
 		return Int(i), nil
 	case unstable.Float:
+		if !tomlFloat.Match(n.Data) {
+			return nil, fmt.Errorf("invalid number %s", n.Data)
+		}
 		raw := strings.ToLower(strings.ReplaceAll(string(n.Data), "_", ""))
 		switch raw {
 		case "nan", "+nan":
@@ -238,6 +246,9 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 			return Float(math.Copysign(math.NaN(), -1)), nil
 		}
 		f, err := strconv.ParseFloat(raw, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			f, err = math.Copysign(math.MaxFloat64, f), nil // as in Nix
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -283,32 +294,36 @@ func (d *tomlDoc) value(n *unstable.Node, timestamps bool) (*Value, error) {
 	}
 }
 
+// The parser takes more than TOML allows, such as 01 and 1__0.
+var (
+	tomlInteger = regexp.MustCompile(`^([+-]?(0|[1-9](_?[0-9])*)|0x[0-9a-fA-F](_?[0-9a-fA-F])*|0o[0-7](_?[0-7])*|0b[01](_?[01])*)$`)
+	tomlFloat   = regexp.MustCompile(`^[+-]?(inf|nan|(0|[1-9](_?[0-9])*)(\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?)$`)
+)
+
+// parseTOMLInt reads an integer. One that does not fit becomes the nearest that
+// does, as in Nix, but of a binary one the last 64 bits count.
+// lib.fromHexString of nixpkgs needs that.
 func parseTOMLInt(s string) (int64, error) {
 	s = strings.ReplaceAll(s, "_", "")
-	sign := int64(1)
-	if strings.HasPrefix(s, "+") {
-		s = s[1:]
-	} else if strings.HasPrefix(s, "-") {
-		sign = -1
-		s = s[1:]
+	if digits, ok := strings.CutPrefix(s, "0b"); ok {
+		var n uint64
+		for _, d := range digits {
+			n = n<<1 | uint64(d-'0')
+		}
+		return int64(n), nil
 	}
 	base := 10
-	switch {
-	case strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X"):
-		base = 16
-		s = s[2:]
-	case strings.HasPrefix(s, "0o") || strings.HasPrefix(s, "0O"):
-		base = 8
-		s = s[2:]
-	case strings.HasPrefix(s, "0b") || strings.HasPrefix(s, "0B"):
-		base = 2
-		s = s[2:]
+	for prefix, b := range map[string]int{"0x": 16, "0o": 8} {
+		if digits, ok := strings.CutPrefix(s, prefix); ok {
+			s, base = digits, b
+		}
 	}
+	// ParseInt gives the nearest integer with its range error.
 	n, err := strconv.ParseInt(s, base, 64)
-	if err != nil {
-		return 0, err
+	if errors.Is(err, strconv.ErrRange) {
+		err = nil
 	}
-	return sign * n, nil
+	return n, err
 }
 
 // nixTOMLTimestamp matches toml11's printer: a space between a date and a

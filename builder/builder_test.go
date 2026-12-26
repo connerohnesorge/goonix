@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
@@ -271,4 +272,16 @@ func mustReadDrv(st *local.Store, p string) []byte {
 		panic(err)
 	}
 	return b
+}
+
+// Two .drv files that name each other cannot come from an evaluation, since the
+// path of each is a hash of the other, but a file can be written by hand.
+func TestTopoSortRefusesCycle(t *testing.T) {
+	inputs := map[string]string{"/nix/store/a.drv": "/nix/store/b.drv", "/nix/store/b.drv": "/nix/store/c.drv", "/nix/store/c.drv": "/nix/store/b.drv"}
+	_, err := builder.TopoSort("/nix/store/a.drv", func(p string) (*gonixdrv.Derivation, error) {
+		return &gonixdrv.Derivation{InputDerivations: map[string][]string{inputs[p]: {"out"}}}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "cycle detected in the inputs of '/nix/store/b.drv'") {
+		t.Fatalf("got %v", err)
+	}
 }

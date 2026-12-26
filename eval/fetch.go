@@ -163,7 +163,7 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		raw = "file://" + raw
 	}
 	in["url"] = raw
-	tree, err := ev.fetchToStore(pos, in, false)
+	tree, err := ev.fetchToStore(pos, in)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +306,17 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, pos), nil
 }
 
+// placeFetched puts something that was fetched in the store. Nix does so even
+// when it only evaluates, since the expression will read it. goonix eval writes no
+// store, and keeps it in its cache.
 func (ev *Evaluator) placeFetched(file, logical string) error {
+	if ev.readOnly() && !ev.inStore(logical) {
+		dir, err := fetch.Keep(file, path.Base(logical))
+		if err != nil {
+			return err
+		}
+		ev.setKept(logical, dir)
+	}
 	return ev.addToStore(logical, func(phys string) error { return place.Tree(file, phys) })
 }
 
@@ -444,9 +454,7 @@ func lookupIndirect(in fetch.Attrs) (fetch.Attrs, error) {
 
 // fetchedTree is an input in the store.
 type fetchedTree struct {
-	path string
-	// dir is where the files are.
-	dir     string
+	path    string
 	narHash string
 	attrs   fetch.Attrs
 }
@@ -505,7 +513,7 @@ func checkNames(typ string, allowed []string, need ...string) func(fetch.Attrs) 
 // fetchToStore fetches an input, compares it with what is known about it and
 // adds it to the store. With keep, the files are there afterwards even if
 // evaluation must not write to the store.
-func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*fetchedTree, error) {
+func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs) (*fetchedTree, error) {
 	kind := ev.inputKind(in)
 	if err := kind.check(in); err != nil {
 		return nil, evalErr(pos, "%s", err)
@@ -525,7 +533,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*f
 			return nil, evalErr(pos, "%s", err)
 		}
 		if ev.inStore(p) {
-			return &fetchedTree{path: p, dir: p, narHash: narHash, attrs: in}, nil
+			return &fetchedTree{path: p, narHash: narHash, attrs: in}, nil
 		}
 	}
 	if err := store.CheckName(in.Name()); err != nil {
@@ -554,19 +562,13 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*f
 	if err := ev.placeFetched(tree.Path, p); err != nil {
 		return nil, err
 	}
-	out := &fetchedTree{path: p, dir: p, narHash: narHash, attrs: tree.Attrs}
-	if keep && !ev.inStore(p) {
-		if out.dir, err = tree.Keep(path.Base(p)); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return &fetchedTree{path: p, narHash: narHash, attrs: tree.Attrs}, nil
 }
 
 // fetchTreeInput is the result of fetchTree and fetchGit for an input. With
 // emptyRev, which is for fetchGit, a tree without a commit has rev 000...
 func (ev *Evaluator) fetchTreeInput(pos parser.Pos, in fetch.Attrs, withEmptyRev bool) (*Value, error) {
-	tree, err := ev.fetchToStore(pos, in, false)
+	tree, err := ev.fetchToStore(pos, in)
 	if err != nil {
 		return nil, err
 	}

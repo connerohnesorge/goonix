@@ -266,7 +266,7 @@ func (v *Value) DisplayString(e *Evaluator, intern *data.Interner) string {
 	case VKString:
 		return v.Text()
 	case VKPath:
-		return v.Path()
+		return showPath(v.Path())
 	case VKList:
 		var parts []string
 		for _, el := range v.List() {

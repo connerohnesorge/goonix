@@ -127,7 +127,7 @@ func (ev *Evaluator) applyLambda(l *LambdaValue, arg *Value, pos parser.Pos) (*V
 		for _, a := range set.Attrs().All() {
 			name := ev.Intern.Lookup(a.Sym)
 			if !fn.Formals.Has(name) {
-				return nil, evalErr(fn.P, "function '%s' called with unexpected argument '%s'", lambdaName(fn), name)
+				return nil, evalErr(fn.P, "function '%s' called with unexpected argument '%s'", lambdaName(fn), parser.QuoteAttrName(name))
 			}
 		}
 	}

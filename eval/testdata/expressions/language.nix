@@ -666,3 +666,66 @@ let d = [ (throw "a") ]; f = x: d; e = f 1; in e == e
 let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"} or 1; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
 let a = { b = builtins.listToAttrs (map (n: { name = "p${toString n}"; value = throw "p${toString n}"; }) [ 1 2 ]); }; t = a.b.${"p" + "2"}; in builtins.seq (builtins.tryEval t) (builtins.deepSeq a 1)
 builtins.fromTOML "[[p]]\nn = 1\n[[p.q]]\nm = 1\n[[p.q]]\nm = 2\n[[p]]\nn = 2\n[[p]]\n[p.r]\nx = 3"
+(builtins.fromTOML "v = 0x9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08").v
+(builtins.fromTOML "v = 0x8000000000000000").v
+(builtins.fromTOML "v = 0x7fffffffffffffff").v
+(builtins.fromTOML "v = 0b1111111111111111111111111111111111111111111111111111111111111111").v
+(builtins.fromTOML "v = 0b10111111111111111111111111111111111111111111111111111111111111111111").v
+(builtins.fromTOML "v = 0b0000000000000000000000000000000000000000000000000000000000000000000000001").v
+(builtins.fromTOML "v = 0b1_01").v
+(builtins.fromTOML "v = 0o1000000000000000000000").v
+(builtins.fromTOML "v = 0o777777777777777777777").v
+(builtins.fromTOML "v = 9223372036854775808").v
+(builtins.fromTOML "v = +99999999999999999999").v
+(builtins.fromTOML "v = -9223372036854775809").v
+(builtins.fromTOML "v = -9223372036854775808").v
+(builtins.fromTOML "v = -9_9").v
+(builtins.fromTOML "v = +0").v
+(builtins.fromTOML "v = 1e400").v
+(builtins.fromTOML "v = -1e400").v
+(builtins.fromTOML "v = 1e-400").v
+(builtins.fromTOML "v = 5e-324").v
+(builtins.fromTOML "v = 0xDEAD_beef").v
+({ a }: 1) { a = 1; "b c" = 1; }
+({ a }: 1) { a = 1; "" = 1; }
+({ a }: 1) { a = 1; "if" = 1; }
+({ a }: 1) { a = 1; "é" = 1; }
+({ a }: 1) { a = 1; "a-b" = 1; }
+({ a }: 1) { a = 1; "1a" = 1; }
+<nix/fetchurl.nix>
+[ <nix/fetchurl.nix> <nix/nope.nix> <nix/x/../fetchurl.nix> <nix/../../x> ]
+toString <nix/fetchurl.nix>
+builtins.toString [ <nix/nope.nix> ]
+map builtins.pathExists [ <nix/fetchurl.nix> <nix/nope.nix> <nix/.> ]
+builtins.dirOf <nix/fetchurl.nix>
+builtins.dirOf (builtins.dirOf <nix/fetchurl.nix>)
+<nix/fetchurl.nix> + "x"
+<nix/fetchurl.nix> + <nix/fetchurl.nix>
+"${<nix/fetchurl.nix>}"
+"${<nix/nope.nix>}"
+builtins.readFile <nix/nope.nix>
+builtins.readFile <nix/.>
+builtins.readDir <nix/fetchurl.nix>
+builtins.hashFile "sha256" <nix/fetchurl.nix>
+builtins.path { path = <nix/fetchurl.nix>; }
+builtins.path { path = <nix/fetchurl.nix>; recursive = false; }
+builtins.toXML <nix/fetchurl.nix>
+builtins.toJSON <nix/fetchurl.nix>
+builtins.toPath <nix/fetchurl.nix>
+builtins.storePath <nix/fetchurl.nix>
+builtins.baseNameOf <nix/fetchurl.nix>
+builtins.findFile [ ] "nix/fetchurl.nix"
+builtins.readFileType <nix/fetchurl.nix>
+<nix/fetchurl.nix> == /fetchurl.nix
+<nix/fetchurl.nix> < /a
+<nix/fetchurl.nix> 1
+import <nix/nope.nix>
+import <nix/fetchurl.nix> { }
+builtins.scopedImport { } <nix/fetchurl.nix> { }
+builtins.unsafeGetAttrPos "name" (import <nix/fetchurl.nix> { url = "http://a/b"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+builtins.break 1
+builtins.typeOf builtins.nixPath
+builtins.baseNameOf (builtins.filterSource (p: t: true) <nix/fetchurl.nix>)
+builtins.path { path = <nix/fetchurl.nix>; filter = p: t: true; }
+builtins.path { path = dirOf <nix/fetchurl.nix>; name = "x"; filter = p: t: builtins.trace p (p != "/derivation-internal.nix"); }
+builtins.path { path = <nix/fetchurl.nix>; sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; }

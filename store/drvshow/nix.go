@@ -17,7 +17,7 @@ func NixClosure(drvPath string) (Document, error) {
 	if _, err := exec.LookPath("nix"); err != nil {
 		return Document{}, fmt.Errorf("nix not on PATH")
 	}
-	out, err := exec.Command("nix", "derivation", "show", "--recursive", drvPath).Output()
+	out, err := exec.Command("nix", "--extra-experimental-features", "nix-command", "derivation", "show", "--recursive", drvPath).Output()
 	if err != nil {
 		if len(out) > 0 {
 			return Document{}, fmt.Errorf("nix derivation show: %w\n%s", err, out)

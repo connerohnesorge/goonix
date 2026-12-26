@@ -186,3 +186,16 @@ builtins.appendContext "x" { "/nix/store/00000000000000000000000000000000-x.drv"
 (derivation { name = "n"; system = "s"; builder = "b"; __json = ""; }).drvPath
 (derivation { name = "n"; system = "s"; builder = "b"; outputs = [ "name" ]; outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }).drvPath
 let f = x: x; g = f; in (derivation { name = if [ f ] == [ g ] then "same" else "different"; system = "s"; builder = "b"; }).drvPath
+derivationStrict { name = "t"; system = "x86_64-linux"; builder = "/bin/sh"; }
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; outputs = [ "dev" "out" "a" ]; x.y.z = [ [ ] { } ]; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; args = [ "-c" "echo" "" ]; env = { A = "1"; B = 2; }; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = [ { b = 1; a = [ 2 ]; } "é" ]; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = -1; y = 1.0e30; z = false; "with space" = "$out"; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = builtins.toFile "f" "text"; y = [ (builtins.toFile "g" "more") ]; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; outputHashMode = "recursive"; x = 1; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; exportReferencesGraph.g = [ (derivation { name = "m"; system = "s"; builder = "b"; }) ]; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; outputChecks.out.allowedReferences = [ "out" ]; x = null; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; passAsFile = [ "x" ]; x = "long"; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = { outPath = "/a"; b = throw "x"; }; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; x = { __toString = self: "s"; }; }); in [ d.drvPath d.outPath ]
+let d = (derivation { name = "n"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true; allowSubstitutes = false; preferLocalBuild = true; requiredSystemFeatures = [ "kvm" ]; }); in [ d.drvPath d.outPath ]

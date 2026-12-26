@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 )
 
 // Feature is syntax that Nix has behind an experimental feature of that name.
@@ -722,7 +724,11 @@ func isZero(text string) bool {
 }
 
 func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
-	path := &Path{P: pos, Text: p.absPath(t)}
+	text, err := p.absPath(t)
+	if err != nil {
+		return nil, err
+	}
+	path := &Path{P: pos, Text: text}
 	if p.accept(tokPathEnd) {
 		return path, nil
 	}
@@ -743,9 +749,13 @@ func (p *parser) parsePath(pos Pos, t token) (Expr, error) {
 
 // absPath makes a path literal absolute: ./a starts at the directory of the
 // file, and ~/a at the home directory. The slash at the end of ./a/${b} stays.
-func (p *parser) absPath(t token) string {
+func (p *parser) absPath(t token) (string, error) {
 	if t.typ == tokHPath {
-		return os.Getenv("HOME") + t.text[1:]
+		home, err := nixconf.Home()
+		if err != nil {
+			return "", err
+		}
+		return home + t.text[1:], nil
 	}
 	path := t.text
 	if !strings.HasPrefix(path, "/") {
@@ -755,7 +765,7 @@ func (p *parser) absPath(t token) string {
 	if strings.HasSuffix(t.text, "/") && len(t.text) > 1 {
 		path += "/"
 	}
-	return path
+	return path, nil
 }
 
 // parseStringParts parses what is between two quotes.

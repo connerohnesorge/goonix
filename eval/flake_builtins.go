@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -588,30 +587,36 @@ func builtinGetFlake(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	in, dir, err := fetch.FlakeRef(ref)
-	if err != nil {
-		return nil, evalErr(pos, "%s", err)
-	}
-	if in["type"] == "indirect" {
-		if in, err = lookupIndirect(in); err != nil {
-			return nil, evalErr(pos, "%s", err)
-		}
-	}
-	tree, err := ev.fetchToStore(pos, in, true)
+	dir, tree, err := ev.fetchFlake(pos, ref)
 	if err != nil {
 		return nil, err
 	}
 	return ev.callFlake(pos, tree, dir)
 }
 
+// fetchFlake fetches the tree of a flake reference. The flake is in dir there.
+func (ev *Evaluator) fetchFlake(pos parser.Pos, ref string) (dir string, tree *fetchedTree, err error) {
+	in, dir, err := fetch.FlakeRef(ref)
+	if err != nil {
+		return "", nil, evalErr(pos, "%s", err)
+	}
+	if in["type"] == "indirect" {
+		if in, err = lookupIndirect(in); err != nil {
+			return "", nil, evalErr(pos, "%s", err)
+		}
+	}
+	tree, err = ev.fetchToStore(pos, in)
+	return dir, tree, err
+}
+
 // callFlake is the flake in the directory dir of a tree. It has no inputs but
 // itself.
 func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*Value, error) {
 	inTree := path.Clean("/" + dir)
-	flakeNix := path.Join(filepath.ToSlash(tree.dir), inTree, "flake.nix")
-	if _, err := ev.Effects.Stat(flakeNix); err != nil {
+	flakeNix := path.Join(tree.path, inTree, "flake.nix")
+	if _, err := ev.Effects.Stat(ev.keptPath(flakeNix)); err != nil {
 		if os.IsNotExist(err) {
-			return nil, evalErr(pos, "path '%s' does not exist", path.Join(tree.path, inTree, "flake.nix"))
+			return nil, evalErr(pos, "path '%s' does not exist", flakeNix)
 		}
 		return nil, err
 	}

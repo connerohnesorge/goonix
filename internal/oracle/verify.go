@@ -18,13 +18,13 @@ func (l Layout) AssertPinned(t *testing.T) {
 	if _, err := os.Stat(l.Nixpkgs); err != nil {
 		t.Fatalf("nixpkgs checkout missing at %s: %v", l.Nixpkgs, err)
 	}
-	if rev := strings.TrimSpace(readFileIfExists(filepath.Join(l.Testdata, "pinned-nixpkgs-rev"))); rev != "" {
-		if rev != NixpkgsRev {
-			t.Fatalf("testdata/pinned-nixpkgs-rev=%q want %q", rev, NixpkgsRev)
-		}
-	} else if rev := strings.TrimSpace(readFileIfExists(filepath.Join(l.Nixpkgs, ".pinned-rev"))); rev != "" {
+	if rev := strings.TrimSpace(readFileIfExists(filepath.Join(l.Nixpkgs, ".pinned-rev"))); rev != "" {
 		if rev != NixpkgsRev {
 			t.Fatalf("testdata/nixpkgs/.pinned-rev=%q want %q", rev, NixpkgsRev)
+		}
+	} else if rev := strings.TrimSpace(readFileIfExists(filepath.Join(l.Testdata, "pinned-nixpkgs-rev"))); rev != "" {
+		if rev != NixpkgsRev {
+			t.Fatalf("testdata/pinned-nixpkgs-rev=%q want %q", rev, NixpkgsRev)
 		}
 	} else if gitRev := gitHeadRev(l.Nixpkgs); gitRev != "" {
 		if gitRev != NixpkgsRev {
@@ -38,8 +38,8 @@ func (l Layout) AssertPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(libVer, "24.11") {
-		t.Fatalf("lib.version=%q expected 24.11* (wrong nixpkgs on -I path?)", libVer)
+	if !strings.HasPrefix(libVer, NixpkgsRelease) {
+		t.Fatalf("lib.version=%q expected %s* (wrong nixpkgs on -I path?)", libVer, NixpkgsRelease)
 	}
 	rev, err := l.evalRaw(t, `(import <nixpkgs/lib>).trivial.revisionWithDefault ""`)
 	if err != nil {

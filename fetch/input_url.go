@@ -225,26 +225,40 @@ func FlakeRef(raw string) (in Attrs, dir string, err error) {
 	return in, dir, nil
 }
 
-// Keep copies a tree to a place in the cache where it stays, for a caller that
-// cannot put it in the store. name must be the one of its store path, which
-// says what is in it.
-func (t *Tree) Keep(name string) (string, error) {
-	cache, err := cacheDir()
+// Keep copies a file or tree to a place in the cache where it stays, for a
+// caller that cannot put it in the store. name must be the one of its store path,
+// which says what is in it.
+func Keep(source, name string) (string, error) {
+	kept, err := keptPath(name)
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(cache, "trees", name)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
 		return "", err
 	}
 	// Others may read the tree already, so it is made once.
-	unlock, err := local.LockFile(dir+".lock", true)
+	unlock, err := local.LockFile(kept+".lock", true)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	if _, err := os.Lstat(dir); err == nil {
-		return dir, nil
+	if _, err := os.Lstat(kept); err == nil {
+		return kept, nil
 	}
-	return dir, place.Tree(t.Path, dir)
+	return kept, place.Tree(source, kept)
+}
+
+// Kept is what Keep gave for name, in this run or an earlier one.
+func Kept(name string) (string, bool) {
+	kept, err := keptPath(name)
+	if err != nil {
+		return "", false
+	}
+	_, err = os.Lstat(kept)
+	return kept, err == nil
+}
+
+func keptPath(name string) (string, error) {
+	cache, err := cacheDir()
+	return filepath.Join(cache, "trees", name), err
 }

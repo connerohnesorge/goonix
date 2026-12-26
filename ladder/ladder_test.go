@@ -1,16 +1,20 @@
 package ladder_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/drvdiff"
 	"github.com/connerohnesorge/goonix/internal/golden"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
 func ladderRoot(t *testing.T) string {
@@ -54,9 +58,63 @@ func evalLadderDrvPath(t *testing.T, nixFile string) string {
 		t.Fatal(err)
 	}
 	if got != want {
-		t.Fatalf("drvPath mismatch\nnix=%q\ngo=%q", want, got)
+		t.Errorf("drvPath mismatch\nnix=%q\ngo=%q", want, got)
+		diff, err := firstDifference(ev, lay, nixFile, got)
+		t.Log(diff, err)
+		t.FailNow()
 	}
 	return got
+}
+
+// firstDifference describes the first .drv that differs while its inputs do not,
+// in the closures of got and of the drvPath that nixFile gives with Nix.
+func firstDifference(ev *eval.Evaluator, lay oracle.Layout, nixFile, got string) (string, error) {
+	// Evaluation alone writes no .drv.
+	cmd := exec.Command("nix-instantiate", append(lay.InstantiateArgs(), "--eval", "--read-write-mode", nixFile)...)
+	cmd.Env = lay.HermeticEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	want := strings.Trim(strings.TrimSpace(string(out)), `"`)
+	nixDoc, err := drvshow.NixClosure(want)
+	if err != nil {
+		return "", err
+	}
+	goDoc, err := ev.DerivationShowClosure(got)
+	if err != nil {
+		return "", err
+	}
+	res, err := drvdiff.Compare(nixDoc, goDoc, drvshow.DrvKey(want), drvshow.DrvKey(got))
+	if err != nil {
+		return "", err
+	}
+	return drvdiff.FormatResult(res), nil
+}
+
+func TestFirstDifferenceIsShown(t *testing.T) {
+	oracle.RequireNix224(t)
+	const top = `(derivation { name = "top"; system = "s"; builder = "b"; dep = derivation { name = "dep"; system = "s"; builder = "%s"; }; }).drvPath`
+	file := filepath.Join(t.TempDir(), "top.nix")
+	if err := os.WriteFile(file, []byte(fmt.Sprintf(top, "nix"+t.TempDir())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
+	expr, err := ev.ParseString(fmt.Sprintf(top, "other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := ev.EvalWithBuiltins(expr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff, err := firstDifference(ev, oracle.MustLayout(t), file, v.Text())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diff, "-dep.drv") || !strings.Contains(diff, "other") {
+		t.Errorf("the difference is in the builder of dep, not in\n%s", diff)
+	}
 }
 
 func TestHelloDrvPathMatchesGolden(t *testing.T) {

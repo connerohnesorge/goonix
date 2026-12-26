@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -204,7 +205,12 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 
 // configure applies the arguments that change how ev evaluates.
 func (a *exprArgs) configure(ev *eval.Evaluator) (*eval.Evaluator, error) {
-	ev = ev.WithExperimental(strings.Fields(a.features)...)
+	settings, err := nixconf.Load()
+	if err != nil {
+		return nil, err
+	}
+	features := settings["experimental-features"] + " " + settings["extra-experimental-features"] + " " + a.features
+	ev = ev.WithExperimental(strings.Fields(features)...)
 	ev.NixPath.PrependPaths(a.search...)
 	return ev, nil
 }
@@ -287,7 +293,7 @@ func evalFile(ev *eval.Evaluator, file string) (*eval.Value, error) {
 	var path string
 	var err error
 	if name, ok := strings.CutPrefix(file, "<"); ok && len(file) > 2 && strings.HasSuffix(name, ">") {
-		path, err = ev.NixPath.FindFile(strings.TrimSuffix(name, ">"))
+		path, err = ev.FindFile(strings.TrimSuffix(name, ">"))
 	} else {
 		path, err = eval.AbsPath(file)
 	}

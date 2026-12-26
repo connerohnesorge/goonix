@@ -253,7 +253,7 @@ func (ev *Evaluator) compareValues(a, b *Value, pos parser.Pos) (bool, error) {
 	case VKString:
 		return a.Text() < b.Text(), nil
 	case VKPath:
-		return a.Path() < b.Path(), nil
+		return plainPath(a.Path()) < plainPath(b.Path()), nil
 	case VKList:
 		for i := 0; ; i++ {
 			if i == len(b.List()) {

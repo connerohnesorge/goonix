@@ -11,16 +11,20 @@ import (
 
 // TopoSort returns derivations in build order (inputs before dependents).
 func TopoSort(root string, load Loader) ([]string, error) {
-	seen := map[string]struct{}{}
+	seen := map[string]bool{} // false while its inputs are walked
 	order := []string{}
 	var walk func(string) error
 	walk = func(drvPath string) error {
 		if drvPath == "" {
 			return nil
 		}
-		if _, ok := seen[drvPath]; ok {
+		if done, ok := seen[drvPath]; ok {
+			if !done {
+				return fmt.Errorf("cycle detected in the inputs of '%s'", drvPath)
+			}
 			return nil
 		}
+		seen[drvPath] = false
 		d, err := load(drvPath)
 		if err != nil {
 			return err
@@ -35,7 +39,7 @@ func TopoSort(root string, load Loader) ([]string, error) {
 				return err
 			}
 		}
-		seen[drvPath] = struct{}{}
+		seen[drvPath] = true
 		order = append(order, drvPath)
 		return nil
 	}

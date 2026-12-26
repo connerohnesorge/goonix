@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/connerohnesorge/goonix/internal/nixconf"
 )
 
 // flakeInput is the subset of a Nix fetcher input that registry lookup uses.
@@ -211,11 +213,8 @@ func userRegistryPath() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "nix", "registry.json")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		home = "/"
-	}
-	return filepath.Join(home, ".config", "nix", "registry.json")
+	home, _ := nixconf.Home()
+	return home + "/.config/nix/registry.json"
 }
 
 func systemRegistryPath() string {
@@ -252,66 +251,12 @@ func flakeRegistrySetting() string {
 }
 
 func nixSetting(key string) (string, bool) {
-	if v, ok := parseNixConf(os.Getenv("NIX_CONFIG"))[key]; ok {
-		return v, true
-	}
-	dirs := os.Getenv("NIX_CONF_DIR")
-	if dirs != "" {
-		for _, dir := range strings.Split(dirs, ":") {
-			if dir == "" {
-				continue
-			}
-			if v, ok := parseNixConfFile(filepath.Join(dir, "nix.conf"))[key]; ok {
-				return v, true
-			}
-		}
+	settings, err := nixconf.Load()
+	if err != nil { // which the command reports
 		return "", false
 	}
-	if v, ok := parseNixConfFile(userNixConfPath())[key]; ok {
-		return v, true
-	}
-	if v, ok := parseNixConfFile("/etc/nix/nix.conf")[key]; ok {
-		return v, true
-	}
-	return "", false
-}
-
-func userNixConfPath() string {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "nix", "nix.conf")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".config", "nix", "nix.conf")
-}
-
-func parseNixConfFile(path string) map[string]string {
-	if path == "" {
-		return nil
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return parseNixConf(string(body))
-}
-
-func parseNixConf(text string) map[string]string {
-	out := map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, val, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		out[strings.TrimSpace(key)] = strings.TrimSpace(val)
-	}
-	return out
+	v, ok := settings[key]
+	return v, ok
 }
 
 func readRegistryFile(path string) ([]registryEntry, error) {

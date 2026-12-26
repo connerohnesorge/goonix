@@ -122,7 +122,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err != nil {
 		return nil, err
 	}
-	expr, err := parser.ParseSource(p, text, ev.syntax()...)
+	expr, err := parser.ParseSource(showPath(p), text, ev.syntax()...)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,10 @@ func builtinPathExists(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 
 // readFile reads a path without symlinks.
 func (ev *Evaluator) readFile(p string) (string, error) {
-	content, err := ev.Effects.ReadFile(p)
+	if name, ok := corepkgsFile(p); ok {
+		return readCorepkgs(name)
+	}
+	content, err := ev.Effects.ReadFile(ev.keptPath(p))
 	if errors.Is(err, syscall.EISDIR) { // only opening it was possible
 		return "", fileError(err, "reading from file '%s'", p)
 	}
@@ -209,9 +212,15 @@ func builtinReadDir(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	entries, err := ev.Effects.ReadDir(p)
+	var entries []fs.DirEntry
+	if name, ok := corepkgsFile(p); ok {
+		entries, err = readCorepkgsDir(name)
+	} else {
+		entries, err = ev.Effects.ReadDir(ev.keptPath(p))
+		err = fileError(err, "reading directory %s", p)
+	}
 	if err != nil {
-		return nil, atPos(fileError(err, "reading directory %s", p), pos)
+		return nil, atPos(err, pos)
 	}
 	out := make(map[string]*Value, len(entries))
 	for _, e := range entries {
@@ -238,7 +247,7 @@ func builtinReadFileType(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 		return nil, atPos(err, pos)
 	}
 	if info == nil {
-		return nil, evalErr(pos, "path '%s' does not exist", p)
+		return nil, evalErr(pos, "path '%s' does not exist", showPath(p))
 	}
 	return Str(fileType(info.Mode()), pos), nil
 }
@@ -287,7 +296,7 @@ func builtinFindFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	p, err := findInSearchPath(entries, name)
+	p, err := ev.findInSearchPath(entries, name)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -329,6 +338,9 @@ func builtinDirOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 		return nil, err
 	}
 	if v.Kind == VKPath {
+		if name, ok := corepkgsFile(v.Path()); ok && name == "." {
+			return v, nil // the root
+		}
 		return Path(filepath.Dir(v.Path())), nil
 	}
 	if v, err = ev.coerceToString(v, CoerceContext{Pos: pos}); err != nil {
@@ -353,7 +365,7 @@ func builtinToPath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err != nil {
 		return nil, err
 	}
-	return StrWithContext(p, ctx, pos), nil
+	return StrWithContext(plainPath(p), ctx, pos), nil
 }
 
 func builtinPlaceholder(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -385,7 +397,7 @@ func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 		}
 	}
 	if !strings.HasPrefix(p, storeDir+"/") {
-		return nil, evalErr(pos, "path '%s' is not in the Nix store", p)
+		return nil, evalErr(pos, "path '%s' is not in the Nix store", plainPath(p))
 	}
 	object := topStorePath(storeDir, p)
 	if _, err := ev.storeConfig().ParseAbsolute(object); err != nil {
@@ -570,6 +582,11 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 	if err != nil {
 		return nil, atPos(err, pos)
 	}
+	host, done, err := ev.onDisk(from)
+	if err != nil {
+		return nil, atPos(err, pos)
+	}
+	defer done()
 	if src.filter != nil {
 		tmp, err := os.MkdirTemp("", "goonix-filter-")
 		if err != nil {
@@ -577,17 +594,15 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 		}
 		defer os.RemoveAll(tmp)
 		filtered := filepath.Join(tmp, "out")
-		if err := ev.copyFiltered(pos, src.filter, from, filtered); err != nil {
+		if err := ev.copyFiltered(pos, src.filter, host, plainPath(from), filtered); err != nil {
 			return nil, err
 		}
-		from = filtered
-	} else {
-		from = ev.hostPath(from)
+		host = filtered
 	}
-	if src.hash != nil && verifyTreeHash(from, src.hash.Format(nixhash.SRI, true)) != nil {
+	if src.hash != nil && verifyTreeHash(host, src.hash.Format(nixhash.SRI, true)) != nil {
 		return nil, sourceMismatch(src, pos)
 	}
-	v, err := ev.materializeTreeSource(from, src.name)
+	v, err := ev.materializeTreeSource(host, src.name)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -595,7 +610,7 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 }
 
 func sourceMismatch(src source, pos parser.Pos) error {
-	return evalErr(pos, "store path mismatch in (possibly filtered) path added from '%s'", src.path)
+	return evalErr(pos, "store path mismatch in (possibly filtered) path added from '%s'", showPath(src.path))
 }
 
 func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {
@@ -621,8 +636,7 @@ func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {
 
 // copyFiltered copies src to dest without the files that filter refuses. It is
 // not called for src itself.
-func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest string) error {
-	host := ev.hostPath(src)
+func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, host, src, dest string) error {
 	info, err := os.Lstat(host)
 	if err != nil {
 		return err
@@ -659,7 +673,7 @@ func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest strin
 		if !keep {
 			continue
 		}
-		if err := ev.copyFiltered(pos, filter, child, filepath.Join(dest, e.Name())); err != nil {
+		if err := ev.copyFiltered(pos, filter, filepath.Join(host, e.Name()), child, filepath.Join(dest, e.Name())); err != nil {
 			return err
 		}
 	}
