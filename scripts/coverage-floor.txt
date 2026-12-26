@@ -1,6 +1,6 @@
 # Lowest allowed test coverage of each package in percent, as the ladder job
 # measures it. Only ever raise a number: scripts/check-coverage.py --update.
-builder 59.8
+builder 75.0
 cmd/goonix 0
 eval 73.0
 internal/oracle 19.2

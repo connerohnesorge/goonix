@@ -19,6 +19,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := makeOutput(os.Args[1], os.Getenv("out")); err != nil {
+			panic(err)
+		}
+		return
+	}
 	runtime.LockOSThread()
 	var b strings.Builder
 	say := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -82,6 +88,9 @@ func main() {
 
 	// Every file outside of /proc. The size and mode are enough for devices.
 	_ = filepath.WalkDir("/", func(p string, d fs.DirEntry, err error) error {
+		if strings.HasPrefix(p, "/dev/pts/") && p != "/dev/pts/ptmx" {
+			return nil // a terminal of somebody else, when the host's are there
+		}
 		if p == "/proc" || p == "/nix/store" && err != nil {
 			return fs.SkipDir
 		}
@@ -138,4 +147,15 @@ func text(c []int8) string {
 		b.WriteByte(byte(x))
 	}
 	return b.String()
+}
+
+// makeOutput makes an output of a kind that the shell in the sandbox cannot make.
+func makeOutput(kind, out string) error {
+	switch kind {
+	case "link":
+		return os.Symlink("/dev/null", out)
+	case "directory":
+		return os.Mkdir(out, 0o755)
+	}
+	return os.WriteFile(out, nil, 0o755)
 }

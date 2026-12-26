@@ -60,6 +60,8 @@ var settingAliases = map[string]string{
 	"build-chroot-dirs":   "sandbox-paths",
 	"build-cores":         "cores",
 	"build-sandbox-paths": "sandbox-paths",
+	"build-use-chroot":    "sandbox",
+	"build-use-sandbox":   "sandbox",
 }
 
 // applyFile applies a configuration file. As in Nix, one that cannot be read is
