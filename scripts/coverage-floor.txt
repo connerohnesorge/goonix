@@ -3,6 +3,7 @@
 builder 46.8
 cmd/goonix 0
 eval 69.8
+fetch 38.0
 internal/oracle 19.2
 parser 75.6
 store 52.8

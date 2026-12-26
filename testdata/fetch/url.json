@@ -1,0 +1,236 @@
+{
+	"fetchTarball 404": {
+		"error": "unable to download '@HTTP@/missing.tar.gz': HTTP error 404\nresponse body:\n404 page not found)"
+	},
+	"fetchTarball HTTP": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball apart.tar": {
+		"value": "{\"path\":\"/nix/store/v7aj2mww7daq3fl3iyka2x8jnbw74vhi-source\"}"
+	},
+	"fetchTarball bad hash": {
+		"error": "hash 'abc' has wrong length for hash algorithm 'sha256'"
+	},
+	"fetchTarball bad name": {
+		"error": "invalid store path name when fetching URL 'file://@ROOT@/src.tar': name 'a/b' contains illegal character '/'. Please change the value for the 'name' attribute passed to 'fetchTarball', so that it can create a valid store path."
+	},
+	"fetchTarball cut.tar": {
+		"error": "cannot get archive member name: Truncated tar archive"
+	},
+	"fetchTarball cut.tar.gz": {
+		"error": "Failed to open archive (truncated gzip input)"
+	},
+	"fetchTarball dot.tar": {
+		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTarball empty hash": {
+		"error": "hash mismatch in file downloaded from 'file://@ROOT@/src.tar':\nspecified: sha256:0000000000000000000000000000000000000000000000000000\ngot:       sha256:1fhggz97nccp35x46hzzh0p6rszalmjh99f0j8ilv930sxz7mpil"
+	},
+	"fetchTarball empty name": {
+		"value": "{\"path\":\"/nix/store/pqgnb3vnjz78yhdi9vcj4cc1q3gcb31a-src.tar\"}"
+	},
+	"fetchTarball empty.tar": {
+		"value": "{\"path\":\"/nix/store/0ccnxa25whszw7mgbgyzdm4nqc0zwnm8-source\"}"
+	},
+	"fetchTarball fifo.tar": {
+		"error": "file 's/fifo' in tarball has unsupported file type 4096"
+	},
+	"fetchTarball flat.tar": {
+		"value": "{\"path\":\"/nix/store/dz05xahrgdv8956mckqbbpg9yzf346w4-source\"}"
+	},
+	"fetchTarball hardsym.tar": {
+		"value": "{\"path\":\"/nix/store/981v6grfpshzdgpfk6g75dg5rncckc6i-source\"}"
+	},
+	"fetchTarball immutable link": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball known hash": {
+		"value": "{\"path\":\"/nix/store/kmfzqswn9yf0lr0422n3xxqnld67h38n-have\"}"
+	},
+	"fetchTarball missing.tar": {
+		"error": "unable to download 'file://@ROOT@/missing.tar': Couldn't read a file:// file (37))"
+	},
+	"fetchTarball name": {
+		"value": "{\"path\":\"/nix/store/35xh1g71hw47b9p6pdkkfq6mwccyjkk6-other\"}"
+	},
+	"fetchTarball nested.tar": {
+		"value": "{\"path\":\"/nix/store/mcxzr5kpkp6qg54w1di12jksj6jndjnp-source\"}"
+	},
+	"fetchTarball no url": {
+		"error": "'url' argument required"
+	},
+	"fetchTarball nolink.tar": {
+		"error": "cannot find hard link target '/s/none' for path '/s/h'"
+	},
+	"fetchTarball nothing.tar": {
+		"value": "{\"path\":\"/nix/store/0ccnxa25whszw7mgbgyzdm4nqc0zwnm8-source\"}"
+	},
+	"fetchTarball onefile.tar": {
+		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTarball redirect": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball replaced.tar": {
+		"value": "{\"path\":\"/nix/store/i16fjvblbcn9d70xbd6n6wjs01zh65kx-source\"}"
+	},
+	"fetchTarball src.dat": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball src.tar": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball src.tar.bz2": {
+		"value": "{\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\"}"
+	},
+	"fetchTarball src.tar.gz": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball src.tar.xz": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball src.tar.zst": {
+		"value": "{\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTarball src.zip": {
+		"value": "{\"path\":\"/nix/store/yjjv8w3b8l8ixrx8gn8bk5mjvd319pjb-source\"}"
+	},
+	"fetchTarball text.tar": {
+		"error": "Failed to open archive (Unrecognized archive format)"
+	},
+	"fetchTarball twice.tar": {
+		"value": "{\"path\":\"/nix/store/9mmxv32daalydk749d6z14276ia8cqap-source\"}"
+	},
+	"fetchTarball unknown attribute": {
+		"error": "unsupported argument 'hash' to 'fetchTarball'"
+	},
+	"fetchTarball up.tar": {
+		"value": "{\"path\":\"/nix/store/qghgsdk4mh587wr9gq67yl7iw0x7s92z-source\"}"
+	},
+	"fetchTarball wrong hash": {
+		"error": "hash mismatch in file downloaded from 'file://@ROOT@/src.tar':\nspecified: sha256:0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73\ngot:       sha256:1fhggz97nccp35x46hzzh0p6rszalmjh99f0j8ilv930sxz7mpil"
+	},
+	"fetchTree URL parameters": {
+		"value": "{\"lastModified\":5,\"lastModifiedDate\":\"19700101000005\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":7,\"shortRev\":\"0123456\"}"
+	},
+	"fetchTree URL without an extension": {
+		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTree file": {
+		"value": "{\"narHash\":\"sha256-HDfQGvQL4ugGkd48w99EN3ppmvuxfGjwgJZLL9Bx/BM=\",\"path\":\"/nix/store/h10qymscvggrb1icws0vbss5xnx8sd0k-source\"}"
+	},
+	"fetchTree file HTTP": {
+		"value": "{\"narHash\":\"sha256-HDfQGvQL4ugGkd48w99EN3ppmvuxfGjwgJZLL9Bx/BM=\",\"path\":\"/nix/store/h10qymscvggrb1icws0vbss5xnx8sd0k-source\"}"
+	},
+	"fetchTree file missing": {
+		"error": "unable to download 'file://@ROOT@/missing': Couldn't read a file:// file (37)"
+	},
+	"fetchTree file of an archive": {
+		"value": "{\"narHash\":\"sha256-V03RAE9+EDoOhkXEpKRkt4uD0Wq2XytkrPfaJY1vUYs=\",\"path\":\"/nix/store/z3wan8ff3pjqlsv91gnj831vq7yy6ka9-source\"}"
+	},
+	"fetchTree file wrong narHash": {
+		"error": "NAR hash mismatch in input 'file://@ROOT@/file.txt?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-HDfQGvQL4ugGkd48w99EN3ppmvuxfGjwgJZLL9Bx/BM='"
+	},
+	"fetchTree given metadata": {
+		"value": "{\"lastModified\":5,\"lastModifiedDate\":\"19700101000005\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":7,\"shortRev\":\"0123456\"}"
+	},
+	"fetchTree immutable link": {
+		"value": "{\"lastModified\":1500000000,\"lastModifiedDate\":\"20170714024000\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\",\"rev\":\"0123456789012345678901234567890123456789\",\"revCount\":42,\"shortRev\":\"0123456\"}"
+	},
+	"fetchTree immutable link to a repository": {
+		"error": "tarball 'Link' headers that redirect to non-tarball URLs are not supported"
+	},
+	"fetchTree tarball": {
+		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTree tarball URL": {
+		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTree tarball URL wrong narHash": {
+		"error": "NAR hash mismatch in input '@HTTP@/src.tar.gz?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o='"
+	},
+	"fetchTree tarball bad narHash": {
+		"error": "hash 'abc' is not SRI"
+	},
+	"fetchTree tarball narHash": {
+		"value": "{\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTree tarball no url": {
+		"error": "input attribute 'url' is missing"
+	},
+	"fetchTree tarball unknown attribute": {
+		"error": "input attribute 'ref' not supported by scheme 'tarball'"
+	},
+	"fetchTree tarball wrong narHash": {
+		"error": "NAR hash mismatch in input 'file://@ROOT@/src.tar?narHash=sha256-47DEQpj8HBSa%2B/TImW%2B5JCeuQeRkm5NMpJWZG3hSuFU%3D', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o='"
+	},
+	"fetchTree tarball+ URL": {
+		"value": "{\"lastModified\":1600000005,\"lastModifiedDate\":\"20200913122645\",\"narHash\":\"sha256-NN56ftdgpE0jksClBGWl6utsLoD/Q0N6GZcxe9J/D7o=\",\"path\":\"/nix/store/vkmf7lwzx77bxqw4drx14zfrlnvv3z82-source\"}"
+	},
+	"fetchTree unknown type": {
+		"error": "cannot show unsupported input '{\"type\":\"nope\",\"url\":\"x\"}'"
+	},
+	"fetchTree zip": {
+		"value": "{\"lastModified\":1600000002,\"lastModifiedDate\":\"20200913122642\",\"narHash\":\"sha256-HuCI6TYjfxW5N2lItgFiMY8gHV+GvJYW1JF1lPL/faw=\",\"path\":\"/nix/store/yjjv8w3b8l8ixrx8gn8bk5mjvd319pjb-source\"}"
+	},
+	"fetchurl": {
+		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"
+	},
+	"fetchurl 403": {
+		"error": "unable to download '@HTTP@/forbidden': HTTP error 403"
+	},
+	"fetchurl 404": {
+		"error": "unable to download '@HTTP@/missing': HTTP error 404\nresponse body:\n404 page not found"
+	},
+	"fetchurl HTTP": {
+		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"
+	},
+	"fetchurl bad name": {
+		"error": "invalid store path name when fetching URL 'file://@ROOT@/file.txt': name 'a/b' contains illegal character '/'. Please change the value for the 'name' attribute passed to 'fetchurl', so that it can create a valid store path."
+	},
+	"fetchurl compressed file": {
+		"value": "{\"path\":\"/nix/store/q718mvdywjn48fnwb8m4v60h2sj98sia-src.tar.gz\"}"
+	},
+	"fetchurl empty hash": {
+		"error": "hash mismatch in file downloaded from 'file://@ROOT@/file.txt':\nspecified: sha256:0000000000000000000000000000000000000000000000000000\ngot:       sha256:00xyyr3fi8l6hb839bv3f7yb86yjv7xi1cgh1xnhipym4asvb4aq"
+	},
+	"fetchurl escaped": {
+		"error": "invalid store path name when fetching URL 'file://@ROOT@/sp%20ace': name 'sp%20ace' contains illegal character '%'. Please pass an attribute set with 'url' and 'name' attributes to 'fetchurl',  so that it can create a valid store path."
+	},
+	"fetchurl escaped and name": {
+		"value": "{\"path\":\"/nix/store/pf4kqgxib17pw9yh8apxp29arakx3vfr-space\"}"
+	},
+	"fetchurl hash": {
+		"value": "{\"path\":\"/nix/store/z1rahp9fy11h8yvihxhgj8vr2pb6db1a-file.txt\"}"
+	},
+	"fetchurl known hash": {
+		"value": "{\"path\":\"/nix/store/z15ch4j7svjp4xkzpngg7cqmgx02q1a5-known\"}"
+	},
+	"fetchurl list": {
+		"error": "expected a string but found a list: [ ]"
+	},
+	"fetchurl missing": {
+		"error": "unable to download 'file://@ROOT@/missing': Couldn't read a file:// file (37)"
+	},
+	"fetchurl no url": {
+		"error": "'url' argument required"
+	},
+	"fetchurl path": {
+		"error": "expected a string but found a path: @ROOT@/file.txt"
+	},
+	"fetchurl query": {
+		"error": "invalid store path name when fetching URL '@HTTP@/query?a=b\u0026c=d': name 'query?a=b\u0026c=d' contains illegal character '\u0026'. Please pass an attribute set with 'url' and 'name' attributes to 'fetchurl',  so that it can create a valid store path."
+	},
+	"fetchurl query and name": {
+		"value": "{\"path\":\"/nix/store/3whygcm83v8akn9yqs174lyf8ms8l0rj-query\"}"
+	},
+	"fetchurl scheme": {
+		"error": "unable to download 'nope://x/y': Unsupported protocol (1)"
+	},
+	"fetchurl unknown attribute": {
+		"error": "unsupported argument 'hash' to 'fetchurl'"
+	},
+	"fetchurl wrong hash": {
+		"error": "hash mismatch in file downloaded from 'file://@ROOT@/file.txt':\nspecified: sha256:0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73\ngot:       sha256:00xyyr3fi8l6hb839bv3f7yb86yjv7xi1cgh1xnhipym4asvb4aq"
+	}
+}

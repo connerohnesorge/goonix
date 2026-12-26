@@ -619,41 +619,21 @@ func builtinGetFlake(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		parsed = flakeRefFromInput(resolved)
 	}
 	dir := parsed.Path
-	var cleanup func()
-	if parsed.Type == "github" {
-		// Resolve via the GitHub commits API and a bounded tarball download.
-		// An unlocked github: ref must not start a git clone of HEAD.
-		var err error
-		revOrRef := parsed.Rev
-		if revOrRef == "" {
-			revOrRef = parsed.Ref
-		}
-		dir, cleanup, _, _, err = fetchGitHubTree(parsed.Owner, parsed.Repo, revOrRef)
+	if parsed.Type != "path" {
+		in, err := fetchURLInput(parsed.String())
 		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
+			return nil, evalErr(pos, "%s", err)
 		}
-		defer cleanup()
-	} else if parsed.Type == "tarball" {
-		unpacked, err := unpackTarballDir(parsed.URL)
+		kind := ev.inputKind(in)
+		if err := kind.check(in); err != nil {
+			return nil, evalErr(pos, "%s", err)
+		}
+		tree, err := kind.get(in)
 		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
+			return nil, evalErr(pos, "%s", err)
 		}
-		defer os.RemoveAll(filepath.Dir(unpacked))
-		dir = stripSingleDir(unpacked)
-	} else if parsed.Type == "git" {
-		rev := parsed.Rev
-		if rev == "" {
-			rev = parsed.Ref
-		}
-		sub := parsed.Submodules != nil && *parsed.Submodules
-		var err error
-		dir, cleanup, _, err = gitExportTreeMeta(gitCloneURL(parsed.URL), rev, false, sub)
-		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
-		}
-		defer cleanup()
-	} else if parsed.Type != "path" {
-		return nil, evalErr(pos, "flake reference '%s' is not an absolute path", ref)
+		defer tree.Close()
+		dir = tree.Path
 	}
 	if parsed.Dir != "" {
 		dir = filepath.Join(dir, parsed.Dir)

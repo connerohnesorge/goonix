@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 // flakeInput is the subset of a Nix fetcher input that registry lookup uses.
@@ -169,41 +167,6 @@ func flakeRefFromInput(in flakeInput) flakeRef {
 		Path:    in.get("path"),
 		Dir:     in.get("dir"),
 		URL:     in.get("url"),
-	}
-}
-
-func (ev *Evaluator) fetchResolvedTree(pos parser.Pos, in flakeInput) (*Value, error) {
-	switch in.get("type") {
-	case "path":
-		p := in.get("path")
-		if (strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")) && ev.curFile != "" {
-			p = filepath.Join(filepath.Dir(ev.curFile), p)
-		}
-		return ev.treeFromDir(pos, p, "source", treeMeta{}, true)
-	case "github":
-		rev := in.get("rev")
-		if rev == "" {
-			rev = in.get("ref")
-		}
-		return ev.fetchTreeGitHub(in.get("owner"), in.get("repo"), rev)
-	case "gitlab":
-		rev := in.get("rev")
-		if rev == "" {
-			rev = in.get("ref")
-		}
-		return ev.fetchTreeGitLab(in.get("owner"), in.get("repo"), rev)
-	case "sourcehut":
-		rev := in.get("rev")
-		if rev == "" {
-			rev = in.get("ref")
-		}
-		return ev.fetchTreeSourceHut(in.get("owner"), in.get("repo"), rev)
-	case "tarball":
-		// The global nixpkgs registry entry is a tarball, including
-		// nixexprs.tar.zst. fetchTree strips one top-level directory.
-		return ev.fetchTreeTarball(in.get("url"), true)
-	default:
-		return nil, evalErr(pos, "cannot show unsupported input '{\"type\":%q}'", in.get("type"))
 	}
 }
 

@@ -45,13 +45,13 @@ func TestFetchTreeStringRevIsHonoured(t *testing.T) {
 		gitlabAPI = oldGL
 	})
 
-	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()})
-	got, err := ev.fetchTreeURL(parser.Pos{}, "gitlab:o/r/"+rev)
+	ev := NewEvaluator().WithEffects(ChrootIOEffects{PhysRoot: t.TempDir()}).WithExperimental("flakes")
+	got, err := builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+rev, parser.Pos{})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertRev(t, ev, got, rev)
-	_, err = ev.fetchTreeURL(parser.Pos{}, "gitlab:o/r/"+missing)
+	_, err = builtinFetchTree(ev, parser.Pos{}, []*Value{Str("gitlab:o/r/"+missing, parser.Pos{})})
 	if err == nil || !strings.Contains(err.Error(), "HTTP error 404") {
 		t.Fatalf("missing gitlab rev: %v", err)
 	}
