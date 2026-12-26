@@ -1,0 +1,9 @@
+// Copyright 2026 The goonix authors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package local
+
+// setStoreMetadata does nothing on Windows, where stores follow NovaNix and
+// not Nix.
+func setStoreMetadata(string) error { return nil }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,7 +32,7 @@ func unpackNAR(r io.Reader, dest string) error {
 	if err := u.createLinks(); err != nil {
 		return err
 	}
-	return finalizeNARModes(dest)
+	return MakeReadOnly(dest)
 }
 
 type pendingLink struct {
@@ -179,47 +180,64 @@ func makeLink(l pendingLink) error {
 	return nil
 }
 
-// finalizeNARModes makes the restored tree read-only: 0555 directories,
-// 0555 or 0444 files. Symlinks are skipped; chmod would follow them.
-func finalizeNARModes(root string) error {
+// MakeReadOnly gives a store object Nix's metadata: directories are 0555,
+// files 0555 when executable and 0444 otherwise, the modification time is one
+// second after the epoch, and there are no extended attributes. A builder can
+// see all of these on its inputs. It fails for anything but files, directories
+// and symlinks, which a NAR cannot hold.
+func MakeReadOnly(root string) error {
 	var dirs []string
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
 		if d.IsDir() {
 			dirs = append(dirs, p)
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
+		// Links are not followed, neither here nor in setStoreMetadata.
+		if d.Type()&os.ModeSymlink == 0 {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("file '%s' has an unsupported type", p)
+			}
+			mode := os.FileMode(0o444)
+			// As in Nix, only the owner bit makes a file executable.
+			if info.Mode().Perm()&0o100 != 0 {
+				mode = 0o555
+			}
+			// Removing an attribute needs write permission.
+			if err := os.Chmod(p, mode|0o200); err != nil {
+				return err
+			}
+			if err := setStoreMetadata(p); err != nil {
+				return err
+			}
+			return os.Chmod(p, mode)
 		}
-		// As in Nix, only the owner bit makes a file executable.
-		if info.Mode().Perm()&0o100 != 0 {
-			return os.Chmod(p, 0o555)
-		}
-		return os.Chmod(p, 0o444)
+		return setStoreMetadata(p)
 	})
 	if err != nil {
 		return err
 	}
 	// Children first: a read-only directory still lists, but the walk above
 	// must finish before any directory is locked.
-	for i := len(dirs) - 1; i >= 0; i-- {
-		if err := os.Chmod(dirs[i], 0o555); err != nil {
+	for _, dir := range slices.Backward(dirs) {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			return err
+		}
+		if err := setStoreMetadata(dir); err != nil {
+			return err
+		}
+		if err := os.Chmod(dir, 0o555); err != nil {
 			return err
 		}
 	}
 	return nil
 }
-
-// MakeReadOnly gives a store object Nix's permissions: directories 0555,
-// files 0555 when executable and 0444 otherwise. Symlinks are left alone.
-func MakeReadOnly(path string) error { return finalizeNARModes(path) }
 
 // RestoreNAR unpacks the NAR in r at dest, which must not exist, and makes
 // the result read-only. It does not register anything.
