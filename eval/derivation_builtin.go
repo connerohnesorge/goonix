@@ -146,8 +146,11 @@ func (ev *Evaluator) buildNixDerivation(drvAttrs *Value, pos parser.Pos) (*Value
 		outputValues[i] = deferred
 		common.Attrs.Binds[ev.Intern.Intern(oname)] = &AttrBinding{Value: deferred}
 	}
-	common.Attrs.Binds[ev.Intern.Intern("all")] = &AttrBinding{Value: List(outputValues...)}
+	common.Attrs.Binds[ev.Intern.Intern("all")] = &AttrBinding{Value: Deferred(&Thunk{
+		pos:  pos,
+		lazy: func(*Evaluator) (*Value, error) { return List(outputValues...), nil },
+	})}
 
-	headOverlay := ev.derivationOutputOverlayLazy(strict, outputNames[0], pos)
-	return mergeAttrBindMaps(common, headOverlay), nil
+	// The derivation is its own first output, not a copy of it.
+	return ev.forceValue(outputValues[0])
 }

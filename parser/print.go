@@ -17,8 +17,6 @@ package parser
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,55 +32,18 @@ func Print(expr Expr) string {
 func printExpr(b *bytes.Buffer, expr Expr) {
 	switch e := expr.(type) {
 	case *Integer:
-		b.WriteString(e.Text)
+		b.WriteString(strconv.FormatInt(e.Value, 10))
 	case *Float:
 		// Nix shows a float with C++ stream defaults: 6 significant digits,
 		// so 1.0 is 1 and 3.141592654 is 3.14159.
-		if f, err := strconv.ParseFloat(e.Text, 64); err == nil {
-			b.WriteString(strconv.FormatFloat(f, 'g', 6, 64))
-		} else {
-			b.WriteString(e.Text)
-		}
+		b.WriteString(strconv.FormatFloat(e.Value, 'g', 6, 64))
 	case *Var:
 		b.WriteString(e.Name)
 	case *CurPos:
 		b.WriteString("__curPos")
 	case *String:
-		if len(e.Parts) == 0 {
-			b.WriteString(`""`)
-		} else if len(e.Parts) == 1 && e.Parts[0].Interp == nil {
-			printLiteralString(b, escapeString(e.Parts[0].Text))
-		} else {
-			b.WriteString("(")
-			first := true
-			for _, part := range e.Parts {
-				if !first {
-					b.WriteString(" + ")
-				}
-				first = false
-				if part.Interp != nil {
-					printExpr(b, part.Interp)
-				} else {
-					printLiteralString(b, escapeString(part.Text))
-				}
-			}
-			b.WriteString(")")
-		}
-	case *IndentedString:
-		b.WriteString("''")
-		for _, part := range e.Parts {
-			if part.Interp != nil {
-				fmt.Fprintf(b, "${")
-				printExpr(b, part.Interp)
-				b.WriteString("}")
-			} else {
-				b.WriteString(escapeIndented(part.Text))
-			}
-		}
-		b.WriteString("''")
+		printLiteralString(b, e.Text)
 	case *Path:
-		b.WriteString(absPathLiteral(e))
-	case *URI:
 		b.WriteString(e.Text)
 	case *List:
 		b.WriteString("[ ")
@@ -100,27 +61,9 @@ func printExpr(b *bytes.Buffer, expr Expr) {
 		printBindings(b, e)
 		b.WriteString("}")
 	case *Call:
-		// Nix's grammar appends to an existing call, even through
-		// parentheses: (f a) b is one call with two arguments.
-		fun, args := e.Fun, e.Args
-		for {
-			inner := fun
-			for {
-				p, ok := inner.(*Parens)
-				if !ok {
-					break
-				}
-				inner = p.Expr
-			}
-			c, ok := inner.(*Call)
-			if !ok {
-				break
-			}
-			fun, args = c.Fun, append(append([]Expr{}, c.Args...), args...)
-		}
 		b.WriteString("(")
-		printExpr(b, fun)
-		for _, arg := range args {
+		printExpr(b, e.Fun)
+		for _, arg := range e.Args {
 			b.WriteByte(' ')
 			printExpr(b, arg)
 		}
@@ -144,16 +87,10 @@ func printExpr(b *bytes.Buffer, expr Expr) {
 		b.WriteString(") ? ")
 		printAttrPath(b, e.Path)
 		b.WriteString(")")
-	case *UnaryOp:
-		if e.Op == "!" {
-			b.WriteString("(! ")
-			printExpr(b, e.Expr)
-			b.WriteString(")")
-		} else {
-			b.WriteString("(__sub 0 ")
-			printExpr(b, e.Expr)
-			b.WriteString(")")
-		}
+	case *Not:
+		b.WriteString("(! ")
+		printExpr(b, e.Expr)
+		b.WriteString(")")
 	case *BinaryOp:
 		fmt.Fprintf(b, "(")
 		printExpr(b, e.Left)
@@ -208,8 +145,6 @@ func printExpr(b *bytes.Buffer, expr Expr) {
 		b.WriteString(": ")
 		printExpr(b, e.Body)
 		b.WriteString(")")
-	case *Parens:
-		printExpr(b, e.Expr)
 	default:
 		fmt.Fprintf(b, "<unknown %T>", expr)
 	}
@@ -259,34 +194,22 @@ func printBindings(b *bytes.Buffer, set *AttrSet) {
 		}
 		b.WriteString("; ")
 	}
-	type bindSort struct {
-		name string
-		b    Binding
-	}
-	var plain []bindSort
+	static := make([]Binding, 0, len(set.Binds))
+	var dynamic []Binding
 	for _, bind := range set.Binds {
-		plain = append(plain, bindSort{name: attrPathStaticName(bind.Path), b: bind})
+		if bind.Path[0].Expr != nil {
+			dynamic = append(dynamic, bind)
+		} else {
+			static = append(static, bind)
+		}
 	}
-	sort.SliceStable(plain, func(i, j int) bool {
-		return plain[i].name < plain[j].name
-	})
-	for _, item := range plain {
-		printAttrPath(b, item.b.Path)
+	sort.Slice(static, func(i, j int) bool { return static[i].Path[0].Name < static[j].Path[0].Name })
+	for _, bind := range append(static, dynamic...) {
+		printAttrPath(b, bind.Path)
 		b.WriteString(" = ")
-		printExpr(b, item.b.Value)
+		printExpr(b, bind.Value)
 		b.WriteString("; ")
 	}
-}
-
-func attrPathStaticName(path []AttrName) string {
-	var parts []string
-	for _, p := range path {
-		if p.Expr != nil {
-			return "\xff"
-		}
-		parts = append(parts, p.Name)
-	}
-	return strings.Join(parts, ".")
 }
 
 func printFormals(b *bytes.Buffer, f *Formals) {
@@ -339,7 +262,7 @@ func printAttrName(b *bytes.Buffer, seg AttrName) {
 	} else if IsPlainIdent(seg.Name) {
 		b.WriteString(seg.Name)
 	} else {
-		printLiteralString(b, escapeString(seg.Name))
+		printLiteralString(b, seg.Name)
 	}
 }
 
@@ -371,35 +294,19 @@ func escapeString(s string) string {
 	return stringEscaper.Replace(s)
 }
 
-func escapeIndented(s string) string {
-	s = strings.ReplaceAll(s, `''`, `'''`)
-	s = strings.ReplaceAll(s, `$`, `''$`)
-	s = strings.ReplaceAll(s, `\`, `''\`)
-	return s
+// QuoteString prints s as a Nix string literal.
+func QuoteString(s string) string { return `"` + escapeString(s) + `"` }
+
+// QuoteAttrName prints an attribute name, in quotes if it needs them.
+func QuoteAttrName(name string) string {
+	if IsPlainIdent(name) {
+		return name
+	}
+	return QuoteString(name)
 }
 
-func printLiteralString(b *bytes.Buffer, content string) {
+func printLiteralString(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
-	b.WriteString(content)
+	b.WriteString(escapeString(s))
 	b.WriteByte('"')
-}
-
-// absPathLiteral is the path Nix's parser stores for a path literal: a
-// relative path is made absolute against the file's directory (the current
-// directory for expressions that are not from a file), and ~/ is $HOME.
-func absPathLiteral(e *Path) string {
-	text := e.Text
-	switch {
-	case strings.HasPrefix(text, "<"):
-		return text
-	case strings.HasPrefix(text, "/"):
-		return filepath.Clean(text)
-	case strings.HasPrefix(text, "~/"):
-		return filepath.Join(os.Getenv("HOME"), text[2:])
-	}
-	dir := filepath.Dir(e.P.File)
-	if e.P.File == "" || e.P.File == "(string)" {
-		dir, _ = os.Getwd()
-	}
-	return filepath.Join(dir, text)
 }

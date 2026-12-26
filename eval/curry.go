@@ -36,6 +36,11 @@ func parseArityError(err error) (expected, got int, ok bool) {
 
 // applyCallable applies one argument to a function-like value.
 func (ev *Evaluator) applyCallable(f *Value, arg *Value, pos parser.Pos) (*Value, error) {
+	if ev.callDepth > ev.MaxCallDepth {
+		return nil, evalErr(pos, "stack overflow; max-call-depth exceeded")
+	}
+	ev.callDepth++
+	defer func() { ev.callDepth-- }()
 	fv, err := ev.mustWHNF(f, pos)
 	if err != nil {
 		return nil, err
