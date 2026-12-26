@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
@@ -41,25 +43,44 @@ type shownOutput struct {
 	Path     string `json:"path,omitempty"`
 }
 
-// ShowDerivations is what `nix derivation show --recursive` prints for the
-// derivation at drvPath. load finds a derivation by its path.
-func ShowDerivations(drvPath string, load drvshow.Loader) (string, error) {
-	all := map[string]shownDrv{}
-	for todo := []string{drvPath}; len(todo) > 0; {
-		p := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		if _, ok := all[p]; ok {
-			continue
+// DerivationClosure is drvPath and every derivation that it needs, inputs
+// first. That includes those that only a source refers to, such as the
+// derivation that builtins.unsafeDiscardOutputDependency gives.
+func (ev *Evaluator) DerivationClosure(drvPath string) []string {
+	var closure []string
+	seen := map[string]bool{}
+	var walk func(p string)
+	walk = func(p string) {
+		if seen[p] {
+			return
 		}
+		seen[p] = true
+		refs := ev.TextReferences(p)
+		if d, ok := ev.RegisteredDerivation(p); ok {
+			refs = append(slices.Sorted(maps.Keys(d.InputDerivations)), d.InputSources...)
+		}
+		for _, ref := range refs {
+			walk(ref)
+		}
+		if strings.HasSuffix(p, ".drv") {
+			closure = append(closure, p)
+		}
+	}
+	walk(drvPath)
+	return closure
+}
+
+// ShowDerivations is what `nix derivation show` prints for the derivations at
+// drvPaths. load finds a derivation by its path.
+func ShowDerivations(drvPaths []string, load drvshow.Loader) (string, error) {
+	all := map[string]shownDrv{}
+	for _, p := range drvPaths {
 		d, err := load(p)
 		if err != nil {
 			return "", err
 		}
 		if all[p], err = showDerivation(p, d); err != nil {
 			return "", err
-		}
-		for input := range d.InputDerivations {
-			todo = append(todo, input)
 		}
 	}
 	compact, err := marshalNixJSON(all)

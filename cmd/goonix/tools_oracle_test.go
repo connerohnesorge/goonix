@@ -55,6 +55,9 @@ in d "top" {
   strange = "\n\"\r` + "\x01\x7f\u2028" + `𝄞";
   structured = d "structured" { __structuredAttrs = true; a = { b = [ 1 2.5 ]; }; };
   src = builtins.toFile "src" "s";
+  # Derivations that are only sources, one of them behind another file.
+  drvSource = builtins.unsafeDiscardOutputDependency (d "source" { dep = d "source-dep" { }; }).drvPath;
+  drvInFile = builtins.toFile "names" (builtins.unsafeDiscardOutputDependency (d "in-file" { }).drvPath);
   recursive = d "recursive" { outputHashMode = "recursive"; outputHashAlgo = "sha1"; outputHash = "da39a3ee5e6b4b0d3255bfef95601890afd80709"; };
   drv = (d "as-drv" { }).drvPath;
   one = (d "several" { outputs = [ "x" "out" "b" ]; }).b;
@@ -68,6 +71,9 @@ func TestDerivationShowMatchesNix(t *testing.T) {
 		file := writeNix(t, expr)
 		drvPath := strings.TrimSpace(r.run("nix-instantiate", file))
 		want := runIn(t, r.dir, "", "nix", "--extra-experimental-features", "nix-command", "derivation", "show", "--recursive", drvPath)
+		if invalid := strings.Contains(expr, "\xff"); (want.code != 0) != invalid {
+			t.Fatalf("Nix fails: %+v", want)
+		}
 		for _, args := range [][]string{{"--go-eval", file}, {"--nix-drv", drvPath}, {"--nix-instantiate", file}} {
 			got := runIn(t, r.dir, "", r.bin, append([]string{"derivation-show"}, args...)...)
 			if got.stdout != want.stdout || got.code != want.code {

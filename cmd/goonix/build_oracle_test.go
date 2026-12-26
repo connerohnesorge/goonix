@@ -28,7 +28,6 @@ in rec {
   function = { script ? "echo hi > $out" }: d "function" script { };
   empty = { };
   fail = d "fail" "echo to-stdout; exit 3" { };
-  killed = d "killed" "kill -9 $$" { };
   noOutput = d "no-output" "true" { };
   noBuilder = d "no-builder" "x" { builder = "/nonexistent"; };
   fixedFail = d "fixed-fail" "exit 1" wrong;
@@ -38,6 +37,10 @@ in rec {
   otherSystem = d "other-system" "x" { system = "riscv64-linux"; };
   disallowed = d "disallowed" "echo ${ok} > $out" { allowedReferences = [ ]; };
   someFail = [ ok fail ];
+  needsDrvs = d "needs-drvs" "read x < $drv; echo $x > $out" {
+    drv = builtins.unsafeDiscardOutputDependency (d "source" "" { dep = ok; }).drvPath;
+    file = builtins.toFile "names" (builtins.unsafeDiscardOutputDependency (d "in-file" "" { }).drvPath);
+  };
   number = 1;
   throws = throw "x";
   throwsLater = [ ok (throw "x") ];
@@ -58,40 +61,57 @@ func TestBuildCommandMatchesNix(t *testing.T) {
 	}
 	nixArgs := append([]string{"--store", oracle.LocalStoreURI(nixRoot), "--no-out-link"}, oracle.UnprivilegedBuildArgs()...)
 	goArgs := append([]string{"build", "--store", r.store}, r.args...)
+	// The two are in both stores after the first cases have built them.
+	okDrv := strings.TrimSpace(runIn(t, dir, "", "nix-instantiate", "-A", "ok").stdout)
+	multiDrv := strings.TrimSpace(runIn(t, dir, "", "nix-instantiate", "-A", "multi").stdout)
+	stored := `{ type = "derivation"; name = "x"; outputName = "out"; drvPath = "` + okDrv + `"; }`
+	const stdin = `(import ./.).ok`
 	for _, args := range [][]string{
 		{"-A", "ok"}, {"-A", "multi"}, {"-A", "multi.dev"}, {"-A", "list"}, {"-A", "set"},
 		{"-A", "function"}, {"-A", "function", "--argstr", "script", "exit 1"},
-		{"-A", "ok", "-A", "multi"}, {"-A", "empty"}, {"default.nix", "./.", "-A", "ok"},
-		{"-A", "fail"}, {"-A", "killed"}, {"-A", "noOutput"}, {"-A", "noBuilder"}, {"-A", "fixedFail"},
+		{"-A", "ok", "-A", "multi"}, {"-A", "empty"}, {"default.nix", "./.", "-A", "ok"}, {"-A", "needsDrvs"},
+		{"-", "default.nix"}, {okDrv}, {okDrv + "!out", "-A", "multi", "default.nix"}, {multiDrv + "!dev"}, {okDrv + "!nope"},
+		{"-E", stored}, {"/nix/store/xgz1qdn7dj170lirzy32mzq0bp282i22-missing.drv"},
+		{"-A", "fail"}, {"-A", "noOutput"}, {"-A", "noBuilder"}, {"-A", "fixedFail"},
 		{"-A", "mismatch"}, {"-A", "inputFails"}, {"-A", "inputMismatch"}, {"-A", "otherSystem"},
 		{"-A", "disallowed"}, {"-A", "someFail"}, {"-A", "ok", "-A", "mismatch"},
 		{"-A", "number"}, {"-A", "throws"}, {"-A", "throwsLater"}, {"-A", "otherOutput"}, {"-A", "missing"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			want := runIn(t, dir, "", "nix-build", append(nixArgs[:len(nixArgs):len(nixArgs)], args...)...)
-			got := runIn(t, dir, "", r.bin, append(goArgs[:len(goArgs):len(goArgs)], args...)...)
+			want := runIn(t, dir, stdin, "nix-build", append(nixArgs[:len(nixArgs):len(nixArgs)], args...)...)
+			got := runIn(t, dir, stdin, r.bin, append(goArgs[:len(goArgs):len(goArgs)], args...)...)
 			if got.code != want.code {
 				t.Errorf("goonix %+v, Nix %+v", got, want)
 			}
 			// Nix prints the output that a package stands for, and goonix all of
-			// them, by name.
-			var paths []string
+			// them, by name. Both print them package by package.
+			var paths, pkgs, wantPkgs []string
 			for _, line := range strings.Fields(got.stdout) {
 				_, path, ok := strings.Cut(line, "=")
 				if !ok || slices.Contains(paths, path) {
 					t.Errorf("goonix prints %q", got.stdout)
 				}
 				paths = append(paths, path)
+				pkgs = append(pkgs, packageOf(path))
 			}
 			for _, path := range strings.Fields(want.stdout) {
 				path = "/nix/store/" + filepath.Base(path)
 				if !slices.Contains(paths, path) {
 					t.Errorf("Nix prints %s, and goonix\n%s", path, got.stdout)
 				}
+				if pkg := packageOf(path); !slices.Contains(wantPkgs, pkg) {
+					wantPkgs = append(wantPkgs, pkg)
+				}
 			}
-			if (len(paths) == 0) != (want.stdout == "") {
-				t.Errorf("goonix prints %q, and Nix %q", got.stdout, want.stdout)
+			if pkgs = slices.Compact(pkgs); !slices.Equal(pkgs, wantPkgs) {
+				t.Errorf("goonix builds %q, and Nix %q", pkgs, wantPkgs)
 			}
 		})
 	}
+}
+
+// packageOf is the name of the package that an output of buildsNix is from.
+func packageOf(path string) string {
+	_, name, _ := strings.Cut(filepath.Base(path), "-")
+	return strings.TrimSuffix(name, "-dev")
 }

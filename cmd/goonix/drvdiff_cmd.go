@@ -7,6 +7,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
@@ -30,29 +32,38 @@ func cmdDerivationShow(args []string) error {
 	if *nixDrv == "" && *nixInst == "" && *goEval == "" {
 		return usagef("derivation-show: pass --nix-drv, --nix-instantiate, or --go-eval")
 	}
-	drvPath, load := *nixDrv, drvshow.LoadFromFile
-	if drvPath == "" {
+	if *nixDrv == "" {
 		lay, err := oracle.FindLayout()
 		if err != nil {
 			return err
 		}
-		if *nixInst != "" {
-			drvPath, err = drvshow.MaterializeNixDrv(lay, *nixInst)
-		} else {
-			var ev *eval.Evaluator
-			ev, drvPath, err = evalFileDrvPath(lay, *goEval)
-			load = func(p string) (*gonixdrv.Derivation, error) {
+		if *nixInst == "" {
+			ev, drvPath, err := evalFileDrvPath(lay, *goEval)
+			if err != nil {
+				return err
+			}
+			return showDerivations(ev.DerivationClosure(drvPath), func(p string) (*gonixdrv.Derivation, error) {
 				if d, ok := ev.RegisteredDerivation(p); ok {
 					return d, nil
 				}
 				return nil, fmt.Errorf("derivation '%s' was not registered during evaluation", p)
-			}
+			})
 		}
-		if err != nil {
+		if *nixDrv, err = drvshow.MaterializeNixDrv(lay, *nixInst); err != nil {
 			return err
 		}
 	}
-	out, err := eval.ShowDerivations(drvPath, load)
+	// Only Nix's database knows what the files in its store refer to.
+	closure, err := exec.Command("nix-store", "--query", "--requisites", *nixDrv).Output()
+	if err != nil {
+		return fmt.Errorf("nix-store --query --requisites %s: %w", *nixDrv, err)
+	}
+	drvPaths := slices.DeleteFunc(strings.Fields(string(closure)), func(p string) bool { return !strings.HasSuffix(p, ".drv") })
+	return showDerivations(drvPaths, drvshow.LoadFromFile)
+}
+
+func showDerivations(drvPaths []string, load drvshow.Loader) error {
+	out, err := eval.ShowDerivations(drvPaths, load)
 	if err != nil {
 		return err
 	}

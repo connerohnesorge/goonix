@@ -26,40 +26,39 @@ func cmdInstantiate(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.each(ev, func(auto, v *eval.Value) error {
+	var paths []string
+	failed := a.each(ev, func(auto, v *eval.Value) error {
 		pkgs, err := ev.Packages(auto, v)
 		if err != nil {
 			return err
 		}
-		// Those before one that fails are still written and printed.
-		paths, failed := drvPaths(ev, pkgs)
-		if err := ev.WriteDerivationClosure(store.Config{}, nil); err != nil {
-			return err
+		for _, p := range pkgs {
+			drvPath, output, err := packagePath(ev, p)
+			if err != nil {
+				return err
+			}
+			if output != "out" {
+				drvPath += "!" + output
+			}
+			paths = append(paths, drvPath)
 		}
-		for _, p := range paths {
-			fmt.Println(p)
-		}
-		return failed
+		return nil
 	})
+	// Those before one that fails are still written and printed.
+	if err := ev.WriteDerivationClosure(store.Config{}, nil); err != nil {
+		return err
+	}
+	for _, p := range paths {
+		fmt.Println(p)
+	}
+	return failed
 }
 
-// drvPaths are the paths that nix-instantiate prints for pkgs, up to the first
-// that has none. The output follows a path unless it is out.
-func drvPaths(ev *eval.Evaluator, pkgs []eval.Package) ([]string, error) {
-	var paths []string
-	for _, p := range pkgs {
-		drvPath, err := p.DrvPath(ev)
-		if err != nil {
-			return paths, err
-		}
-		output, err := p.OutputName(ev, drvPath)
-		if err != nil {
-			return paths, err
-		}
-		if output != "out" {
-			drvPath += "!" + output
-		}
-		paths = append(paths, drvPath)
+// packagePath is the derivation of p, and the output that p stands for.
+func packagePath(ev *eval.Evaluator, p eval.Package) (drvPath, output string, err error) {
+	if drvPath, err = p.DrvPath(ev); err != nil {
+		return "", "", err
 	}
-	return paths, nil
+	output, err = p.OutputName(ev, drvPath)
+	return drvPath, output, err
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
@@ -32,6 +33,7 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
+	drvFiles := a.takeDrvFiles()
 	if physRoot == "" {
 		physRoot = defaultBuildStoreRoot()
 	}
@@ -76,31 +78,49 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
+	load := func(p string) (*gonixdrv.Derivation, error) {
+		if d, ok := ev.RegisteredDerivation(p); ok {
+			return d, nil
+		}
+		f, err := os.Open(local.PhysicalPath(st.Root, p))
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return store.ReadDerivation(f)
+	}
 	var targets []builder.Target
 	written, targeted := map[string]bool{}, map[string]bool{}
-	for _, p := range pkgs {
-		drvPath, err := p.DrvPath(ev)
+	// Every output is built, whichever is wanted.
+	addTarget := func(drvPath, output string) error {
+		if err := writeDrvClosure(st, ev, drvPath, written); err != nil {
+			return err
+		}
+		drv, err := load(drvPath)
 		if err != nil {
 			return err
 		}
-		output, err := p.OutputName(ev, drvPath)
-		if err != nil {
-			return err
-		}
-		gd, ok := ev.RegisteredDerivation(drvPath)
-		if !ok {
-			return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
-		}
-		if gd.Outputs[output] == nil {
+		if output != "" && drv.Outputs[output] == nil {
 			return fmt.Errorf("derivation '%s' does not have an output named '%s'", drvPath, output)
 		}
-		// Every output is built, whichever the package stands for.
-		if targeted[drvPath] {
-			continue
+		if !targeted[drvPath] {
+			targeted[drvPath] = true
+			targets = append(targets, builder.Target{DrvPath: drvPath})
 		}
-		targeted[drvPath] = true
-		targets = append(targets, builder.Target{DrvPath: drvPath})
-		if err := writeRegisteredDrvClosure(st, ev, drvPath, written); err != nil {
+		return nil
+	}
+	for _, file := range drvFiles {
+		drvPath, output, _ := strings.Cut(file, "!")
+		if err := addTarget(drvPath, output); err != nil {
+			return err
+		}
+	}
+	for _, p := range pkgs {
+		drvPath, output, err := packagePath(ev, p)
+		if err != nil {
+			return err
+		}
+		if err := addTarget(drvPath, output); err != nil {
 			return err
 		}
 	}
@@ -120,24 +140,17 @@ func cmdBuild(args []string) error {
 			Substituter:    sub,
 			AllowRelocated: allowRelocated,
 		},
-		Load: func(p string) (*gonixdrv.Derivation, error) {
-			if d, ok := ev.RegisteredDerivation(p); ok {
-				return d, nil
-			}
-			f, err := os.Open(local.PhysicalPath(st.Root, p))
-			if err != nil {
-				return nil, err
-			}
-			defer f.Close()
-			return store.ReadDerivation(f)
-		},
+		Load: load,
 	}
 	if err := b.Build(targets...); err != nil {
 		return err
 	}
 	for _, t := range targets {
-		gd, _ := ev.RegisteredDerivation(t.DrvPath)
-		if err := printOutputs(st, gd); err != nil {
+		drv, err := load(t.DrvPath)
+		if err != nil {
+			return err
+		}
+		if err := printOutputs(st, drv); err != nil {
 			return err
 		}
 	}
@@ -145,8 +158,8 @@ func cmdBuild(args []string) error {
 }
 
 // printOutputs prints the name and path of every output.
-func printOutputs(st *local.Store, gd *gonixdrv.Derivation) error {
-	outPaths, err := store.LogicalOutputPaths(gd)
+func printOutputs(st *local.Store, drv *gonixdrv.Derivation) error {
+	outPaths, err := store.LogicalOutputPaths(drv)
 	if err != nil {
 		return err
 	}
@@ -162,25 +175,35 @@ func printOutputs(st *local.Store, gd *gonixdrv.Derivation) error {
 	return nil
 }
 
-func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, seen map[string]bool) error {
-	if seen[drvPath] {
+// writeDrvClosure writes the derivations that drvPath needs into the store. One
+// that this run did not evaluate has to be there.
+func writeDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, written map[string]bool) error {
+	if written[drvPath] {
 		return nil
 	}
-	seen[drvPath] = true
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return fmt.Errorf("derivation %s was not registered during eval", drvPath)
-	}
-	for dep := range gd.InputDerivations {
-		if err := writeRegisteredDrvClosure(st, ev, dep, seen); err != nil {
+	for _, p := range ev.DerivationClosure(drvPath) {
+		if written[p] {
+			continue
+		}
+		written[p] = true
+		drv, ok := ev.RegisteredDerivation(p)
+		if !ok {
+			if ok, err := st.HasPath(p); err != nil {
+				return err
+			} else if !ok {
+				return fmt.Errorf("path '%s' is not valid", p)
+			}
+			continue
+		}
+		aterm, err := eval.SerializeGoNixDerivation(drv)
+		if err != nil {
+			return err
+		}
+		if err := st.WriteDerivation(aterm, p); err != nil {
 			return err
 		}
 	}
-	aterm, err := eval.SerializeGoNixDerivation(gd)
-	if err != nil {
-		return err
-	}
-	return st.WriteDerivation(aterm, drvPath)
+	return nil
 }
 
 // placeSource writes a file or tree that evaluation adds to the store and makes

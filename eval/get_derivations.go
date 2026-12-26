@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // Package is a derivation that an expression has for the user to instantiate
@@ -20,9 +21,10 @@ type Package struct {
 	set *Value
 }
 
-// maxPackageDepth is how deep sets and lists of derivations may nest. In Nix a
-// list that contains itself overflows the stack.
-const maxPackageDepth = 10000
+// maxPackageDepth is how deep lists and sets of derivations may nest, and how
+// often a functor may give another. Nix has no limit but its stack, which a list
+// that contains itself overflows.
+const maxPackageDepth = 100_000
 
 // Packages is Nix's getDerivations: v itself if it is a derivation, or else
 // those in the set or list v. args are the arguments for the functions on the
@@ -143,14 +145,18 @@ func (p Package) DrvPath(ev *Evaluator) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: parser.Pos{}})
+	s, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: parser.Pos{}})
 	if err != nil {
 		return "", err
 	}
-	if path.Dir(s.String) != ev.Effects.StoreDir() || !strings.HasSuffix(s.String, ".drv") {
-		return "", fmt.Errorf("path '%s' is not a valid derivation path", s.String)
+	drvPath := path.Clean(s.String)
+	if _, err := (store.Config{StoreDir: ev.Effects.StoreDir()}).ParseAbsolute(drvPath); err != nil {
+		return "", fmt.Errorf("path '%s' is not in the Nix store", s.String)
 	}
-	return s.String, nil
+	if !strings.HasSuffix(drvPath, ".drv") {
+		return "", fmt.Errorf("path '%s' is not a valid derivation path", drvPath)
+	}
+	return drvPath, nil
 }
 
 // OutputName is the name of the output that v stands for.

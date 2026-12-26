@@ -57,6 +57,11 @@ in {
   functor2 = [ { __functor = self: { z ? "z" }: a; } ];
   deep = [ [ [ [ [ a ] ] ] ] ];
   emptyout = { name = "n"; type = "derivation"; drvPath = a.drvPath; outputName = ""; };
+  badhash = { name = "n"; type = "derivation"; drvPath = "/nix/store/eeee0000000000000000000000000000-ab.drv"; outputName = "out"; };
+  nohash = { name = "n"; type = "derivation"; drvPath = "/nix/store/foo.drv"; outputName = "out"; };
+  unclean = { name = "n"; type = "derivation"; drvPath = builtins.replaceStrings [ "/store/" ] [ "/store//./" ] a.drvPath + "/"; outputName = "out"; };
+  intpath = { name = "n"; type = "derivation"; drvPath = 1; outputName = "out"; };
+  nested = builtins.foldl' (x: _: [ x ]) a (builtins.genList (x: x) 20000);
 }
 `
 
@@ -65,6 +70,7 @@ var packageCases = []string{
 	"fnset", "need", "plainfn", "num", "str", "none", "empty", "elist", "path", "strict",
 	"fake", "fake2", "fake3", "noname", "badname", "notstore", "notdrv", "ctxname", "handmade", "setdrv",
 	"throwtype", "partial", "partial2", "updated", "same", "drvattrs", "functor", "functor2", "deep", "emptyout",
+	"badhash", "nohash", "unclean", "intpath", "nested",
 }
 
 // goonix instantiate finds the derivations that nix-instantiate finds, prints

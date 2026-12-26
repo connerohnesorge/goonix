@@ -11,11 +11,13 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // exprArgs holds the arguments that eval, instantiate and build share with
@@ -125,6 +127,35 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 		a.attrs = []string{""}
 	}
 	return a, nil
+}
+
+// takeDrvFiles applies the two rules that only nix-build has. The files that are
+// derivations in the store, such as /nix/store/<hash>-name.drv or that with
+// !output behind it, are not evaluated: it takes them out of a and returns them.
+// And with - no file counts.
+func (a *exprArgs) takeDrvFiles() []string {
+	if a.stdin {
+		a.files = nil
+	}
+	if a.fromArgs {
+		return nil
+	}
+	var drvs, others []string
+	for _, file := range a.files {
+		drvPath, output, hasOutput := strings.Cut(file, "!")
+		drvPath = path.Clean(drvPath)
+		_, err := store.Config{}.ParseAbsolute(drvPath)
+		if err != nil || !strings.HasSuffix(drvPath, ".drv") {
+			others = append(others, file)
+			continue
+		}
+		if hasOutput {
+			drvPath += "!" + output
+		}
+		drvs = append(drvs, drvPath)
+	}
+	a.files = others
+	return drvs
 }
 
 // splitShortFlags splits the first of args if it is several flags in one: -EA
