@@ -7,11 +7,13 @@
 package builder_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -227,5 +229,76 @@ func TestBuildTargets(t *testing.T) {
 	}
 	if got := builder.ExitStatus(b.Build()); got != 0 {
 		t.Errorf("no targets give exit status %d", got)
+	}
+}
+
+// waitingSubstituter has nothing. It answers for a path whose name ends in
+// "-part-N" once wait has returned.
+type waitingSubstituter struct {
+	wait func(ctx context.Context) error
+}
+
+func (w waitingSubstituter) TrySubstitute(ctx context.Context, _ *local.Store, p string) (bool, error) {
+	if !strings.Contains(p, "-part-") {
+		return false, nil
+	}
+	return false, w.wait(ctx)
+}
+
+// buildWith builds a derivation whose inputs are called part-N, for N below
+// parts, and bad, which fails when it is there.
+func buildWith(t *testing.T, sub builder.Substituter, parts int, bad bool) builtPaths {
+	t.Helper()
+	if !userMountNSAvailable() {
+		t.Skip("no user namespaces")
+	}
+	t.Setenv("NIX_CONF_DIR", t.TempDir())
+	t.Setenv("NIX_CONFIG", "")
+	root := t.TempDir()
+	done := make(chan builtPaths, 1)
+	go func() {
+		done <- goonixBuiltPaths(t, root, fmt.Sprintf(`let
+		  drv = name: script: (builtins.derivationStrict { inherit name; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" script ]; }).out;
+		in builtins.derivationStrict { name = "all"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo > $out" ];
+		  parts = builtins.genList (n: drv "part-${toString n}" "echo > $out") %d;
+		  bad = if %t then drv "bad" "exit 7" else null; }`, parts, bad), sub)
+	}()
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(time.Minute):
+		t.Fatal("the build does not end")
+		return builtPaths{}
+	}
+}
+
+// The substituter is asked for several paths at once.
+func TestSubstitutionsRunAtOnce(t *testing.T) {
+	const parts = 3
+	var asked atomic.Int32
+	all := make(chan struct{})
+	got := buildWith(t, waitingSubstituter{func(ctx context.Context) error {
+		if asked.Add(1) == parts {
+			close(all)
+		}
+		select {
+		case <-all:
+		case <-ctx.Done():
+		}
+		return ctx.Err()
+	}}, parts, false)
+	if got.err != "" {
+		t.Error(got.err)
+	}
+}
+
+// A failed build ends the downloads for the other ones, and is what is reported.
+func TestFailureStopsSubstitution(t *testing.T) {
+	got := buildWith(t, waitingSubstituter{func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}, 2, true)
+	if !strings.Contains(got.err, "exit code 7") || got.status != 100 {
+		t.Errorf("status %d, error %q", got.status, got.err)
 	}
 }
