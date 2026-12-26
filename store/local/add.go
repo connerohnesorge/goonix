@@ -5,16 +5,19 @@
 package local
 
 import (
-	"bytes"
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 	"github.com/nix-community/go-nix/pkg/nixhash"
@@ -22,7 +25,8 @@ import (
 	"github.com/connerohnesorge/goonix/store"
 )
 
-// AddToStoreText writes a text object and registers it in the DB.
+// AddToStoreText adds a text object that refers to every valid path whose hash
+// part it contains, as Nix's toFile does with the context of its argument.
 func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err error) {
 	refs, err := s.ScanReferences([]byte(contents))
 	if err != nil {
@@ -32,68 +36,60 @@ func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err e
 	if err != nil {
 		return "", err
 	}
-	phys := PhysicalPath(s.Root, logicalPath)
-	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(phys, []byte(contents), 0o444); err != nil {
-		return "", err
-	}
-	return logicalPath, s.registerPath(logicalPath, "", 0, refs)
+	return logicalPath, s.add(logicalPath, refs, func(phys string) error {
+		return store.WriteTextToStore(phys, contents)
+	})
 }
 
-// AddToStoreFlat copies a single file into the store (flat NAR fingerprint).
-func (s *Store) AddToStoreFlat(sourceFile, name string) (logicalPath string, err error) {
-	logicalPath, err = s.pathConfig().StorePathForFilesystemPath(sourceFile, name)
+// AddToStore copies the file, symlink or directory at source into the store,
+// as `nix-store --add` does. A source has no references.
+func (s *Store) AddToStore(source, name string) (logicalPath string, err error) {
+	logicalPath, err = s.pathConfig().StorePathForFilesystemPath(source, name)
 	if err != nil {
 		return "", err
 	}
-	phys := PhysicalPath(s.Root, logicalPath)
-	if err := copyFile(sourceFile, phys); err != nil {
-		return "", err
-	}
-	narHash, narSize, err := FlatNarHashAndSize(sourceFile)
-	if err != nil {
-		return "", err
-	}
-	var buf bytes.Buffer
-	if err := store.DumpPath(&buf, sourceFile); err != nil {
-		return "", err
-	}
-	refs, err := s.ScanReferences(buf.Bytes())
-	if err != nil {
-		return "", err
-	}
-	return logicalPath, s.registerPath(logicalPath, narHash, narSize, refs)
+	return logicalPath, s.add(logicalPath, nil, func(phys string) error {
+		return store.CopyPathToStore(source, phys)
+	})
 }
 
-// AddToStoreRecursive copies a directory tree into the store.
-func (s *Store) AddToStoreRecursive(sourceDir, name string) (logicalPath string, err error) {
-	logicalPath, err = s.pathConfig().StorePathForFilesystemPath(sourceDir, name)
+// add has write put an object at the physical path of logicalPath, and makes
+// it valid. write must be atomic. An object that is there without being valid
+// is replaced: it may be half of one, or changed since.
+func (s *Store) add(logicalPath string, refs []string, write func(phys string) error) error {
+	if ok, err := s.HasPath(logicalPath); err != nil || ok {
+		return err
+	}
+	unlock, err := s.LockPaths(logicalPath)
 	if err != nil {
-		return "", err
+		return err
+	}
+	defer unlock()
+	// Another process may have added it, and be using it already.
+	if ok, err := s.HasPath(logicalPath); err != nil || ok {
+		return err
 	}
 	phys := PhysicalPath(s.Root, logicalPath)
-	if err := store.CopyPathToStore(sourceDir, phys); err != nil {
-		return "", err
+	if err := write(phys); err != nil {
+		return err
+	}
+	if err := MakeReadOnly(phys); err != nil {
+		return err
 	}
 	narHash, narSize, err := NarHashAndSize(phys)
 	if err != nil {
-		return "", err
+		return err
 	}
-	refs, err := s.ScanPathReferences(logicalPath)
-	if err != nil {
-		return "", err
-	}
-	return logicalPath, s.registerPath(logicalPath, narHash, narSize, refs)
+	return s.RegisterPath(PathInfo{Path: logicalPath, PathMeta: PathMeta{NarHash: narHash, NarSize: narSize, Refs: refs}})
 }
 
-// ImportNAR streams the NAR in r into logicalPath. It hashes the NAR while
-// unpacking it into a temporary directory beside the store object, and only
-// moves it into place and registers it when the hash equals expectNarHash
-// (if given). Memory use does not grow with the NAR size.
-func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string) error {
-	phys := PhysicalPath(s.Root, logicalPath)
+// ImportPath streams the NAR in r into info.Path and registers it with the
+// rest of info. It hashes the NAR while unpacking it into a temporary
+// directory beside the store object, and only moves it into place when its
+// hash is info.NarHash and its size is info.NarSize. What info.Path refers to
+// must be valid. Memory use does not grow with the NAR size.
+func (s *Store) ImportPath(info PathInfo, r io.Reader) error {
+	phys := PhysicalPath(s.Root, info.Path)
 	if err := os.MkdirAll(filepath.Dir(phys), 0o755); err != nil {
 		return err
 	}
@@ -103,27 +99,45 @@ func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string)
 	}
 	defer func() { _ = RemoveStoreTree(tmpDir) }()
 	h := sha256.New()
-	counted := &countingReader{r: io.TeeReader(r, h)}
+	// One byte more than expected is enough to see that the NAR is too long,
+	// however much a hostile archive would expand to.
+	counted := &countingReader{r: io.TeeReader(io.LimitReader(r, info.NarSize+1), h)}
 	tmp := filepath.Join(tmpDir, "nar")
-	if err := unpackNAR(counted, tmp); err != nil {
-		return err
+	unpackErr := unpackNAR(counted, tmp)
+	if counted.n > info.NarSize {
+		return fmt.Errorf("size mismatch importing path '%s'; wanted: %d, got more", info.Path, info.NarSize)
+	}
+	if unpackErr != nil {
+		return unpackErr
 	}
 	// Hash any bytes the NAR reader left unread, so trailing data fails the
-	// hash check instead of being ignored.
+	// checks instead of being ignored.
 	if _, err := io.Copy(io.Discard, counted); err != nil {
 		return err
 	}
-	got := nixbase32.EncodeToString(h.Sum(nil))
-	if expectNarHash != "" && got != expectNarHash {
-		return fmt.Errorf("nar hash mismatch: got %s want %s", got, expectNarHash)
+	if got := nixbase32.EncodeToString(h.Sum(nil)); got != info.NarHash {
+		return fmt.Errorf("hash mismatch importing path '%s'; wanted: sha256:%s, got: sha256:%s", info.Path, info.NarHash, got)
+	}
+	if counted.n != info.NarSize {
+		return fmt.Errorf("size mismatch importing path '%s'; wanted: %d, got: %d", info.Path, info.NarSize, counted.n)
+	}
+	for _, ref := range info.Refs {
+		if ref == info.Path {
+			continue
+		}
+		if ok, err := s.IsValidPath(ref); err != nil {
+			return err
+		} else if !ok {
+			return fmt.Errorf("cannot import '%s': its reference '%s' is not valid", info.Path, ref)
+		}
 	}
 	// Another process may have fetched the same path and be using it already.
-	unlock, err := s.LockPaths(logicalPath)
+	unlock, err := s.LockPaths(info.Path)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if ok, err := s.HasPath(logicalPath); err != nil || ok {
+	if ok, err := s.HasPath(info.Path); err != nil || ok {
 		return err
 	}
 	if err := RemoveStoreTree(phys); err != nil {
@@ -132,11 +146,7 @@ func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string)
 	if err := MoveStoreTree(tmp, phys); err != nil {
 		return err
 	}
-	refs, err := s.ScanPathReferences(logicalPath)
-	if err != nil {
-		return err
-	}
-	return s.registerPath(logicalPath, got, counted.n, refs)
+	return s.RegisterPath(info)
 }
 
 // MoveStoreTree renames a store object. Moving a directory updates its ".."
@@ -186,45 +196,71 @@ func RemoveStoreTree(path string) error {
 	return os.RemoveAll(path)
 }
 
-func (s *Store) registerPath(logicalPath, narHash string, narSize int64, refs []string) error {
+// RegisterPath marks info.Path valid, replacing what was known about it.
+func (s *Store) RegisterPath(info PathInfo) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO ValidPaths(path, narHash, narSize) VALUES (?, ?, ?)`, logicalPath, narHash, narSize); err != nil {
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO ValidPaths(path, narHash, narSize, registrationTime, deriver, sigs, ca) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		info.Path, info.NarHash, info.NarSize, time.Now().Unix(), info.Deriver, strings.Join(info.Sigs, " "), info.CA); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM Refs WHERE referrer = ?`, logicalPath); err != nil {
+	if _, err := tx.Exec(`DELETE FROM Refs WHERE referrer = ?`, info.Path); err != nil {
 		return err
 	}
-	for _, ref := range refs {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO Refs(referrer, reference) VALUES (?, ?)`, logicalPath, ref); err != nil {
+	for _, ref := range info.Refs {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO Refs(referrer, reference) VALUES (?, ?)`, info.Path, ref); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
+// RegisterValidPath marks logicalPath valid. Deriver, signatures and content
+// address are left empty: RegisterPath takes those.
+func (s *Store) RegisterValidPath(logicalPath, narHash string, narSize int64, refs []string) error {
+	return s.RegisterPath(PathInfo{Path: logicalPath, PathMeta: PathMeta{NarHash: narHash, NarSize: narSize, Refs: refs}})
+}
+
 // IsValidPath reports whether logicalPath is registered.
 func (s *Store) IsValidPath(logicalPath string) (bool, error) {
-	return s.isValidPathQuery(logicalPath)
+	var one int
+	err := s.DB.QueryRow(`SELECT 1 FROM ValidPaths WHERE path = ?`, logicalPath).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-// PathMeta is the registered NAR metadata Nix puts in structured-attrs path info.
+// PathInfo is a store path with what the store knows about it.
+type PathInfo struct {
+	Path string
+	PathMeta
+}
+
+// PathMeta is what the store knows about a valid path.
 type PathMeta struct {
-	NarHash string
+	NarHash string // nixbase32 SHA-256, without a prefix
 	NarSize int64
 	Refs    []string
+	Deriver string   // the store path of the .drv, or empty
+	Sigs    []string // "keyname:base64", as a binary cache gave them
+	CA      string   // content address, or empty
 }
 
-// QueryPathMeta returns the registered NAR hash (nixbase32, no prefix), size, and references.
+// QueryPathMeta returns what the store knows about logicalPath, which must be
+// valid.
 func (s *Store) QueryPathMeta(logicalPath string) (PathMeta, error) {
 	var meta PathMeta
-	err := s.DB.QueryRow(`SELECT narHash, narSize FROM ValidPaths WHERE path = ?`, logicalPath).Scan(&meta.NarHash, &meta.NarSize)
+	var sigs string
+	err := s.DB.QueryRow(`SELECT coalesce(narHash, ''), narSize, deriver, sigs, ca FROM ValidPaths WHERE path = ?`, logicalPath).
+		Scan(&meta.NarHash, &meta.NarSize, &meta.Deriver, &sigs, &meta.CA)
 	if err != nil {
 		return PathMeta{}, err
 	}
+	meta.Sigs = strings.Fields(sigs)
 	meta.Refs, err = s.QueryReferences(logicalPath)
 	if err != nil {
 		return PathMeta{}, err
@@ -253,26 +289,6 @@ func (s *Store) QueryReferences(logicalPath string) ([]string, error) {
 // RecordDerivationOutput links a built output path to its derivation.
 func (s *Store) RecordDerivationOutput(drvPath, outputID, outPath string) error {
 	_, err := s.DB.Exec(`INSERT OR REPLACE INTO DerivationOutputs(drvPath, id, path) VALUES (?, ?, ?)`, drvPath, outputID, outPath)
-	return err
-}
-
-func copyFile(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o444)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
 	return err
 }
 

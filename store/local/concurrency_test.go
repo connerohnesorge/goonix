@@ -31,7 +31,7 @@ func TestSecondWriterWaitsForFirst(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		_ = tx.Commit()
 	}()
-	if err := s2.registerPath("/nix/store/bbbb-two", "h", 1, nil); err != nil {
+	if err := s2.RegisterValidPath("/nix/store/bbbb-two", "h", 1, nil); err != nil {
 		t.Fatalf("second writer: %v", err)
 	}
 }
