@@ -27,7 +27,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
-| Language | 152 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
+| Language | 155 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
