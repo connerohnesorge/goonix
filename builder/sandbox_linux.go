@@ -76,8 +76,11 @@ type sandboxBind struct {
 // start. The descriptor closes without it when the builder starts.
 type sandboxFailure struct {
 	// NoNamespaces is set when this system does not let goonix make a sandbox.
-	NoNamespaces bool   `json:"noNamespaces"`
-	Message      string `json:"message"`
+	NoNamespaces bool `json:"noNamespaces"`
+	// NoBuilder is set when the sandbox is there and the builder is not, or is
+	// no program.
+	NoBuilder bool   `json:"noBuilder"`
+	Message   string `json:"message"`
 }
 
 // runSandboxed runs the builder in its own user, mount, process, network, IPC
@@ -200,6 +203,9 @@ func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 		if fail.NoNamespaces {
 			return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
 		}
+		if fail.NoBuilder {
+			return noBuilder(log, fail.Message)
+		}
 		return errors.New(fail.Message)
 	}
 	return errors.Join(encodeErr, readErr, builderExitError(err))
@@ -240,18 +246,6 @@ func hostRoot() bool {
 		}
 	}
 	return false
-}
-
-// builderExitError words the end of a builder the way Nix does.
-func builderExitError(err error) error {
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		return err
-	}
-	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return fmt.Errorf("builder failed due to signal %d (%s)", ws.Signal(), ws.Signal())
-	}
-	return fmt.Errorf("builder failed with exit code %d", exit.ExitCode())
 }
 
 // writeSandboxFiles creates the directories and plain files of the builder's

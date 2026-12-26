@@ -115,8 +115,22 @@ type buildSpawn struct {
 	privateNet bool
 }
 
-// BuildRealisation builds rootDrv and everything it depends on.
+// Target is a derivation to build.
+type Target struct {
+	DrvPath string
+	// Outputs are the names of the outputs that are wanted. When there are none,
+	// every output is.
+	Outputs []string
+}
+
+// BuildRealisation builds every output of rootDrv.
 func (b *Builder) BuildRealisation(rootDrv string) error {
+	return b.Build(Target{DrvPath: rootDrv})
+}
+
+// Build makes the outputs of targets valid, and everything that they need for
+// it. It stops at the first failure. ExitStatus says what kind it is.
+func (b *Builder) Build(targets ...Target) error {
 	// Hold off garbage collection until this build is done.
 	unlock, err := b.Store.LockForBuild()
 	if err != nil {
@@ -134,14 +148,16 @@ func (b *Builder) BuildRealisation(rootDrv string) error {
 		}
 	}
 	// TopoSort rejects an unloadable graph before anything runs.
-	if _, err := TopoSort(rootDrv, b.Load); err != nil {
-		return err
+	for _, t := range targets {
+		if _, err := TopoSort(t.DrvPath, b.Load); err != nil {
+			return err
+		}
 	}
 	r, err := b.newRealiser()
 	if err != nil {
 		return err
 	}
-	return r.run(rootDrv)
+	return r.run(targets)
 }
 
 // buildOne builds d. Outputs that are already valid are left alone; when
@@ -178,7 +194,7 @@ func (b *Builder) buildOne(ctx context.Context, drvPath string, d *gonixdrv.Deri
 	if err := b.checkRequirements(drvPath, d); err != nil {
 		return err
 	}
-	return within(ctx, b.slots, func() error {
+	err = within(ctx, b.slots, func() error {
 		switch {
 		case d.Builder == builtinUnpack:
 			return b.buildBuiltinUnpack(ctx, drvPath, d, outPaths)
@@ -187,6 +203,7 @@ func (b *Builder) buildOne(ctx context.Context, drvPath string, d *gonixdrv.Deri
 		}
 		return b.runBuilder(ctx, drvPath, d, outPaths)
 	})
+	return describeBuilderFailure(drvPath, d, err)
 }
 
 // missingOutputs is the part of outPaths that is not valid.
@@ -277,9 +294,9 @@ func fixedOutputHashError(drvPath, algo, want string, err error) error {
 	spec, err1 := sriFromBase16(algo, want)
 	got, err2 := sriFromBase16(algo, mm.GotBase16)
 	if err1 != nil || err2 != nil {
-		return fmt.Errorf("hash mismatch in fixed-output derivation '%s':\n  specified: %s\n     got:    %s", drvPath, want, mm.GotBase16)
+		spec, got = want, mm.GotBase16
 	}
-	return fmt.Errorf("hash mismatch in fixed-output derivation '%s':\n  specified: %s\n     got:    %s", drvPath, spec, got)
+	return &statusError{statusHashMismatch, fmt.Errorf("hash mismatch in fixed-output derivation '%s':\n  specified: %s\n     got:    %s", drvPath, spec, got)}
 }
 
 func sriFromBase16(algo, base16 string) (string, error) {
@@ -676,7 +693,10 @@ func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *gonixdr
 	if err := restore(); err != nil {
 		return err
 	}
-	return runErr
+	if runErr != nil && cmd.ProcessState == nil {
+		return noBuilder(log, runErr.Error())
+	}
+	return builderExitError(runErr)
 }
 
 // stashValidOutputs moves the outputs that are already valid out of the way
