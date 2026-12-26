@@ -22,6 +22,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/store/place"
 	"github.com/connerohnesorge/goonix/substituter"
 )
 
@@ -75,7 +76,7 @@ func (c *fakeCache) add(t *testing.T, name, contents string, refs []string, edit
 	path := "/nix/store/" + hash + "-" + name
 	var nar bytes.Buffer
 	src := t.TempDir() + "/f"
-	if err := store.WriteTextToStore(src, contents); err != nil {
+	if err := place.Text(src, contents); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DumpPath(&nar, src); err != nil {

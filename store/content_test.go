@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 	gonixnar "github.com/nix-community/go-nix/pkg/nar"
 )
 
@@ -32,7 +33,7 @@ func tree(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "run"), []byte("#!"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkExecutable(filepath.Join(dir, "run")); err != nil {
+	if err := place.MarkExecutable(filepath.Join(dir, "run")); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" { // which lets only some users make links
@@ -52,24 +53,24 @@ func dump(t *testing.T, path string) []byte {
 	return nar.Bytes()
 }
 
-func TestCopyPathToStore(t *testing.T) {
+func TestPlaceTreeAndText(t *testing.T) {
 	src := tree(t)
 	dst := filepath.Join(t.TempDir(), "store", "copy")
 	for range 2 { // the second copy takes the place of the first
-		if err := store.CopyPathToStore(src, dst); err != nil {
+		if err := place.Tree(src, dst); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(dump(t, dst), dump(t, src)) {
 			t.Fatal("the copy is not the same")
 		}
 	}
-	if err := store.WriteTextToStore(dst, "text"); err != nil {
+	if err := place.Text(dst, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "text" {
 		t.Fatalf("%q, %v", got, err)
 	}
-	if err := store.CopyPathToStore(filepath.Join(src, "nope"), dst); err == nil {
+	if err := place.Tree(filepath.Join(src, "nope"), dst); err == nil {
 		t.Fatal("no error for a missing source")
 	}
 	if left, err := os.ReadDir(filepath.Dir(dst)); err != nil || len(left) != 1 {

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/store/place"
 )
 
 const (
@@ -246,5 +246,5 @@ func (t *Tree) Keep(name string) (string, error) {
 	if _, err := os.Lstat(dir); err == nil {
 		return dir, nil
 	}
-	return dir, store.CopyPathToStore(t.Path, dir)
+	return dir, place.Tree(t.Path, dir)
 }

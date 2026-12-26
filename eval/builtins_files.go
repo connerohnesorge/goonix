@@ -17,6 +17,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 	"github.com/nix-community/go-nix/pkg/nixhash"
 )
 
@@ -443,7 +444,7 @@ func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 
 // addText puts a file into the store at p.
 func (ev *Evaluator) addText(p, content string, pos parser.Pos) (*Value, error) {
-	err := ev.addToStore(p, func(phys string) error { return store.WriteTextToStore(phys, content) })
+	err := ev.addToStore(p, func(phys string) error { return place.Text(phys, content) })
 	if err != nil {
 		return nil, atPos(err, pos)
 	}
@@ -582,6 +583,8 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 			return nil, err
 		}
 		from = filtered
+	} else {
+		from = ev.hostPath(from)
 	}
 	if src.hash != nil && verifyTreeHash(from, src.hash.Format(nixhash.SRI, true)) != nil {
 		return nil, sourceMismatch(src, pos)
@@ -621,30 +624,31 @@ func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {
 // copyFiltered copies src to dest without the files that filter refuses. It is
 // not called for src itself.
 func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest string) error {
-	info, err := os.Lstat(src)
+	host := ev.hostPath(src)
+	info, err := os.Lstat(host)
 	if err != nil {
 		return err
 	}
 	switch mode := info.Mode(); {
 	case mode&fs.ModeSymlink != 0:
-		target, err := os.Readlink(src)
+		target, err := os.Readlink(host)
 		if err != nil {
 			return err
 		}
 		return os.Symlink(target, dest)
 	case mode.IsRegular():
-		content, err := os.ReadFile(src)
+		content, err := os.ReadFile(host)
 		if err != nil {
 			return atPos(fileError(err, "opening file '%s'", src), pos)
 		}
-		return os.WriteFile(dest, content, mode.Perm())
+		return os.WriteFile(dest, content, mode.Perm()|0o400)
 	case !mode.IsDir():
 		return evalErr(pos, "file '%s' has an unsupported type", src)
 	}
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(src)
+	entries, err := os.ReadDir(host)
 	if err != nil {
 		return atPos(fileError(err, "reading directory '%s'", src), pos)
 	}

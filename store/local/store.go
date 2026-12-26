@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 
 	_ "modernc.org/sqlite"
 )
@@ -140,7 +141,7 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 	// Another process may have written the file since, and be using it.
 	// Windows also refuses to rename over a read-only file.
 	if old, err := os.ReadFile(phys); err != nil || !bytes.Equal(old, content) {
-		if err := store.WriteTextToStore(phys, string(content)); err != nil {
+		if err := place.Text(phys, string(content)); err != nil {
 			return err
 		}
 	}

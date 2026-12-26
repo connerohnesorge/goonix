@@ -16,6 +16,7 @@ import (
 	gonixnar "github.com/nix-community/go-nix/pkg/nar"
 
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 )
 
 // unpackNAR restores the NAR in r at dest. Regular files and directories are
@@ -116,7 +117,7 @@ func (u *narRestorer) entry(hdr *gonixnar.Header, contents io.Reader) error {
 			return closeErr
 		}
 		if hdr.Executable {
-			return store.MarkExecutable(target)
+			return place.MarkExecutable(target)
 		}
 		return nil
 	default:

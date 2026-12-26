@@ -1,6 +1,7 @@
 package ladder_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/connerohnesorge/goonix/store"
 )
 
 // buildGoonix compiles cmd/goonix once per test into dir.
@@ -60,6 +63,7 @@ func TestInstantiateClosureMatchesGolden(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				checkDrvRoundTrip(t, filepath.Base(f), b)
 				sum := sha256.Sum256(b)
 				got = append(got, hex.EncodeToString(sum[:])+"  "+filepath.Base(f))
 			}
@@ -106,5 +110,25 @@ func TestEvalLibVersionMatchesGolden(t *testing.T) {
 	}
 	if got := strings.Trim(strings.TrimSpace(string(out)), `"`); got != strings.TrimSpace(string(want)) {
 		t.Fatalf("lib.version = %q, want %q", got, want)
+	}
+}
+
+// checkDrvRoundTrip reads the .drv file name and writes it again. That must
+// give the same bytes, and a store path with the name of the file.
+func checkDrvRoundTrip(t *testing.T, name string, body []byte) {
+	t.Helper()
+	d, err := store.ReadDerivation(bytes.NewReader(body))
+	if err != nil {
+		t.Errorf("%s: %v", name, err)
+		return
+	}
+	var again bytes.Buffer
+	if err := store.WriteDerivation(&again, d); err != nil {
+		t.Errorf("%s: %v", name, err)
+	} else if !bytes.Equal(again.Bytes(), body) {
+		t.Errorf("%s is different when written again", name)
+	}
+	if p, err := store.DrvPathFromDerivation(store.Config{}, strings.TrimSuffix(name[33:], ".drv"), d); err != nil || p != "/nix/store/"+name {
+		t.Errorf("%s: its path is %s (%v)", name, p, err)
 	}
 }

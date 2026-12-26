@@ -157,7 +157,7 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 			return nil, atPos(err, pos)
 		}
 		ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
-		v, err := ev.materializeTreeSource(source, sourceName(p))
+		v, err := ev.materializeTreeSource(ev.hostPath(source), sourceName(p))
 		if err != nil {
 			return nil, evalErr(pos, "%s", err.Error())
 		}
@@ -178,7 +178,7 @@ func sourceName(p string) string {
 	return "source" // the root directory
 }
 
-// resolveSourcePath gives the file to read for p, with all symlinks followed.
+// resolveSourcePath gives p with all symlinks followed. It must exist.
 func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
 	resolved, err := ev.resolveSymlinks(p, allSymlinks)
 	if err != nil {
@@ -191,7 +191,7 @@ func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
 	if info == nil {
 		return "", fmt.Errorf("path '%s' does not exist", resolved)
 	}
-	return ev.hostPath(resolved), nil
+	return resolved, nil
 }
 
 func hasNixStringContext(ctx []StringContextElem) bool {

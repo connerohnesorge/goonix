@@ -22,40 +22,18 @@ const CaseInsensitiveStore = true
 // NAR needs one for every regular file.
 const ExecStreamName = "nova.exec"
 
-func execStreamPath(path string) string { return path + ":" + ExecStreamName }
+// ExecStreamPath is the stream that marks the file at path.
+func ExecStreamPath(path string) string { return path + ":" + ExecStreamName }
 
 // IsExecutable reports whether the regular file at path carries the
 // executable stream. The stream's content is not read: presence is the bit.
 func IsExecutable(path string, fi fs.FileInfo) bool {
-	f, err := os.Open(execStreamPath(path))
+	f, err := os.Open(ExecStreamPath(path))
 	if err != nil {
 		return false
 	}
 	f.Close()
 	return true
-}
-
-// MarkExecutable adds the executable stream to the regular file at path. A
-// read-only file cannot gain a stream, so the attribute is cleared for the
-// write and put back afterwards.
-func MarkExecutable(path string) error {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	readOnly := fi.Mode().Perm()&0o200 == 0
-	if readOnly {
-		if err := os.Chmod(path, 0o644); err != nil {
-			return err
-		}
-	}
-	werr := os.WriteFile(execStreamPath(path), []byte("1"), 0o644)
-	if readOnly {
-		if err := os.Chmod(path, 0o444); err != nil && werr == nil {
-			werr = err
-		}
-	}
-	return werr
 }
 
 // ReadLinkTarget returns the target of the symlink at path with forward

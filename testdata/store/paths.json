@@ -1,0 +1,515 @@
+{
+	"derivation __contentAddressed 1": {
+		"error": "expected a Boolean but found an integer: 1"
+	},
+	"derivation __contentAddressed false": {
+		"value": "{\"drv\":\"/nix/store/wslkipdmb448bb11540nasdclxw61g88-d.drv\",\"out\":\"/nix/store/0djd7dbgz44fwngfccpzw40ikqvrwcfx-d\"}"
+	},
+	"derivation __contentAddressed true": {
+		"error": "experimental Nix feature 'ca-derivations' is disabled; add '--extra-experimental-features ca-derivations' to enable it"
+	},
+	"derivation __impure 1": {
+		"error": "expected a Boolean but found an integer: 1"
+	},
+	"derivation __impure false": {
+		"value": "{\"drv\":\"/nix/store/x8ipdwq37n8vhxzsihyxkax955cz63bd-d.drv\",\"out\":\"/nix/store/gcxl5bv8rxfmpsgrn8461l0ny69lr2fc-d\"}"
+	},
+	"derivation __impure true": {
+		"error": "experimental Nix feature 'impure-derivations' is disabled; add '--extra-experimental-features impure-derivations' to enable it"
+	},
+	"derivation all outputs of an input": {
+		"value": "{\"drv\":\"/nix/store/nxp3firh8mqcfz1mdjrlk0kmvncyiiry-d.drv\",\"out\":\"/nix/store/c9a8qjhz4shhxfgnrbmdzy11a8f3xxkj-d\"}"
+	},
+	"derivation args": {
+		"value": "{\"drv\":\"/nix/store/6inprpfassyz2slrw4k5rrkjzc7yzsz5-d.drv\",\"out\":\"/nix/store/fj3ayvgy3cxkrr7zjkilppcxkbzvmlml-d\"}"
+	},
+	"derivation both fixed outputs": {
+		"value": "{\"drv\":\"/nix/store/26w58ssx990ah3p2p71zdq797igczzn5-d.drv\",\"out\":\"/nix/store/3gfzkddwzrkiqk46bs2rc7sjx9npw16n-d\"}"
+	},
+	"derivation builder from a source": {
+		"value": "{\"drv\":\"/nix/store/07dypg7g32z4g6sy4syvi8lwmhm82901-d.drv\",\"out\":\"/nix/store/8mrllxpkawzikmgrkkyad21cb4ihdxrd-d\"}"
+	},
+	"derivation chain": {
+		"value": "{\"drv\":\"/nix/store/b9bfi4hr5rqysf4lh3s9j8pks70vgzi0-d.drv\",\"out\":\"/nix/store/k46bk8pgd0dwgl8xxhimbxqmabybnawc-d\"}"
+	},
+	"derivation chain, two outputs": {
+		"value": "{\"doc\":\"/nix/store/2zcrqi6wg4zifwcrmsg0hq46hy1pm52n-d-doc\",\"drv\":\"/nix/store/ircikqfjpkd6rh8v75xsg1728hbgj17s-d.drv\",\"out\":\"/nix/store/x3wi4cax17vns3lna80ai9z0d75mzws9-d\"}"
+	},
+	"derivation diamond": {
+		"value": "{\"drv\":\"/nix/store/dix68c31d0jh96lni2wiqrj86vcjas9w-d.drv\",\"out\":\"/nix/store/kw2x1fc23kf39lmnhy5p2mik01c5qaz8-d\"}"
+	},
+	"derivation environment": {
+		"value": "{\"drv\":\"/nix/store/48fiw0ya407d070g6h3bkjbisd8a49ch-d.drv\",\"out\":\"/nix/store/2j6b9kiw8gmwjqp08x6410zwyxyq0hik-d\"}"
+	},
+	"derivation first output is not out": {
+		"value": "{\"dev\":\"/nix/store/57g37dic6s6hachkiqz7viyzisd31ssv-d-dev\",\"drv\":\"/nix/store/7p33rqxck3m3p56m528n44irj5bx6fvy-d.drv\",\"out\":\"/nix/store/0l9mrdczacmyym8igv4wsy38ryhx6xpl-d\"}"
+	},
+	"derivation fixed output with inputs": {
+		"value": "{\"drv\":\"/nix/store/2s3zgnch32315h3qmhh1kxidwym1gyk2-d.drv\",\"out\":\"/nix/store/lr5pnc5yz8g4j4k8vxky2dm3d7a17jds-d\"}"
+	},
+	"derivation input drvPath, no use": {
+		"value": "{\"drv\":\"/nix/store/pyrixfplv4p5mg9hvc4smq2aw357as41-d.drv\",\"out\":\"/nix/store/fmdhp7j3yaligi5msbzjjvbqzn0g6gin-d\"}"
+	},
+	"derivation input with a fixed output": {
+		"value": "{\"drv\":\"/nix/store/58qhnqnfj9kfh6hagj4dh95g34gdlmmc-d.drv\",\"out\":\"/nix/store/djsnhbivmcxj8zn96k7yasvxqq8c64wk-d\"}"
+	},
+	"derivation input with a recursive fixed output": {
+		"value": "{\"drv\":\"/nix/store/5d1ypfphaxapcpx919yk6g26dmiv7ml2-d.drv\",\"out\":\"/nix/store/xdfg5xj0yvlhxwy9bbi3392xzq926p1r-d\"}"
+	},
+	"derivation input with three outputs": {
+		"value": "{\"drv\":\"/nix/store/np1j2ggdgzaaq3bl54z3vrazlshzyj0x-d.drv\",\"out\":\"/nix/store/cjm2zl10h7ydmfhg40kd0k0yypwf1r4c-d\"}"
+	},
+	"derivation name": {
+		"value": "{\"drv\":\"/nix/store/dgrxggkv435byhsmch3nksj3z7vfba5m-a-1.2+b.drv\",\"out\":\"/nix/store/9klx19b3x7hhxcwq0bs9v924fq5rhkqp-a-1.2+b\"}"
+	},
+	"derivation no output out": {
+		"value": "{\"bin\":\"/nix/store/xzjhxhfqcj68wx6rk8dxcydv8ylkj3y4-d-bin\",\"dev\":\"/nix/store/qcdy3hp3z4r9hrj8szs0krkz1q83xap0-d-dev\",\"drv\":\"/nix/store/d2c616y03r7k7vxhl7b5p0vz18ary8z5-d.drv\"}"
+	},
+	"derivation one output, not out": {
+		"value": "{\"drv\":\"/nix/store/rnggnxmqdpdbrgn1jp9nqbcf0gdxyd82-d.drv\",\"lib\":\"/nix/store/kaa7vyylccpigvx5z9519wnkmbg76203-d-lib\"}"
+	},
+	"derivation other output of an input": {
+		"value": "{\"drv\":\"/nix/store/16n3mwrz3fwpijn6ma4na6ah5fwdpdb7-d.drv\",\"out\":\"/nix/store/famg8xk0y49yphnf7p9gczcwcc9jv4cp-d\"}"
+	},
+	"derivation other system": {
+		"value": "{\"drv\":\"/nix/store/zhvkmgqjl6j5wlvl2xxsfgg2lcgppmxw-d.drv\",\"out\":\"/nix/store/x5p0q9l3p1jkgzl7y8cd2wi71zgia3ng-d\"}"
+	},
+	"derivation outputs not in order": {
+		"value": "{\"a\":\"/nix/store/xjbv9qj1wlxfdijs1bi1m5fi4gjd04vj-d-a\",\"drv\":\"/nix/store/lyjpvq5zinaghvbv1kgigki0vdccg26n-d.drv\",\"out\":\"/nix/store/aaskmi3d196y9wng43rgl3kfrriqphgc-d\",\"z\":\"/nix/store/qapvmxjy4d0pp23kwbqqy4h5pgbrnzak-d-z\"}"
+	},
+	"derivation plain": {
+		"value": "{\"drv\":\"/nix/store/nrb4avj6pm8s9wv5zqyxn1zf91648msi-d.drv\",\"out\":\"/nix/store/008ymi3hnvhs3kkssdj22blkwr62crxl-d\"}"
+	},
+	"derivation source input": {
+		"value": "{\"drv\":\"/nix/store/2gn79bzpys59rldiyjpjihxkv2lcqs52-d.drv\",\"out\":\"/nix/store/0gk8asmk5ycr06038wcn4d3q62xb60cl-d\"}"
+	},
+	"derivation structured": {
+		"value": "{\"dev\":\"/nix/store/wy8l6mzgqd8fr6iqk9knybwh4q4all2v-d-dev\",\"drv\":\"/nix/store/0bfsbvi73rcplgnq84qf02b5pgxsybfi-d.drv\",\"out\":\"/nix/store/8fdjjnzvkl8jmrv78w19mnjs7jsx9ipf-d\"}"
+	},
+	"derivation text input": {
+		"value": "{\"drv\":\"/nix/store/zs686wcr73qlv341dpw0by44s0lvqash-d.drv\",\"out\":\"/nix/store/rz8mp4hxkzsa28xin3n31swj68df5k0h-d\"}"
+	},
+	"derivation three outputs": {
+		"value": "{\"a\":\"/nix/store/pyhrvcp79nnswv9fyw6x0vyh01i7dq06-d-a\",\"b\":\"/nix/store/rxl1pxh5hzg7hrrrg11s7sx3i9604jid-d-b\",\"drv\":\"/nix/store/mpgj2nh1s3sd5cayd9ny4nwrs4z7r937-d.drv\",\"out\":\"/nix/store/bbl2g4lm4b0hb39s27wqqw2wlvrmw17d-d\"}"
+	},
+	"derivation two outputs": {
+		"value": "{\"dev\":\"/nix/store/xdvrpf22nv4wrgdbazpql2b5jdlpb07v-d-dev\",\"drv\":\"/nix/store/hp4acm5j27vjrxkv7g67dwsiqrdn44jr-d.drv\",\"out\":\"/nix/store/9rpyzvn1rgvni1m9nsahjribm4sxlf34-d\"}"
+	},
+	"fetchurl.nix impure": {
+		"error": "experimental Nix feature 'impure-derivations' is disabled; add '--extra-experimental-features impure-derivations' to enable it"
+	},
+	"fetchurl.nix md5 base16": {
+		"value": "{\"drv\":\"/nix/store/yqyk5jnwnap13xk7jbhvh6k2daykqwl7-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/sbh8j8zajhw7l4yb7ambp21f00q30i5a-a.tar.xz\"}"
+	},
+	"fetchurl.nix md5 executable": {
+		"value": "{\"drv\":\"/nix/store/9qypw4h197mbh55yxnvhkrb1zy0i31x8-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/3rnj7vhiplyg2b22afbpicxq422pzznr-a.tar.xz\"}"
+	},
+	"fetchurl.nix md5 nix32": {
+		"value": "{\"drv\":\"/nix/store/56cyk89djml80y38picpsdzvhri3vzvp-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/sbh8j8zajhw7l4yb7ambp21f00q30i5a-a.tar.xz\"}"
+	},
+	"fetchurl.nix md5 sri": {
+		"value": "{\"drv\":\"/nix/store/g33zrnldqhvznzca0xwvjiprhiad3d6z-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/sbh8j8zajhw7l4yb7ambp21f00q30i5a-a.tar.xz\"}"
+	},
+	"fetchurl.nix md5 unpack": {
+		"value": "{\"drv\":\"/nix/store/bdi7h672y7hmwf8l10qlh9wh3lzpp42c-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/3rnj7vhiplyg2b22afbpicxq422pzznr-a.tar.xz\"}"
+	},
+	"fetchurl.nix name": {
+		"value": "{\"drv\":\"/nix/store/dn7nkam7148lanfg1mc9zqsh7kipg6br-b.drv\",\"name\":\"b\",\"out\":\"/nix/store/vx1rabiwpy8hkxk0p02hvnhq67gfsrvl-b\"}"
+	},
+	"fetchurl.nix outputHash": {
+		"value": "{\"drv\":\"/nix/store/iz2clxgkyv6qvzr5a6gr4m8487ryl8zi-a.drv\",\"name\":\"a\",\"out\":\"/nix/store/fv16lcs3lf0l78jdd486kp1p9rp2nniz-a\"}"
+	},
+	"fetchurl.nix sha1 base16": {
+		"value": "{\"drv\":\"/nix/store/isdjn8icvq702drps8mrrbg054bnjlzy-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/cvgqaly7dgrlszknnkzabac59r774fhw-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha1 executable": {
+		"value": "{\"drv\":\"/nix/store/pnmfkq965h34yxhipp9sd5l0qxlhppc9-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/11pqrpkxl28jggf0ah0riq2pcf9kbfis-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha1 nix32": {
+		"value": "{\"drv\":\"/nix/store/1phbravmg23qj3qbk06dhaygnmmwgwk8-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/cvgqaly7dgrlszknnkzabac59r774fhw-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha1 sri": {
+		"value": "{\"drv\":\"/nix/store/r2kycrjdfy9q0g1dp8hlsjl0j0lj4b79-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/cvgqaly7dgrlszknnkzabac59r774fhw-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha1 unpack": {
+		"value": "{\"drv\":\"/nix/store/6x9qsn5zraxmryn8y8cd45kwr34p36cf-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/11pqrpkxl28jggf0ah0riq2pcf9kbfis-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha256 base16": {
+		"value": "{\"drv\":\"/nix/store/mpqf3rrzyqgwdnfrj7g1x6ip5aj8g43i-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/4r3pqby70d139d17m8pi2p9ml5k4ir94-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha256 executable": {
+		"value": "{\"drv\":\"/nix/store/gc5hhd5afgn8j5fyqfnag4x11h95b7rg-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/2rj6j92gyx8wn1x13mymaizh218svl4g-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha256 nix32": {
+		"value": "{\"drv\":\"/nix/store/gp2j9smwvnwnx3j2nbgx66rlw4l8m2yd-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/4r3pqby70d139d17m8pi2p9ml5k4ir94-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha256 sri": {
+		"value": "{\"drv\":\"/nix/store/c8p1ddda3gl0i76s559b4alnbnwzx1b0-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/4r3pqby70d139d17m8pi2p9ml5k4ir94-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha256 unpack": {
+		"value": "{\"drv\":\"/nix/store/nlkp3q5zsp7mgwvrh9imhdxsfag91fzv-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/2rj6j92gyx8wn1x13mymaizh218svl4g-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha512 base16": {
+		"value": "{\"drv\":\"/nix/store/pq500cmjba7l0l4jnaax26gg6gg54p8a-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/7mckx7ispxjl0vj6qplmvgzvbgkp4nf7-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha512 executable": {
+		"value": "{\"drv\":\"/nix/store/ghlqfxl8ifh29plgiqrg5676mna9swiq-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/zkczcsvrcy9djrc39s8sxdm6wzn073yl-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha512 nix32": {
+		"value": "{\"drv\":\"/nix/store/86g8hhrndqhcc3cvwdzhfcj9bjrhqb54-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/7mckx7ispxjl0vj6qplmvgzvbgkp4nf7-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha512 sri": {
+		"value": "{\"drv\":\"/nix/store/hviyndjn974da7nim47zm46q0pibj1g6-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/7mckx7ispxjl0vj6qplmvgzvbgkp4nf7-a.tar.xz\"}"
+	},
+	"fetchurl.nix sha512 unpack": {
+		"value": "{\"drv\":\"/nix/store/bph7pvb2f6fh4skrpgag61di9g1x4l5s-a.tar.xz.drv\",\"name\":\"a.tar.xz\",\"out\":\"/nix/store/zkczcsvrcy9djrc39s8sxdm6wzn073yl-a.tar.xz\"}"
+	},
+	"filter argument": {
+		"error": "@ROOT@/dir/sub/deep/z regular"
+	},
+	"filter argument through a link": {
+		"error": "@ROOT@/dir/sub/deep/z regular"
+	},
+	"filter is not asked about the source": {
+		"value": "/nix/store/cblv0c867jbjysil4yfrnjjmcgc7yyk7-file"
+	},
+	"filterSource all": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"filterSource file": {
+		"value": "/nix/store/78sw4kgnlwlwp82n9crq3226z2pb1g91-run.sh"
+	},
+	"filterSource no function": {
+		"error": "expected a function but found an integer: 1"
+	},
+	"filterSource some": {
+		"value": "/nix/store/lfvl2jxajw8xy2d782bkxvj1ffk9h5iv-dir"
+	},
+	"filterSource string": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"fixed md5 base16 flat": {
+		"value": "{\"drv\":\"/nix/store/4c99510gr1ddviigjx7pihw477z4g9v0-d.drv\",\"out\":\"/nix/store/psnjbpvv8f044f9xifydv2hhb8pgr20b-d\"}"
+	},
+	"fixed md5 base16 recursive": {
+		"value": "{\"drv\":\"/nix/store/w01cxj09kmhazgvwmpifk3vb24qh6lyf-d.drv\",\"out\":\"/nix/store/xs8r0z01sm1kqpqnvivvfngph8hqz6cg-d\"}"
+	},
+	"fixed md5 base64 flat": {
+		"value": "{\"drv\":\"/nix/store/rbszc0kmvri7wm0nfann4cg8i04gcrpd-d.drv\",\"out\":\"/nix/store/psnjbpvv8f044f9xifydv2hhb8pgr20b-d\"}"
+	},
+	"fixed md5 base64 recursive": {
+		"value": "{\"drv\":\"/nix/store/lp4shxav5j08n90qh3j6bwjxxcyjv60h-d.drv\",\"out\":\"/nix/store/xs8r0z01sm1kqpqnvivvfngph8hqz6cg-d\"}"
+	},
+	"fixed md5 nix32 flat": {
+		"value": "{\"drv\":\"/nix/store/sh7fsmgsajv1vhngpy4zvvh1jyxa5wh2-d.drv\",\"out\":\"/nix/store/psnjbpvv8f044f9xifydv2hhb8pgr20b-d\"}"
+	},
+	"fixed md5 nix32 recursive": {
+		"value": "{\"drv\":\"/nix/store/8r4j5nbgqn4603hgym5xsapllbq3dqqd-d.drv\",\"out\":\"/nix/store/xs8r0z01sm1kqpqnvivvfngph8hqz6cg-d\"}"
+	},
+	"fixed md5 sri flat": {
+		"value": "{\"drv\":\"/nix/store/qarm6s5jg1xk03p91npm42642z0fjddw-d.drv\",\"out\":\"/nix/store/psnjbpvv8f044f9xifydv2hhb8pgr20b-d\"}"
+	},
+	"fixed md5 sri recursive": {
+		"value": "{\"drv\":\"/nix/store/2hha3fkklf4dcgrylmq6fbd7h6pv54ad-d.drv\",\"out\":\"/nix/store/xs8r0z01sm1kqpqnvivvfngph8hqz6cg-d\"}"
+	},
+	"fixed sha1 base16 flat": {
+		"value": "{\"drv\":\"/nix/store/fz2sa68v5c004yjr62bysxrbfcvfhfcr-d.drv\",\"out\":\"/nix/store/yp5klbnahlpvk9vzxbz5pbv8acaf61pp-d\"}"
+	},
+	"fixed sha1 base16 recursive": {
+		"value": "{\"drv\":\"/nix/store/kyhfwnrqrl45f4ziy43a1xh21n7gij8s-d.drv\",\"out\":\"/nix/store/ha17lkdbjx5jcmcwfcmdy3g0q5fd8yz0-d\"}"
+	},
+	"fixed sha1 base64 flat": {
+		"value": "{\"drv\":\"/nix/store/fdhdpc3bhbmy1ljjfz88glhs3v46vy7d-d.drv\",\"out\":\"/nix/store/yp5klbnahlpvk9vzxbz5pbv8acaf61pp-d\"}"
+	},
+	"fixed sha1 base64 recursive": {
+		"value": "{\"drv\":\"/nix/store/39y9m4qwswlhp908zk88sf99zkbwy2v1-d.drv\",\"out\":\"/nix/store/ha17lkdbjx5jcmcwfcmdy3g0q5fd8yz0-d\"}"
+	},
+	"fixed sha1 nix32 flat": {
+		"value": "{\"drv\":\"/nix/store/1xfdqc985kqs3rvk5g67i22vkmchn9vx-d.drv\",\"out\":\"/nix/store/yp5klbnahlpvk9vzxbz5pbv8acaf61pp-d\"}"
+	},
+	"fixed sha1 nix32 recursive": {
+		"value": "{\"drv\":\"/nix/store/lxzqgqqgy2vwcdrlm0q4gpn061i81xji-d.drv\",\"out\":\"/nix/store/ha17lkdbjx5jcmcwfcmdy3g0q5fd8yz0-d\"}"
+	},
+	"fixed sha1 sri flat": {
+		"value": "{\"drv\":\"/nix/store/7waw2zij6qka6l1pvs6qfci58a4l1wsb-d.drv\",\"out\":\"/nix/store/yp5klbnahlpvk9vzxbz5pbv8acaf61pp-d\"}"
+	},
+	"fixed sha1 sri recursive": {
+		"value": "{\"drv\":\"/nix/store/i4k4b5r7ahzp2jhqlh7rpbs057wrljgj-d.drv\",\"out\":\"/nix/store/ha17lkdbjx5jcmcwfcmdy3g0q5fd8yz0-d\"}"
+	},
+	"fixed sha256 base16 flat": {
+		"value": "{\"drv\":\"/nix/store/60z1ysd1wn6micsm3grgfklpbyz4mira-d.drv\",\"out\":\"/nix/store/lr5pnc5yz8g4j4k8vxky2dm3d7a17jds-d\"}"
+	},
+	"fixed sha256 base16 recursive": {
+		"value": "{\"drv\":\"/nix/store/6k95gq43r2h8c52yp2qrhp1rmd2lfi11-d.drv\",\"out\":\"/nix/store/65f163fb2nc66g8xysl620y07pajk6il-d\"}"
+	},
+	"fixed sha256 base64 flat": {
+		"value": "{\"drv\":\"/nix/store/qzf7vmyawrwlsy2c1s7plc117rh0b7qd-d.drv\",\"out\":\"/nix/store/lr5pnc5yz8g4j4k8vxky2dm3d7a17jds-d\"}"
+	},
+	"fixed sha256 base64 recursive": {
+		"value": "{\"drv\":\"/nix/store/dydy3sl1vfgkqzk4yc98d16kjx51x548-d.drv\",\"out\":\"/nix/store/65f163fb2nc66g8xysl620y07pajk6il-d\"}"
+	},
+	"fixed sha256 nix32 flat": {
+		"value": "{\"drv\":\"/nix/store/76p85ri4snn65w9922vykxa2idwja2b7-d.drv\",\"out\":\"/nix/store/lr5pnc5yz8g4j4k8vxky2dm3d7a17jds-d\"}"
+	},
+	"fixed sha256 nix32 recursive": {
+		"value": "{\"drv\":\"/nix/store/a49khwwvgjqgqrc4ayjvam7ymvgxcmn7-d.drv\",\"out\":\"/nix/store/65f163fb2nc66g8xysl620y07pajk6il-d\"}"
+	},
+	"fixed sha256 sri flat": {
+		"value": "{\"drv\":\"/nix/store/aslfw4rgjq7j6pqlxj47d8lx8zsd2cfs-d.drv\",\"out\":\"/nix/store/lr5pnc5yz8g4j4k8vxky2dm3d7a17jds-d\"}"
+	},
+	"fixed sha256 sri recursive": {
+		"value": "{\"drv\":\"/nix/store/s4csjvirsx947qssmqw1s3crdg44pnxr-d.drv\",\"out\":\"/nix/store/65f163fb2nc66g8xysl620y07pajk6il-d\"}"
+	},
+	"fixed sha512 base16 flat": {
+		"value": "{\"drv\":\"/nix/store/9nzw33npqg44qfh6xvzvv36cckng8snz-d.drv\",\"out\":\"/nix/store/dlrw4pvcxddhdmqvg07gvjsk6n2bhh4v-d\"}"
+	},
+	"fixed sha512 base16 recursive": {
+		"value": "{\"drv\":\"/nix/store/7qz1g956gsa3yiw5qya9sdgrgg4n84wf-d.drv\",\"out\":\"/nix/store/9kn5071m9q3rj83j1b50fs087vfz4dgq-d\"}"
+	},
+	"fixed sha512 base64 flat": {
+		"value": "{\"drv\":\"/nix/store/5a823jy2lj6144x7h0nq3rnf0i3fvvy9-d.drv\",\"out\":\"/nix/store/dlrw4pvcxddhdmqvg07gvjsk6n2bhh4v-d\"}"
+	},
+	"fixed sha512 base64 recursive": {
+		"value": "{\"drv\":\"/nix/store/617mhdhmy0my2fym7nqjv9igamqsh76b-d.drv\",\"out\":\"/nix/store/9kn5071m9q3rj83j1b50fs087vfz4dgq-d\"}"
+	},
+	"fixed sha512 nix32 flat": {
+		"value": "{\"drv\":\"/nix/store/jd3hw2pjpk4414hcwgqkwygl6qv730wk-d.drv\",\"out\":\"/nix/store/dlrw4pvcxddhdmqvg07gvjsk6n2bhh4v-d\"}"
+	},
+	"fixed sha512 nix32 recursive": {
+		"value": "{\"drv\":\"/nix/store/19r4bqgysh8fajah0ma8syfikl4n1x26-d.drv\",\"out\":\"/nix/store/9kn5071m9q3rj83j1b50fs087vfz4dgq-d\"}"
+	},
+	"fixed sha512 sri flat": {
+		"value": "{\"drv\":\"/nix/store/1yf5543x1g9fds7w3m3ac0b5bm0hj368-d.drv\",\"out\":\"/nix/store/dlrw4pvcxddhdmqvg07gvjsk6n2bhh4v-d\"}"
+	},
+	"fixed sha512 sri recursive": {
+		"value": "{\"drv\":\"/nix/store/k9kggdglslxmfv76yf8gmjck07d966q9-d.drv\",\"out\":\"/nix/store/9kn5071m9q3rj83j1b50fs087vfz4dgq-d\"}"
+	},
+	"path bad hash": {
+		"error": "hash 'zzz' has wrong length for hash algorithm 'sha256'"
+	},
+	"path bad name": {
+		"error": "name 'a/b' contains illegal character '/'"
+	},
+	"path below a file": {
+		"error": "path '@ROOT@/file/x' does not exist"
+	},
+	"path directory, not recursive": {
+		"error": "reading from file '@ROOT@/dir': Is a directory"
+	},
+	"path empty hash": {
+		"error": "store path mismatch in (possibly filtered) path added from '@ROOT@/file'"
+	},
+	"path empty name": {
+		"value": "/nix/store/cblv0c867jbjysil4yfrnjjmcgc7yyk7-file"
+	},
+	"path filter all": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"path filter by name": {
+		"value": "/nix/store/x3kvbqy1dvck1sg2vqx3crvn2gn5zkx1-dir"
+	},
+	"path filter by type": {
+		"value": "/nix/store/1giy8vb1ak6m1284g7jn0jz37dll932x-dir"
+	},
+	"path filter is not a function": {
+		"error": "expected a function but found an integer: 1"
+	},
+	"path filter none": {
+		"value": "/nix/store/iipbl8ybk7wbms16njz3fa4b311k5w40-dir"
+	},
+	"path filter prints": {
+		"value": "/nix/store/1giy8vb1ak6m1284g7jn0jz37dll932x-dir"
+	},
+	"path hash with another algorithm": {
+		"error": "hash 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=' should have type 'sha256'"
+	},
+	"path known hash": {
+		"value": "/nix/store/1q82x5ah029adc0r5p06p3ivlzzh3hss-empty"
+	},
+	"path known hash of a tree": {
+		"error": "store path mismatch in (possibly filtered) path added from '@ROOT@/dir'"
+	},
+	"path link, not recursive": {
+		"value": "/nix/store/xfr3w1sb3axwj6h4a0gcjvm2y279hyn3-link"
+	},
+	"path missing": {
+		"error": "path '@ROOT@/none' does not exist"
+	},
+	"path name": {
+		"value": "/nix/store/mjvki8fpqc3h0zj916bznr6pk4h0h01w-other"
+	},
+	"path name ..": {
+		"error": "name '..' is not valid"
+	},
+	"path name is not a string": {
+		"error": "expected a string but found an integer: 1"
+	},
+	"path name with a dot": {
+		"value": "/nix/store/vwp32gik0kvra1zfrsam063kysf3wfj9-.x"
+	},
+	"path no path": {
+		"error": "missing required 'path' attribute in the first argument to builtins.path"
+	},
+	"path no set": {
+		"error": "expected a set but found a path: @ROOT@/dir"
+	},
+	"path not recursive": {
+		"value": "/nix/store/pzghf3za3xr8safwakbq7wfghxnl1gix-file"
+	},
+	"path not recursive executable": {
+		"value": "/nix/store/l9q7h17lzzls4ip8b9w0lz73f36miw1w-run.sh"
+	},
+	"path number": {
+		"error": "cannot coerce an integer to a string: 1"
+	},
+	"path plus a store path": {
+		"error": "a string that refers to a store path cannot be appended to a path"
+	},
+	"path recursive file": {
+		"value": "/nix/store/78sw4kgnlwlwp82n9crq3226z2pb1g91-run.sh"
+	},
+	"path recursive is not a boolean": {
+		"error": "expected a Boolean but found an integer: 1"
+	},
+	"path relative string": {
+		"error": "string 'dir' doesn't represent an absolute path"
+	},
+	"path set with __toString": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"path set with outPath": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"path string": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"path unknown attribute": {
+		"error": "unsupported argument 'x' to 'addPath'"
+	},
+	"path without copy": {
+		"value": "false"
+	},
+	"path wrong hash": {
+		"error": "store path mismatch in (possibly filtered) path added from '@ROOT@/file'"
+	},
+	"path wrong hash and filter": {
+		"error": "store path mismatch in (possibly filtered) path added from '@ROOT@/dir'"
+	},
+	"source below a file": {
+		"error": "path '@ROOT@/file/x' does not exist"
+	},
+	"source context": {
+		"value": "{\"/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir\":{\"path\":true}}"
+	},
+	"source dir": {
+		"value": "/nix/store/s6fwk75dl7dv2rdk1iw5gvj9pdn2gygx-dir"
+	},
+	"source dir/b.c": {
+		"value": "/nix/store/widw2npgi2hsihhzr5mqfnfz1xadi5sk-b.c"
+	},
+	"source dir/link": {
+		"value": "/nix/store/qh3s3gj5ckfmxq8kbmjvp4afx2798y4i-link"
+	},
+	"source dir/sub": {
+		"value": "/nix/store/rfgkcnf9hd23pdd5vdbm2llbb2cxyjs2-sub"
+	},
+	"source empty": {
+		"value": "/nix/store/lx5i78a4izwk2qj1nq8rdc07y8zrwy90-empty"
+	},
+	"source file": {
+		"value": "/nix/store/cblv0c867jbjysil4yfrnjjmcgc7yyk7-file"
+	},
+	"source in JSON": {
+		"value": "\"/nix/store/qh3s3gj5ckfmxq8kbmjvp4afx2798y4i-link\""
+	},
+	"source link to a link": {
+		"value": "/nix/store/a5nhlipfdimvn3ain25dwffznl7rm962-to-link"
+	},
+	"source link to itself": {
+		"error": "infinite symlink recursion in path '@ROOT@/loop'"
+	},
+	"source link to nothing": {
+		"error": "path '@ROOT@/nowhere/x' does not exist"
+	},
+	"source missing": {
+		"error": "path '@ROOT@/none' does not exist"
+	},
+	"source named .drv": {
+		"error": "file names are not allowed to end in '.drv'"
+	},
+	"source nothing": {
+		"value": "/nix/store/1s8gss9zj6a3419lvfcm6rcrx85rfcb7-nothing"
+	},
+	"source run.sh": {
+		"value": "/nix/store/78sw4kgnlwlwp82n9crq3226z2pb1g91-run.sh"
+	},
+	"source through 1 links": {
+		"value": "/nix/store/l5sixi4w1ldw58law19h9r3pb14a7xnz-40"
+	},
+	"source through 41 links": {
+		"value": "/nix/store/9a8887fa7x31b3w8rv61wsaq0xyxnm27-0"
+	},
+	"source through a link": {
+		"value": "/nix/store/rfgkcnf9hd23pdd5vdbm2llbb2cxyjs2-sub"
+	},
+	"source with every kind of character": {
+		"value": "/nix/store/hpi6yvpl7whlw2z3lv2k57pna0a0q0sh-name+with-every_kind=of.char?acter"
+	},
+	"structured derivation __contentAddressed 1": {
+		"error": "expected a Boolean but found an integer: 1"
+	},
+	"structured derivation __contentAddressed false": {
+		"value": "{\"drv\":\"/nix/store/h43pgiznapq6hccb7c0pr3c2yvw6mgap-d.drv\",\"out\":\"/nix/store/dsbyfadspp9nrkz1w1c477pc7vqjhwjh-d\"}"
+	},
+	"structured derivation __contentAddressed true": {
+		"error": "experimental Nix feature 'ca-derivations' is disabled; add '--extra-experimental-features ca-derivations' to enable it"
+	},
+	"structured derivation __impure 1": {
+		"error": "expected a Boolean but found an integer: 1"
+	},
+	"structured derivation __impure false": {
+		"value": "{\"drv\":\"/nix/store/4xcqg6lzbp5jmg2g3qg75ziq5q0ifkdf-d.drv\",\"out\":\"/nix/store/kaic2ihi1c9ivm0p7gbfqbz46nf7dz7y-d\"}"
+	},
+	"structured derivation __impure true": {
+		"error": "experimental Nix feature 'impure-derivations' is disabled; add '--extra-experimental-features impure-derivations' to enable it"
+	},
+	"toFile 0": {
+		"value": "/nix/store/v1hksxhssy75l2k8rpmv9qkw740gxgjr-t"
+	},
+	"toFile 1": {
+		"value": "/nix/store/n67lcg14n0q7xc51d5sm6j6i40kpnvfk-t"
+	},
+	"toFile 2": {
+		"value": "/nix/store/wizcvz2rvmp9b1acbm7p32hyhzlk81s9-t"
+	},
+	"toFile 3": {
+		"value": "/nix/store/r72nz01kih1sishffn2bgf9l1k9xx8ia-t"
+	},
+	"toFile chain": {
+		"value": "/nix/store/cijzb226lkpzghyh0b2bxi6dv4ghm9zk-t"
+	},
+	"toFile name": {
+		"value": "/nix/store/rrmwc35q635jfvikr1881md256hn7g1i-a-name.with+chars"
+	},
+	"toFile reference twice": {
+		"value": "/nix/store/4n0ckbqys6swywwfc0x28ajmks8agxs6-t"
+	},
+	"toFile refers to a derivation": {
+		"error": "files created by builtins.toFile may not reference derivations, but t references !out!nzvhjdd45mdh8mkqm4vz4hdqsjrvkm8j-d.drv"
+	},
+	"toFile refers to a source": {
+		"value": "/nix/store/qd5abhk638gkgr5q904dk4z41l2jl5rd-t"
+	},
+	"toFile with 1 references": {
+		"value": "/nix/store/34q6zxpb1f7yg5w5s4znhs5pxixn4v56-t"
+	},
+	"toFile with 10 references": {
+		"value": "/nix/store/iy2sycwg7f4r6anqpkzzb9rnjqr22wk6-t"
+	},
+	"toFile with 2 references": {
+		"value": "/nix/store/0lhkkg2kd9jrd1x60hk2nssy2cza6c7l-t"
+	},
+	"toFile with 3 references": {
+		"value": "/nix/store/wlamclllffgxfy2xs02jyi0vjxjnfl10-t"
+	}
+}
