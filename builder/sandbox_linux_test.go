@@ -49,7 +49,7 @@ func runScript(t *testing.T, script string) (*local.Store, error) {
 	}
 	// Without the shell of Nix's release the host's is used, and that is enough
 	// here.
-	return st, (&Builder{Store: st}).runBuilder(context.Background(), testDrv, d, map[string]string{"out": testOut})
+	return st, (&Builder{Store: st}).runBuilder(context.Background(), testDrv, d, map[string]string{"out": testOut}, func() {})
 }
 
 func TestBuilderWithoutOutput(t *testing.T) {
@@ -128,7 +128,7 @@ func TestBuilderOutlivesItsLog(t *testing.T) {
 	}
 	spec.Binds = append(spec.Binds, sandboxBind{Source: t.TempDir(), Target: sandboxBuildDir})
 	done := make(chan error, 1)
-	go func() { done <- startSandbox(context.Background(), spec, fullDisk{}) }()
+	go func() { done <- startSandbox(context.Background(), spec, fullDisk{}, func() {}) }()
 	select {
 	case err := <-done:
 		if err != nil {

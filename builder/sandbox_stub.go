@@ -12,3 +12,5 @@ import "context"
 const sandboxBuildDir = "/build"
 
 func (b *Builder) runSandboxed(context.Context, *buildSpawn, string) error { return errMountFallback }
+
+func (b *Builder) missingSandboxPaths() ([]string, error) { return nil, nil }

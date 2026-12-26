@@ -294,7 +294,7 @@ func (b *Builder) nativeStoreDir() (string, error) {
 
 // runNativeBuilder builds d by running its builder on the host, writing
 // straight into the physical output paths.
-func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, started func()) error {
 	if err := checkNativeSystem(drvPath, d.Platform); err != nil {
 		return err
 	}
@@ -351,7 +351,7 @@ func (b *Builder) runNativeBuilder(ctx context.Context, drvPath string, d *gonix
 	if err != nil {
 		return err
 	}
-	spawnErr := spawnNative(ctx, sp)
+	spawnErr := spawnNative(ctx, sp, started)
 	if err := restore(); err != nil {
 		return err
 	}

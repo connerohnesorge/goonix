@@ -57,7 +57,7 @@ var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResum
 // spawnNative runs the builder in a job object that kills every process the
 // build started when the build ends. The process starts suspended and joins
 // the job before it runs, so nothing it spawns escapes the job.
-func spawnNative(ctx context.Context, sp *nativeSpawn) error {
+func spawnNative(ctx context.Context, sp *nativeSpawn, started func()) error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return fmt.Errorf("creating job object: %w", err)
@@ -108,6 +108,7 @@ func spawnNative(ctx context.Context, sp *nativeSpawn) error {
 		_ = cmd.Wait()
 		return fmt.Errorf("starting builder in a job object: %w", err)
 	}
+	started()
 	stop := context.AfterFunc(ctx, func() { _ = windows.TerminateJobObject(job, 1) })
 	werr := cmd.Wait()
 	stop()
