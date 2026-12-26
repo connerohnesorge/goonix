@@ -582,6 +582,11 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 	if err != nil {
 		return nil, atPos(err, pos)
 	}
+	host, done, err := ev.onDisk(from)
+	if err != nil {
+		return nil, atPos(err, pos)
+	}
+	defer done()
 	if src.filter != nil {
 		tmp, err := os.MkdirTemp("", "goonix-filter-")
 		if err != nil {
@@ -589,22 +594,15 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 		}
 		defer os.RemoveAll(tmp)
 		filtered := filepath.Join(tmp, "out")
-		if err := ev.copyFiltered(pos, src.filter, from, filtered); err != nil {
+		if err := ev.copyFiltered(pos, src.filter, host, plainPath(from), filtered); err != nil {
 			return nil, err
 		}
-		from = filtered
-	} else {
-		host, done, err := ev.onDisk(from)
-		if err != nil {
-			return nil, atPos(err, pos)
-		}
-		defer done()
-		from = host
+		host = filtered
 	}
-	if src.hash != nil && verifyTreeHash(from, src.hash.Format(nixhash.SRI, true)) != nil {
+	if src.hash != nil && verifyTreeHash(host, src.hash.Format(nixhash.SRI, true)) != nil {
 		return nil, sourceMismatch(src, pos)
 	}
-	v, err := ev.materializeTreeSource(from, src.name)
+	v, err := ev.materializeTreeSource(host, src.name)
 	if err != nil {
 		return nil, evalErr(pos, "%v", err)
 	}
@@ -638,8 +636,7 @@ func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {
 
 // copyFiltered copies src to dest without the files that filter refuses. It is
 // not called for src itself.
-func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest string) error {
-	host := ev.hostPath(src)
+func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, host, src, dest string) error {
 	info, err := os.Lstat(host)
 	if err != nil {
 		return err
@@ -676,7 +673,7 @@ func (ev *Evaluator) copyFiltered(pos parser.Pos, filter *Value, src, dest strin
 		if !keep {
 			continue
 		}
-		if err := ev.copyFiltered(pos, filter, child, filepath.Join(dest, e.Name())); err != nil {
+		if err := ev.copyFiltered(pos, filter, filepath.Join(host, e.Name()), child, filepath.Join(dest, e.Name())); err != nil {
 			return err
 		}
 	}

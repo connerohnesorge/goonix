@@ -26,7 +26,11 @@ func Load() (Settings, error) {
 	if confDir == "" {
 		confDir = "/etc/nix"
 	}
-	files := append(userConfFiles(), filepath.Join(confDir, "nix.conf"))
+	files, err := userConfFiles()
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, filepath.Join(confDir, "nix.conf"))
 	for _, f := range slices.Backward(files) {
 		if err := s.applyFile(f, false); err != nil {
 			return nil, err
@@ -35,24 +39,43 @@ func Load() (Settings, error) {
 	return s, s.apply(os.Getenv("NIX_CONFIG"), "NIX_CONFIG")
 }
 
-// userConfFiles is most important first.
-func userConfFiles() []string {
-	if v, ok := os.LookupEnv("NIX_USER_CONF_FILES"); ok {
-		return strings.FieldsFunc(v, func(r rune) bool { return r == ':' })
+// Bool is a setting that is true or false. One that is not there is false.
+func (s Settings) Bool(name string) (bool, error) {
+	switch v := s[name]; v {
+	case "true", "yes", "1":
+		return true, nil
+	case "false", "no", "0":
+		return false, nil
+	default:
+		if _, ok := s[name]; !ok {
+			return false, nil
+		}
+		return false, fmt.Errorf("Boolean setting '%s' has invalid value '%s'", name, v) //nolint:staticcheck // Nix's words
 	}
-	home := os.Getenv("XDG_CONFIG_HOME")
-	if home == "" {
-		home = filepath.Join(os.Getenv("HOME"), ".config")
+}
+
+// userConfFiles is most important first.
+func userConfFiles() ([]string, error) {
+	if v, ok := os.LookupEnv("NIX_USER_CONF_FILES"); ok {
+		return strings.FieldsFunc(v, func(r rune) bool { return r == ':' }), nil
+	}
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		home, err := Home()
+		if err != nil {
+			return nil, err
+		}
+		config = home + "/.config"
 	}
 	system := os.Getenv("XDG_CONFIG_DIRS")
 	if system == "" {
 		system = "/etc/xdg"
 	}
 	var files []string
-	for _, dir := range append([]string{home}, strings.Split(system, ":")...) {
+	for _, dir := range append([]string{config}, strings.Split(system, ":")...) {
 		files = append(files, filepath.Join(dir, "nix", "nix.conf"))
 	}
-	return files
+	return files, nil
 }
 
 // settingAliases are the old names of the settings that goonix reads.

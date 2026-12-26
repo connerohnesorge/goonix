@@ -39,7 +39,7 @@ type nixPathEntry struct {
 // channels.
 func NewNixPathFromEnv() *NixPath {
 	raw, ok := os.LookupEnv("NIX_PATH")
-	// Settings with an error are reported where they are applied.
+	// CheckSettings reports errors.
 	settings, _ := nixconf.Load()
 	np := ParseNixPath(raw)
 	if !ok {
@@ -47,34 +47,46 @@ func NewNixPathFromEnv() *NixPath {
 			np.entries = append(np.entries, parseNixPathEntry(s))
 		}
 	}
-	if settings["restrict-eval"] != "true" {
-		np.entries = append(np.entries, channelEntries(settings["use-xdg-base-directories"] == "true")...)
+	if restricted, _ := settings.Bool("restrict-eval"); !restricted {
+		xdg, _ := settings.Bool("use-xdg-base-directories")
+		np.entries = append(np.entries, channelEntries(xdg)...)
 	}
 	return np
 }
 
+// CheckSettings is an error if Nix's settings for the search path have one.
+func CheckSettings(settings nixconf.Settings) error {
+	for _, name := range []string{"restrict-eval", "use-xdg-base-directories"} {
+		if _, err := settings.Bool(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // channelEntries is getDefaultNixPath in Nix: the channels that exist.
 func channelEntries(xdg bool) []nixPathEntry {
-	home := os.Getenv("HOME")
-	user := filepath.Join(home, ".nix-defexpr")
-	if xdg {
-		state, ok := os.LookupEnv("XDG_STATE_HOME")
-		if !ok {
-			state = filepath.Join(home, ".local", "state")
-		}
-		user = filepath.Join(state, "nix", "defexpr")
-	}
-	state := os.Getenv("NIX_STATE_DIR")
-	if state == "" {
-		state = "/nix/var/nix"
+	state := "/nix/var/nix"
+	if dir := os.Getenv("NIX_STATE_DIR"); dir != "" {
+		state = filepath.ToSlash(filepath.Clean(dir))
 	}
 	root := state + "/profiles/per-user/root/channels"
+	candidates := []nixPathEntry{{prefix: "nixpkgs", path: root + "/nixpkgs"}, {path: root}}
+	// Without a home directory there are no channels of the user. A path that is
+	// not absolute would find some in the working directory.
+	if home, err := nixconf.Home(); err == nil {
+		user := home + "/.nix-defexpr"
+		if xdg {
+			dir, ok := os.LookupEnv("XDG_STATE_HOME")
+			if !ok {
+				dir = home + "/.local/state"
+			}
+			user = dir + "/nix/defexpr"
+		}
+		candidates = append([]nixPathEntry{{path: user + "/channels"}}, candidates...)
+	}
 	var entries []nixPathEntry
-	for _, e := range []nixPathEntry{
-		{path: user + "/channels"},
-		{prefix: "nixpkgs", path: root + "/nixpkgs"},
-		{path: root},
-	} {
+	for _, e := range candidates {
 		if _, err := os.Lstat(e.path); err == nil {
 			entries = append(entries, e)
 		}

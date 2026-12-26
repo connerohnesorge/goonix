@@ -494,6 +494,7 @@ func TestDefaultSearchPathMatchesNix(t *testing.T) {
 	bin := goonixBinary(t)
 	dir := evalFixture(t)
 	home, flake := t.TempDir(), t.TempDir()
+	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", home).Run() }) // the store in it
 	for _, file := range []string{
 		filepath.Join(home, ".nix-defexpr/channels/mine/default.nix"),
 		filepath.Join(home, "xdg/nix/defexpr/channels/other/default.nix"),
@@ -525,6 +526,9 @@ func TestDefaultSearchPathMatchesNix(t *testing.T) {
 		{"nix-path = a=b", "", list},
 		{"nix-path = a=b", "x=y", list},
 		{"use-xdg-base-directories = true", "unset", list},
+		{"use-xdg-base-directories = yes", "unset", list},
+		{"use-xdg-base-directories = on", "unset", list},
+		{"restrict-eval = 1", "", list},
 		{"", "nixpkgs=https://localhost:1/a:x=channel:b:y=flake:c:/d", list},
 		{"", "https://localhost/a:b: c d :=e:f=g=h", list},
 		{"", "nixpkgs=file://TARBALL", which},
@@ -537,7 +541,7 @@ func TestDefaultSearchPathMatchesNix(t *testing.T) {
 	} {
 		env := []string{
 			"-u", "NIX_PATH", "HOME=" + home, "XDG_STATE_HOME=" + filepath.Join(home, "xdg"),
-			"NIX_STATE_DIR=" + filepath.Join(home, "state"), "NIX_CONF_DIR=" + home,
+			"NIX_STATE_DIR=" + filepath.Join(home, "state") + "/", "NIX_CONF_DIR=" + home,
 			"NIX_USER_CONF_FILES=", "NIX_REMOTE=" + filepath.Join(home, "root"), "NIX_CONFIG=" + replace.Replace(c.conf),
 		}
 		if c.nixPath != "unset" {
@@ -552,6 +556,36 @@ func TestDefaultSearchPathMatchesNix(t *testing.T) {
 		if got.stdout != want.stdout || got.code != want.code {
 			t.Errorf("%q NIX_PATH=%q %s\n  nix    %q, %d %s\n  goonix %q, %d %s", c.conf, c.nixPath, c.expr,
 				want.stdout, want.code, want.stderr, got.stdout, got.code, got.stderr)
+		}
+	}
+}
+
+// Channels in the working directory are not the user's.
+func TestNoChannelsWithoutHome(t *testing.T) {
+	oracle.RequireNix224(t)
+	bin := goonixBinary(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, ".nix-defexpr/channels/planted/default.nix")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`"planted"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	homes := [][]string{{"-u", "HOME"}, {"HOME="}, {"HOME=/nonexistent"}}
+	if os.Geteuid() != 0 {
+		homes = append(homes, []string{"HOME=/"}) // root's
+	}
+	for _, home := range homes {
+		for _, expr := range []string{"import <planted>", "builtins.nixPath", "~/x"} {
+			run := func(cmd ...string) cliResult {
+				return runIn(t, dir, "", "env", slices.Concat(home, cmd, []string{"--strict", "-E", expr})...)
+			}
+			got, want := run(bin, "eval"), run("nix-instantiate", "--eval")
+			if got.stdout != want.stdout || got.code != want.code || strings.Contains(got.stdout, "planted") {
+				t.Errorf("%q %s\n  nix    %q, %d %s\n  goonix %q, %d %s", home, expr,
+					want.stdout, want.code, want.stderr, got.stdout, got.code, got.stderr)
+			}
 		}
 	}
 }

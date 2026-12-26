@@ -87,8 +87,12 @@ func (ev *Evaluator) position(p parser.Pos) *Value {
 	number := func(n int) *Value {
 		return lazy(p, func(*Evaluator) (*Value, error) { return Int(int64(n)), nil })
 	}
+	file := at.File
+	if name, ok := strings.CutPrefix(file, "<nix/"); ok {
+		file = "/" + strings.TrimSuffix(name, ">")
+	}
 	return ev.set(map[string]*Value{
-		"file":   Str(strings.TrimSuffix(strings.TrimPrefix(at.File, "<nix"), ">"), p),
+		"file":   Str(file, p),
 		"line":   number(at.Line),
 		"column": number(at.Col),
 	})

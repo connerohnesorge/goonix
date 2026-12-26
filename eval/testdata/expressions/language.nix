@@ -725,3 +725,6 @@ builtins.scopedImport { } <nix/fetchurl.nix> { }
 builtins.unsafeGetAttrPos "name" (import <nix/fetchurl.nix> { url = "http://a/b"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
 builtins.break 1
 builtins.typeOf builtins.nixPath
+builtins.baseNameOf (builtins.filterSource (p: t: true) <nix/fetchurl.nix>)
+builtins.path { path = <nix/fetchurl.nix>; filter = p: t: true; }
+builtins.path { path = dirOf <nix/fetchurl.nix>; name = "x"; filter = p: t: builtins.trace p (p != "/derivation-internal.nix"); }

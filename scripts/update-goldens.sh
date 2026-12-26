@@ -14,17 +14,25 @@ if [[ -z "$PINNED_REV" || "$("$NIX" --version)" != *" $NIX_VERSION" ]]; then
   exit 1
 fi
 
-# testdata/pinned-nixpkgs-rev is what testdata/nixpkgs has.
-if [[ ! -d "$NIXPKGS" || "$(cat "$ROOT/testdata/pinned-nixpkgs-rev" 2>/dev/null)" != "$PINNED_REV" ]]; then
+if [[ ! -e "$NIXPKGS" ]]; then
   echo "Fetching nixpkgs ${PINNED_REV}..." >&2
   mkdir -p "$ROOT/testdata"
   curl -fsSL -o /tmp/nixpkgs.tar.gz "https://github.com/NixOS/nixpkgs/archive/${PINNED_REV}.tar.gz"
-  rm -rf "$NIXPKGS"
   mkdir -p "$NIXPKGS"
   tar -xzf /tmp/nixpkgs.tar.gz -C "$NIXPKGS" --strip-components=1
+  echo "$PINNED_REV" > "$NIXPKGS/.pinned-rev"
+fi
+if [[ -e "$NIXPKGS/.git" ]]; then
+  REV=$(git -C "$NIXPKGS" rev-parse HEAD)
+else
+  REV=$(cat "$NIXPKGS/.pinned-rev" 2>/dev/null || true)
+fi
+if [[ "$REV" != "$PINNED_REV" ]]; then
+  echo "refusing to update goldens: $NIXPKGS has revision '$REV', expected $PINNED_REV." >&2
+  echo "Move it away, and this script downloads the right one." >&2
+  exit 1
 fi
 echo "$PINNED_REV" > "$ROOT/testdata/pinned-nixpkgs-rev"
-echo "$PINNED_REV" > "$NIXPKGS/.pinned-rev" 2>/dev/null || true
 
 NIX_FLAGS=(
   --option substituters ''
@@ -32,12 +40,6 @@ NIX_FLAGS=(
   -I "nixpkgs=$NIXPKGS"
   -I "nix=$ROOT/testdata/nix"
 )
-
-LIB_VER=$("$NIX" "${NIX_FLAGS[@]}" --eval -E '(import <nixpkgs/lib>).version' | tr -d '"')
-if [[ "$LIB_VER" != 24.11* ]]; then
-  echo "refusing to update goldens: lib.version=$LIB_VER (expected 24.11*)" >&2
-  exit 1
-fi
 
 # The steps of the ladder.
 mkdir -p "$ROOT/testdata/golden"
@@ -70,3 +72,7 @@ grep -vE '^#|^$' "$ROOT/testdata/parity/cases.txt" | while read -r label expr; d
   chmod -R u+w "$TMP" && rm -rf "$TMP"
 done
 echo "Wrote testdata/golden/parity.txt"
+
+# The paths, attributes and errors of the fetchers and of files in the store.
+(cd "$ROOT" && CGO_ENABLED=0 go test ./eval -count=1 -update-nix \
+  -run '^(TestFetchGitMatchesNix|TestFetchMercurialMatchesNix|TestFetchURLMatchesNix|TestSourcePathsMatchNix|TestSourceInsideTheStore)$')
