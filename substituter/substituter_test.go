@@ -11,8 +11,8 @@ import (
 	"github.com/nix-community/go-nix/pkg/narinfo"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
 
-	"github.com/connerohnesorge/goonix/substituter"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/substituter"
 )
 
 const sampleNarinfo = `
@@ -104,7 +104,6 @@ func TestSubstituteHelloFromCache(t *testing.T) {
 }
 
 func TestSubstituteNetToolsFromCache(t *testing.T) {
-	t.Skip("net-tools closure is large; use TestSubstituteHelloFromCache")
 	if testing.Short() {
 		t.Skip("network")
 	}
@@ -117,7 +116,10 @@ func TestSubstituteNetToolsFromCache(t *testing.T) {
 	path := "/nix/store/00bgd045z0d4icpbc2yyz4gx48ak44la-net-tools-1.60_p20170221182432"
 	ok, err := c.TrySubstitute(st, path)
 	if err != nil {
-		t.Skipf("substitute: %v", err)
+		if substituter.IsNetworkUnavailable(err) {
+			t.Skipf("substitute: %v", err)
+		}
+		t.Fatalf("substitute: %v", err)
 	}
 	if !ok {
 		t.Skip("path not substituted (offline or cache miss)")

@@ -4,12 +4,12 @@
 
 package parser
 
-// indStringPart is one piece of a '' string before stripIndentation (Nix parser-state.hh).
+// indStringPart is one piece of a ” string before stripIndentation (Nix parser-state.hh).
 type indStringPart struct {
-	pos          Pos
-	text         string
-	hasIndent    bool
-	interp       Expr
+	pos       Pos
+	text      string
+	hasIndent bool
+	interp    Expr
 }
 
 func stringLitExpr(pos Pos, s string) Expr {
@@ -41,11 +41,12 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 		for j := 0; j < len(p.text); j++ {
 			c := p.text[j]
 			if atStartOfLine {
-				if c == ' ' {
+				switch c {
+				case ' ':
 					curIndent++
-				} else if c == '\n' {
+				case '\n':
 					curIndent = 0
-				} else {
+				default:
 					atStartOfLine = false
 					if curIndent < minIndent {
 						minIndent = curIndent
@@ -61,22 +62,22 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 	var out []Expr
 	atStartOfLine = true
 	curDropped := 0
-	remaining := len(parts)
 
 	flushString := func(partPos Pos, t string, last bool) {
 		s2 := make([]byte, 0, len(t))
 		for j := 0; j < len(t); j++ {
 			c := t[j]
 			if atStartOfLine {
-				if c == ' ' {
+				switch c {
+				case ' ':
 					if curDropped >= minIndent {
 						s2 = append(s2, c)
 					}
 					curDropped++
-				} else if c == '\n' {
+				case '\n':
 					curDropped = 0
 					s2 = append(s2, c)
-				} else {
+				default:
 					atStartOfLine = false
 					curDropped = 0
 					s2 = append(s2, c)
@@ -110,15 +111,13 @@ func stripIndentation(pos Pos, parts []indStringPart) Expr {
 	}
 
 	for i, p := range parts {
-		remaining = len(parts) - i
 		if p.interp != nil {
 			atStartOfLine = false
 			curDropped = 0
 			out = append(out, p.interp)
 			continue
 		}
-		last := remaining == 1
-		flushString(p.pos, p.text, last)
+		flushString(p.pos, p.text, i == len(parts)-1)
 	}
 
 	if len(out) == 0 {

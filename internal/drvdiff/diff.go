@@ -22,11 +22,11 @@ type FieldDiff struct {
 
 // Result is the deepest mismatch where all inputs agree.
 type Result struct {
-	NixKey     string
-	GoonixKey  string
+	NixKey      string
+	GoonixKey   string
 	LogicalName string
-	Depth      int
-	Diffs      []FieldDiff
+	Depth       int
+	Diffs       []FieldDiff
 }
 
 // Compare finds the deepest derivation whose own fields differ while matched inputs agree.
@@ -80,8 +80,8 @@ func Compare(nixDoc, goDoc drvshow.Document, nixRootKey, goRootKey string) (*Res
 }
 
 type drvPair struct {
-	nixKey string
-	goKey  string
+	nixKey  string
+	goKey   string
 	logical string
 }
 

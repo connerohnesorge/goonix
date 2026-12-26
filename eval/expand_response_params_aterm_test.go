@@ -7,9 +7,9 @@ import (
 	"sort"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
@@ -56,7 +56,7 @@ func TestExpandResponseParamsATermMatchesNix(t *testing.T) {
 	if bytes.Equal(nixATerm, goATerm) {
 		return
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

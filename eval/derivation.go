@@ -16,6 +16,7 @@ package eval
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,7 +110,7 @@ func (ev *Evaluator) persistStrictDrvToChroot(drvPath string, gd *gonixdrv.Deriv
 	}
 	phys := local.PhysicalPath(root, drvPath)
 	var buf bytes.Buffer
-	if err := gd.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, gd); err != nil {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(phys), 0o755)
@@ -140,16 +141,20 @@ func derivationValueToGoNix(drv *DerivationValue) (*gonixdrv.Derivation, error) 
 	if len(outputs) == 0 {
 		outputs = map[string]struct{}{"out": {}}
 	}
-	hashAlgo := drv.Env["outputHashAlgo"]
-	hash := drv.Env["outputHash"]
-	hashMode := drv.Env["outputHashMode"]
+	hashAttrs := drv.Env
+	if drv.structuredHash != nil {
+		hashAttrs = drv.structuredHash
+	}
+	hash, fixed := hashAttrs["outputHash"]
+	if _, out := outputs["out"]; fixed && (len(outputs) != 1 || !out) {
+		return nil, errors.New("multiple outputs are not supported in fixed-output derivations")
+	}
 	for out := range outputs {
 		o := &gonixdrv.Output{Path: ""}
-		if hash != "" && out == "out" {
-			base16, drvAlgo, err := store.ParseFixedOutputHash(hash, hashAlgo, hashMode)
-			if err == nil {
-				o.Hash = base16
-				o.HashAlgorithm = drvAlgo
+		if fixed && out == "out" {
+			var err error
+			if o.Hash, o.HashAlgorithm, err = store.ParseFixedOutputHash(hash, hashAttrs["outputHashAlgo"], hashAttrs["outputHashMode"]); err != nil {
+				return nil, err
 			}
 		}
 		d.Outputs[out] = o

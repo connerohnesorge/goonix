@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
@@ -65,8 +65,8 @@ func TestBootstrapStage0StdenvLinuxATermMatchesNix(t *testing.T) {
 	if string(nixATerm) == string(goATerm) {
 		return
 	}
-	nd, _ := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
-	gp, _ := gonixdrv.ReadDerivation(bytes.NewReader(goATerm))
+	nd, _ := store.ReadDerivation(bytes.NewReader(nixATerm))
+	gp, _ := store.ReadDerivation(bytes.NewReader(goATerm))
 	keys := map[string]struct{}{}
 	for k := range nd.Env {
 		keys[k] = struct{}{}

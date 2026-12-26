@@ -105,6 +105,13 @@ func (ev *Evaluator) fillStructuredDerivationFromAttrs(attrs *Value, drv *Deriva
 			if err := ev.checkOutputHashMode(pos, s); err != nil {
 				return err
 			}
+			setStructuredHash(drv, key, s)
+		case "outputHash", "outputHashAlgo":
+			s, err := ev.forceString(val)
+			if err != nil {
+				return err
+			}
+			setStructuredHash(drv, key, s)
 		case "outputs":
 			lv, err := ev.forceValue(val)
 			if err != nil {
@@ -159,9 +166,6 @@ func (ev *Evaluator) fillStructuredDerivationFromAttrs(attrs *Value, drv *Deriva
 	}
 
 	drv.InputDerivations, drv.InputSources = col.toGoNixMaps()
-	if err := ev.verifyStructuredDerivationEnvContext(drv, col); err != nil {
-		return err
-	}
 	return nil
 }
 
@@ -271,4 +275,11 @@ func (ev *Evaluator) derivationJSONPath(v *Value, pos parser.Pos, col *derivatio
 		return s, err
 	}
 	return "", evalErr(pos, "derivation missing outPath")
+}
+
+func setStructuredHash(drv *DerivationValue, key, value string) {
+	if drv.structuredHash == nil {
+		drv.structuredHash = map[string]string{}
+	}
+	drv.structuredHash[key] = value
 }

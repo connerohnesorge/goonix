@@ -2,11 +2,11 @@ package eval_test
 
 import (
 	"fmt"
+	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/parser"
 	"os"
 	"path/filepath"
 	"testing"
-	"github.com/connerohnesorge/goonix/eval"
-	"github.com/connerohnesorge/goonix/parser"
 )
 
 func TestExtendsIsCallable(t *testing.T) {
@@ -19,9 +19,11 @@ func TestExtendsIsCallable(t *testing.T) {
 	src := fmt.Sprintf(`let lib = import %q; g = lib.extends (a: a // { x = 1; }) (a: a // { y = 2; }); in builtins.typeOf g`, libNix)
 	expr, _ := parser.ParseString(src)
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
-	ev.NixPath.PrependEntries("nixpkgs="+nixpkgs)
+	ev.NixPath.PrependEntries("nixpkgs=" + nixpkgs)
 	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.ForceValue(val)
 	if fv.Kind != eval.VKString || fv.String != "lambda" {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))

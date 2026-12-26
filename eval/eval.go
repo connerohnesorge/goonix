@@ -15,6 +15,7 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -32,6 +33,9 @@ import (
 type EvalError struct {
 	Pos parser.Pos
 	Msg string
+	// Thrown marks what builtins.throw and assert raise. builtins.tryEval
+	// catches nothing else.
+	Thrown bool
 }
 
 func (e *EvalError) Error() string {
@@ -42,7 +46,22 @@ func (e *EvalError) Error() string {
 }
 
 func evalErr(pos parser.Pos, msg string, args ...any) error {
-	return &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
+	e := &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
+	for _, a := range args {
+		if cause, ok := a.(error); ok && isThrown(cause) {
+			e.Thrown = true
+		}
+	}
+	return e
+}
+
+func thrownErr(pos parser.Pos, msg string) error {
+	return &EvalError{Pos: pos, Msg: msg, Thrown: true}
+}
+
+func isThrown(err error) bool {
+	var e *EvalError
+	return errors.As(err, &e) && e.Thrown
 }
 
 // Evaluator walks the parser AST with lazy semantics.
@@ -108,6 +127,7 @@ func NewEvaluator() *Evaluator {
 // WithEffects returns a copy using the given effects implementation.
 func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 	c := *ev
+	c.builtinsSet = nil // it depends on the settings
 	c.Effects = coalesceEffects(eff)
 	if eff != nil {
 		c.StoreCfg.storeDir = eff.StoreDir()
@@ -127,6 +147,7 @@ func (ev *Evaluator) WithEffects(eff Effects) *Evaluator {
 // WithExperimental enables Nix experimental features. "flakes" also enables "fetch-tree".
 func (ev *Evaluator) WithExperimental(features ...string) *Evaluator {
 	c := *ev
+	c.builtinsSet = nil // it depends on the settings
 	c.xp = make(map[string]bool, len(ev.xp)+len(features))
 	for k, v := range ev.xp {
 		c.xp[k] = v
@@ -267,7 +288,7 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 			return nil, err
 		}
 		if !c {
-			return nil, evalErr(e.P, "assertion failed")
+			return nil, thrownErr(e.P, "assertion failed")
 		}
 		return ev.evalExpr(e.Body, env)
 	case *parser.With:
@@ -316,7 +337,7 @@ func (ev *Evaluator) evalVar(v *parser.Var, env *Env) (*Value, error) {
 
 func (ev *Evaluator) evalString(s *parser.String, env *Env) (*Value, error) {
 	var b strings.Builder
-	var ctx []StringContextElem
+	var ctx contextUnion
 	cc := CoerceContext{Mode: CoerceStrict, Pos: s.P, CopyPaths: true}
 	for _, part := range s.Parts {
 		if part.Interp == nil {
@@ -332,9 +353,9 @@ func (ev *Evaluator) evalString(s *parser.String, env *Env) (*Value, error) {
 			return nil, err
 		}
 		b.WriteString(sv.String)
-		ctx = mergeStringContexts(ctx, sv.Ctx)
+		ctx.add(sv.Ctx)
 	}
-	return StrWithContext(b.String(), ctx, s.P), nil
+	return StrWithContext(b.String(), ctx.elems, s.P), nil
 }
 
 func (ev *Evaluator) evalPath(p *parser.Path, env *Env) (*Value, error) {
@@ -725,9 +746,6 @@ func (ev *Evaluator) evalSelect(s *parser.Select, env *Env, hasDefault bool, def
 			continue
 		}
 	}
-	if fb.Kind == VKBuiltin && fb.Builtin != nil && fb.Builtin.Nullary {
-		return fb.Builtin.Fn(ev, s.P, nil)
-	}
 	return fb, nil
 }
 
@@ -1110,11 +1128,6 @@ func (ev *Evaluator) forceValue(v *Value) (*Value, error) {
 	return v, nil
 }
 
-// forceValueDeep is forceWHNF (legacy name for call sites).
-func (ev *Evaluator) forceValueDeep(v *Value) (*Value, error) {
-	return ev.mustWHNF(v, parser.Pos{})
-}
-
 func (ev *Evaluator) forceBool(e *Evaluator, v *Value, env *Env) (bool, error) {
 	if v == nil {
 		return false, nil
@@ -1355,34 +1368,6 @@ func (ev *Evaluator) isDerivationType(v *Value) (bool, error) {
 		return false, err
 	}
 	return tv.Kind == VKString && tv.String == "derivation", nil
-}
-
-func (ev *Evaluator) derivationAttrSetDrvPath(v *Value) (string, bool) {
-	if v == nil || v.Kind != VKAttrs {
-		return "", false
-	}
-	intern := ev.Intern
-	tb := v.Attrs.Binds[intern.Intern("type")]
-	if tb == nil {
-		return "", false
-	}
-	tv, err := ev.attrBindingValue(tb)
-	if err != nil || tv == nil || tv.Kind != VKString || tv.String != "derivation" {
-		return "", false
-	}
-	db := v.Attrs.Binds[intern.Intern("drvPath")]
-	if db == nil {
-		return "", false
-	}
-	dv, err := ev.attrBindingValue(db)
-	if err != nil || dv == nil {
-		return "", false
-	}
-	s, err := ev.coerceToString(dv, CoerceContext{Mode: CoerceString, CopyPaths: false})
-	if err != nil {
-		return "", false
-	}
-	return s.String, s.String != ""
 }
 
 // ForceAttrBinding evaluates a set/let binding, forcing thunks when present.

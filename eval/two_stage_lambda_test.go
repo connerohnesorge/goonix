@@ -1,9 +1,9 @@
 package eval_test
 
 import (
-	"testing"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
+	"testing"
 )
 
 func TestTwoStageLambdaPartialApply(t *testing.T) {
@@ -11,7 +11,9 @@ func TestTwoStageLambdaPartialApply(t *testing.T) {
 	ev := eval.NewEvaluator()
 	expr, _ := parser.ParseString(src)
 	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.ForceValue(val)
 	if fv.Kind != eval.VKString || fv.String != "lambda" {
 		t.Fatalf("got %v", fv.DisplayString(ev, ev.Intern))

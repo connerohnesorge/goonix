@@ -4,8 +4,8 @@
 
 package parser
 
-// decodeIndStringText normalizes CR and decodes '' escapes (Nix IND_STRING lexer rules).
-// hasIndentation is false for escape-produced fragments (''$ '', ''\n, etc.).
+// decodeIndStringText normalizes CR and decodes ” escapes (Nix IND_STRING lexer rules).
+// hasIndentation is false for escape-produced fragments (”$ ”, ”\n, etc.).
 func decodeIndStringText(raw string, hasIndent bool) (text string, indent bool) {
 	if !hasIndent {
 		return normalizeCR(raw), false
@@ -31,7 +31,7 @@ func normalizeCR(s string) string {
 	return string(b)
 }
 
-// decodeIndStringEscape decodes a single ''-escape sequence starting at src[i] == '\''.
+// decodeIndStringEscape decodes a single ”-escape sequence starting at src[i] == '\”.
 // Returns decoded text and new index after the escape.
 func decodeIndStringEscape(src []byte, i int) (string, int) {
 	if i+1 >= len(src) || src[i] != '\'' || src[i+1] != '\'' {

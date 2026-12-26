@@ -8,11 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/drvshow"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func bootstrapStage0StdenvGo(t *testing.T) (goKey string, gd *gonixdrv.Derivation, ev *eval.Evaluator) {
@@ -67,7 +68,7 @@ func bootstrapStage0StdenvNixATerm(t *testing.T) (nixKey string, nd *gonixdrv.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err = gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err = store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func bootstrapStageStdenvNixShared(t *testing.T, stage string) (nixKey string, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	nd, err = gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err = store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/store"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 func TestWriteDerivationForHashMatchesGoNix(t *testing.T) {

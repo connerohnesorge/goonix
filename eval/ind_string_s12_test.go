@@ -25,7 +25,7 @@ func TestEvalOkayIndStringS12MatchesNix(t *testing.T) {
 	want := lay.EvalStdinRawBytes(t, src)
 	expr, err := parser.ParseString(src)
 	if err != nil {
-	 t.Fatal(err)
+		t.Fatal(err)
 	}
 	ev := eval.NewEvaluator()
 	val, err := ev.EvalWithBuiltins(expr)

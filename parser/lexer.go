@@ -314,10 +314,7 @@ func lex(src []byte, path string) (*lexResult, error) {
 			}
 			if i+1 < n && src[i] == '/' && src[i+1] == '*' {
 				i += 2
-				for i+1 < n && !(src[i] == '*' && src[i+1] == '/') {
-					if src[i] == '\n' {
-						// line tracking already in lines slice from init - ok for positions
-					}
+				for i+1 < n && (src[i] != '*' || src[i+1] != '/') {
 					i++
 				}
 				if i+1 >= n {
@@ -624,7 +621,7 @@ func scanID(src []byte, i int) (int, bool) {
 		return 0, false
 	}
 	c := src[i]
-	if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+	if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 		return 0, false
 	}
 	i++
@@ -708,7 +705,7 @@ func scanURI(src []byte, i int) (int, bool) {
 		return 0, false
 	}
 	c := src[i]
-	if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+	if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 		return 0, false
 	}
 	j := i + 1

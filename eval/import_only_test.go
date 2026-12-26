@@ -1,10 +1,10 @@
 package eval_test
 
 import (
-	"path/filepath"
-	"testing"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
+	"path/filepath"
+	"testing"
 )
 
 func TestImportNixpkgsOnly(t *testing.T) {

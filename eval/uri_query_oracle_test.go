@@ -39,7 +39,6 @@ func TestBaseNameOfURLWithQueryMatchesNix(t *testing.T) {
 	}
 }
 
-
 func TestXorgLibX11DrvPathMatchesNixOracle(t *testing.T) {
 	assertPkgDrvPathMatchesNix(t, `pkgs.xorg.libX11.drvPath`)
 }

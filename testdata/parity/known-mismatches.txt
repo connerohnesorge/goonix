@@ -1,0 +1,3 @@
+# Packages whose drvPath differs from Nix 2.24.9, one attribute path a line.
+# TestPackageDrvPathsMatchNix fails for a package that is not listed, and for a
+# listed one that matches. Never add a line to get a build green.

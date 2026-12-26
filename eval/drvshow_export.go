@@ -7,8 +7,8 @@ package eval
 import (
 	"fmt"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/store/drvshow"
+	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // RegisteredDerivation returns a derivation registered by derivationStrict.

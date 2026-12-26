@@ -229,7 +229,7 @@ func builtinConvertHash(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		algo = &a
 		algoName = name
 	}
-	hw, err := nixhash.ParseAny(hashStr, algo)
+	hw, err := store.ParseHashAlgo(hashStr, algo)
 	if err != nil {
 		if algoName != "" {
 			return nil, evalErr(pos, "hash '%s' has wrong length for hash algorithm '%s'", hashStr, algoName)
@@ -945,13 +945,14 @@ func (ev *Evaluator) fetchTreeFile(rawURL string) (*Value, error) {
 		return nil, err
 	}
 	name := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(name)
+	defer os.Remove(name)
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return nil, err
 	}
-	tmp.Close()
-	defer os.Remove(name)
 	// fetchTree re-ingests the downloaded file as a NAR ("source"), so the
 	// outPath is the recursive path, not the flat download path.
 	return ev.treeFromDir(parser.Pos{}, name, "source", treeMeta{}, false)

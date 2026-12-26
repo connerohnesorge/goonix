@@ -77,10 +77,6 @@ func (p *Parser) advance() Token {
 	return t
 }
 
-func (p *Parser) peek() Token {
-	return p.cur()
-}
-
 func (p *Parser) text(t Token) string {
 	return p.lr.slice(t.Start, t.End)
 }
@@ -464,9 +460,10 @@ func (p *Parser) parseBinOp(prec int) (Expr, error) {
 		}
 		if op == "-" || op == "*" || op == "/" {
 			builtin := "__sub"
-			if op == "*" {
+			switch op {
+			case "*":
 				builtin = "__mul"
-			} else if op == "/" {
+			case "/":
 				builtin = "__div"
 			}
 			left = &Call{
@@ -565,10 +562,7 @@ func (p *Parser) parseApply() (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	for {
-		if !p.isSelectStart() {
-			break
-		}
+	for p.isSelectStart() {
 		arg, err := p.parseSelect()
 		if err != nil {
 			return nil, err
@@ -807,10 +801,6 @@ func (p *Parser) parseStringParts(close TokenType) ([]StringPart, error) {
 		}
 	}
 	return parts, nil
-}
-
-func (p *Parser) parseBinds() (*AttrSet, error) {
-	return p.parseBindsInner()
 }
 
 func (p *Parser) parseBindsInner() (*AttrSet, error) {

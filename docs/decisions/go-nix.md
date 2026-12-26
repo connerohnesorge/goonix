@@ -25,3 +25,10 @@ Do **not** import `pkg/sqlite` or other persistence layers from go-nix. Goonix w
 
 - **Reimplement from scratch** — high correctness risk for subtle Nix compatibility details.
 - **Use go-nix sqlite store wholesale** — pulls CGO/sqlite into the default build and couples us to an experimental persistence layout we do not need yet.
+
+## Update
+
+go-nix's `.drv` reader and writer leave out the escapes in builder arguments, and
+its NAR reader accepts non-zero padding and an archive that stops before its end.
+goonix reads and writes `.drv` files and reads NARs with its own code in `store/`,
+and keeps go-nix's types, hashes and NAR writer.

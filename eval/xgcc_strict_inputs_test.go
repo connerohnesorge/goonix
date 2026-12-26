@@ -9,7 +9,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
 	"github.com/connerohnesorge/goonix/parser"
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+	"github.com/connerohnesorge/goonix/store"
 )
 
 func TestBootstrapXgccStrictInputDrvsMatchesNix(t *testing.T) {
@@ -24,7 +24,7 @@ func TestBootstrapXgccStrictInputDrvsMatchesNix(t *testing.T) {
 	if len(nixATerm) == 0 {
 		t.Fatalf("materialise nix drv %s", nixDrvPath)
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,36 +63,4 @@ func TestBootstrapXgccStrictInputDrvsMatchesNix(t *testing.T) {
 		}
 		t.Fatal("inputDrvs differ")
 	}
-}
-
-func scanValueStringContext(ev *Evaluator, v *Value, col *derivationInputCollector) error {
-	if v == nil {
-		return nil
-	}
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return err
-	}
-	switch fv.Kind {
-	case VKString:
-		col.mergeValueContext(ev, fv)
-	case VKList:
-		for _, el := range fv.List {
-			if err := scanValueStringContext(ev, el, col); err != nil {
-				return err
-			}
-		}
-	case VKAttrs:
-		for sym := range fv.Attrs.Binds {
-			b := fv.Attrs.Binds[sym]
-			el, err := ev.attrBindingValue(b)
-			if err != nil {
-				return err
-			}
-			if err := scanValueStringContext(ev, el, col); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

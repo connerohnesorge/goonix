@@ -68,7 +68,6 @@ type Value struct {
 	Builtin *Builtin
 	Partial *PartialBuiltin
 
-
 	// Deferred is a lazy let binding referenced before full evaluation.
 	Deferred *Thunk
 }
@@ -101,6 +100,10 @@ type LambdaValue struct {
 
 // DerivationValue holds evaluated derivation fields.
 type DerivationValue struct {
+	// structuredHash holds the outputHash* attributes when they are in __json
+	// and not in Env.
+	structuredHash map[string]string
+
 	Name             string
 	System           string
 	Builder          string
@@ -125,16 +128,6 @@ type Thunk struct {
 	memo   *Value
 	self   *Value // the VKDeferred wrapper Deferred hands out
 	locked bool   // true while this thunk is being forced (blackhole)
-}
-
-func (v *Value) force(e *Evaluator) (*Value, error) {
-	if v == nil {
-		return Null(), nil
-	}
-	if v.Kind != VKAttrs && v.Attrs != nil {
-		// already forced attrs
-	}
-	return v, nil
 }
 
 func (v *Value) DisplayString(e *Evaluator, intern *data.Interner) string {
@@ -262,7 +255,6 @@ func blackholeAttrs() *Value {
 		},
 	}
 }
-
 
 // ToData converts a forced eval Value into data.Value (shallow for containers).
 func ToData(v *Value, intern *data.Interner) *data.Value {

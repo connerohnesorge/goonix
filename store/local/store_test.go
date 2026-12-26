@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	gonixnar "github.com/nix-community/go-nix/pkg/nar"
 	"github.com/connerohnesorge/goonix/store/local"
+	gonixnar "github.com/nix-community/go-nix/pkg/nar"
 )
 
 func TestNarHashMatchesGoNixDump(t *testing.T) {

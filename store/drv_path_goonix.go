@@ -21,7 +21,7 @@ func DrvPathFromDerivation(cfg Config, d *gonixdrv.Derivation) (string, error) {
 	if d == nil {
 		return "", fmt.Errorf("nil derivation")
 	}
-	name := derivationName(d)
+	name := DerivationName(d)
 	if name == "" {
 		return "", fmt.Errorf("derivation missing name")
 	}
@@ -34,11 +34,11 @@ func DrvPathFromDerivation(cfg Config, d *gonixdrv.Derivation) (string, error) {
 
 // DrvPathFromATermBytes returns the store path for raw .drv ATerm bytes.
 func DrvPathFromATermBytes(cfg Config, aterm []byte) (string, error) {
-	d, err := gonixdrv.ReadDerivation(bytes.NewReader(aterm))
+	d, err := ReadDerivation(bytes.NewReader(aterm))
 	if err != nil {
 		return "", err
 	}
-	name := derivationName(d)
+	name := DerivationName(d)
 	if name == "" {
 		return "", fmt.Errorf("derivation missing name")
 	}

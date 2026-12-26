@@ -61,7 +61,7 @@ func spawnNative(sp *nativeSpawn) error {
 	if err != nil {
 		return fmt.Errorf("creating job object: %w", err)
 	}
-	defer windows.CloseHandle(job)
+	defer func() { _ = windows.CloseHandle(job) }()
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
 		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
 			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -100,7 +100,7 @@ func spawnNative(sp *nativeSpawn) error {
 				err = fmt.Errorf("NtResumeProcess: status 0x%x", r)
 			}
 		}
-		windows.CloseHandle(h)
+		_ = windows.CloseHandle(h)
 	}
 	if err != nil {
 		_ = cmd.Process.Kill()

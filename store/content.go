@@ -109,7 +109,7 @@ func placeInStore(storePath string, write func(tmp string) error) error {
 	if err != nil {
 		return err
 	}
-	defer removeTree(tmpDir)
+	defer func() { _ = removeTree(tmpDir) }()
 	tmp := filepath.Join(tmpDir, "x")
 	if err := write(tmp); err != nil {
 		return err

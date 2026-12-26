@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // CaseInsensitiveStore reports whether store entry names fold case. NTFS
@@ -71,3 +72,21 @@ func ReadLinkTarget(path string) (string, error) {
 // narEntryName is the NAR name of a directory entry called name on disk: the
 // case-hack suffix a restore added is dropped.
 func narEntryName(name string) string { return stripCaseHack(name) }
+
+// stripCaseHack removes a trailing CaseHackSuffix and its number from name.
+func stripCaseHack(name string) string {
+	i := strings.LastIndex(name, CaseHackSuffix)
+	if i < 0 {
+		return name
+	}
+	digits := name[i+len(CaseHackSuffix):]
+	if digits == "" {
+		return name
+	}
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return name
+		}
+	}
+	return name[:i]
+}

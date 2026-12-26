@@ -46,16 +46,3 @@ func (ev *Evaluator) evalAttrs(e parser.Expr, env *Env, pos parser.Pos) (*Value,
 	}
 	return ev.forceAttrs(v, pos)
 }
-
-// mergeAttrSets merges lhs // rhs binding maps without forcing attribute values.
-func (ev *Evaluator) mergeAttrSets(l, r *Value, pos parser.Pos) (*Value, error) {
-	fl, err := ev.forceAttrs(l, pos)
-	if err != nil {
-		return nil, err
-	}
-	fr, err := ev.forceAttrs(r, pos)
-	if err != nil {
-		return nil, err
-	}
-	return mergeAttrBindMaps(fl, fr), nil
-}

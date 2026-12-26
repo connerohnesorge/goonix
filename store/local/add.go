@@ -101,7 +101,7 @@ func (s *Store) ImportNAR(logicalPath string, r io.Reader, expectNarHash string)
 	if err != nil {
 		return err
 	}
-	defer RemoveStoreTree(tmpDir)
+	defer func() { _ = RemoveStoreTree(tmpDir) }()
 	h := sha256.New()
 	counted := &countingReader{r: io.TeeReader(r, h)}
 	tmp := filepath.Join(tmpDir, "nar")
@@ -191,8 +191,11 @@ func (s *Store) registerPath(logicalPath, narHash string, narSize int64, refs []
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO ValidPaths(path, narHash, narSize) VALUES (?, ?, ?)`, logicalPath, narHash, narSize); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM Refs WHERE referrer = ?`, logicalPath); err != nil {
 		return err
 	}
 	for _, ref := range refs {
@@ -266,8 +269,10 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	_, err = io.Copy(out, in)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
 	return err
 }
 
@@ -322,7 +327,7 @@ func VerifyRecursiveOutput(path, wantBase16 string) error {
 	if err != nil {
 		return err
 	}
-	gotBase16 := raw.Hash.Format(nixhash.Base16, false)
+	gotBase16 := raw.Format(nixhash.Base16, false)
 	if gotBase16 != wantBase16 {
 		return &OutputHashMismatch{GotBase16: gotBase16}
 	}

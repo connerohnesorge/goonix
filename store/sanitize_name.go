@@ -7,7 +7,6 @@ package store
 import (
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 var storePathNameOK = regexp.MustCompile(`^[a-zA-Z0-9+._?=-]+$`)
@@ -43,8 +42,4 @@ func SanitizeStorePathName(name string) string {
 		return "unknown"
 	}
 	return out
-}
-
-func isSanitizeStorePathNameRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '+' || r == '.' || r == '_' || r == '?' || r == '=' || r == '-'
 }

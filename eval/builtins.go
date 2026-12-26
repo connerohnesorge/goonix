@@ -21,11 +21,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	stdsort "sort"
 	"strconv"
 	"strings"
@@ -36,6 +38,7 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/nix-community/go-nix/pkg/nixhash"
+	"github.com/nix-community/go-nix/pkg/storepath"
 )
 
 // Builtin is a primitive function registered on the global builtin attrset.
@@ -152,8 +155,14 @@ func (ev *Evaluator) BuiltinAttrSet() *Value {
 	}
 	av := Attrs(false)
 	for name, b := range ev.Builtins {
-		sym := ev.Intern.Intern(name)
-		av.Attrs.Binds[sym] = &AttrBinding{Value: &Value{Kind: VKBuiltin, Builtin: b}}
+		bind := &AttrBinding{Value: &Value{Kind: VKBuiltin, Builtin: b}}
+		if b.Nullary {
+			// nixVersion, storeDir and the like are values, not functions.
+			bind = &AttrBinding{Thunk: &Thunk{lazy: func(ev *Evaluator) (*Value, error) {
+				return b.Fn(ev, parser.Pos{}, nil)
+			}}}
+		}
+		av.Attrs.Binds[ev.Intern.Intern(name)] = bind
 	}
 	ev.builtinsSet = av
 	return av
@@ -259,11 +268,14 @@ func builtinMap(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	f, err := ev.mustWHNF(args[0], pos)
+	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
-	list, err := forceList(ev, pos, args[1])
+	if len(list) == 0 {
+		return List(), nil // the function is not evaluated
+	}
+	f, err := ev.mustWHNF(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -306,21 +318,16 @@ func builtinFilter(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
+	elems, err := forceList(ev, pos, args[1])
+	if err != nil {
+		return nil, err
+	}
+	if len(elems) == 0 {
+		return List(), nil // the function is not evaluated
+	}
 	pred, err := ev.mustWHNF(args[0], pos)
 	if err != nil {
 		return nil, err
-	}
-	lv, err := ev.mustWHNF(args[1], pos)
-	if err != nil {
-		return nil, err
-	}
-	var elems []*Value
-	if lv.Kind == VKNull {
-		elems = nil
-	} else if lv.Kind != VKList {
-		return nil, evalErr(pos, "filter expects a list")
-	} else {
-		elems = lv.List
 	}
 	var out []*Value
 	for _, el := range elems {
@@ -343,26 +350,38 @@ func builtinSort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	comp, err := ev.mustWHNF(args[0], pos)
-	if err != nil {
-		return nil, err
-	}
 	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
+	if len(list) == 0 {
+		return List(), nil // the function is not evaluated
+	}
+	comp, err := ev.mustWHNF(args[0], pos)
+	if err != nil {
+		return nil, err
+	}
 	items := append([]*Value{}, list...)
+	var failed error
 	stdsort.SliceStable(items, func(i, j int) bool {
+		if failed != nil {
+			return false
+		}
 		r, err := ev.applyCall2(comp, items[i], items[j], pos)
 		if err != nil {
+			failed = err
 			return false
 		}
 		b, err := ev.forceBool(ev, r, nil)
 		if err != nil {
+			failed = err
 			return false
 		}
 		return b
 	})
+	if failed != nil {
+		return nil, failed
+	}
 	return List(items...), nil
 }
 
@@ -574,28 +593,31 @@ func builtinListToAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, e
 		if !ok {
 			return nil, evalErr(pos, "missing name attribute")
 		}
+		nv := nb.Value
+		if nb.Thunk != nil {
+			if nv, err = ev.forceThunk(nb.Thunk); err != nil {
+				return nil, err
+			}
+		}
+		ns, err := ev.forceString(nv)
+		if err != nil {
+			return nil, err
+		}
+		// The first of two equal names wins, and Nix does not look for a value
+		// in the second.
+		sym := ev.Intern.Intern(ns)
+		if _, dup := out.Attrs.Binds[sym]; dup {
+			continue
+		}
 		vb, ok := item.Attrs.Binds[valSym]
 		if !ok {
 			return nil, evalErr(pos, "missing value attribute")
 		}
-		var ns string
-		if nb.Thunk != nil {
-			nv, err := ev.forceThunk(nb.Thunk)
-			if err != nil {
-				return nil, err
-			}
-			ns, err = ev.forceString(nv)
-		} else {
-			ns, err = ev.forceString(nb.Value)
-		}
-		if err != nil {
-			return nil, err
-		}
 		// Nix reports the position of the `value` attribute.
 		if vb.Thunk != nil {
-			out.Attrs.Binds[ev.Intern.Intern(ns)] = &AttrBinding{Thunk: vb.Thunk, Pos: vb.Pos}
+			out.Attrs.Binds[sym] = &AttrBinding{Thunk: vb.Thunk, Pos: vb.Pos}
 		} else {
-			out.Attrs.Binds[ev.Intern.Intern(ns)] = &AttrBinding{Value: vb.Value, Pos: vb.Pos}
+			out.Attrs.Binds[sym] = &AttrBinding{Value: vb.Value, Pos: vb.Pos}
 		}
 	}
 	return out, nil
@@ -653,13 +675,6 @@ func (ev *Evaluator) deepForce(v *Value) error {
 	return nil
 }
 
-func (ev *Evaluator) deepForceValue(v *Value) (*Value, error) {
-	if err := ev.deepForce(v); err != nil {
-		return nil, err
-	}
-	return ev.forceValue(v)
-}
-
 func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
@@ -669,8 +684,11 @@ func builtinTryEval(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	successSym := ev.Intern.Intern("success")
 	valueSym := ev.Intern.Intern("value")
 	if err != nil {
+		if !isThrown(err) {
+			return nil, err
+		}
 		out.Attrs.Binds[successSym] = &AttrBinding{Value: Bool(false)}
-		out.Attrs.Binds[valueSym] = &AttrBinding{Value: Str(err.Error(), pos)}
+		out.Attrs.Binds[valueSym] = &AttrBinding{Value: Bool(false)}
 		return out, nil
 	}
 	out.Attrs.Binds[successSym] = &AttrBinding{Value: Bool(true)}
@@ -686,11 +704,18 @@ func builtinThrow(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	return nil, evalErr(pos, "%s", msg)
+	return nil, thrownErr(pos, msg)
 }
 
 func builtinAbort(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	return builtinThrow(ev, pos, args)
+	if err := arity(pos, args, 1); err != nil {
+		return nil, err
+	}
+	msg, err := ev.forceString(args[0])
+	if err != nil {
+		return nil, err
+	}
+	return nil, evalErr(pos, "evaluation aborted with the following error message: '%s'", msg)
 }
 
 func builtinTrace(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -880,25 +905,58 @@ func builtinReplaceStrings(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 		return nil, err
 	}
 	if len(fromList) != len(toList) {
-		return nil, evalErr(pos, "replaceStrings: from and to must be the same length")
+		return nil, evalErr(pos, "'from' and 'to' arguments passed to builtins.replaceStrings have different lengths")
 	}
-	sv, err := ev.coerceToString(args[2], CoerceContext{Mode: CoerceString, Pos: pos})
+	from := make([]string, len(fromList))
+	var first [256]bool // the bytes that a match can start with
+	empty := false
+	for i, el := range fromList {
+		fv, err := ev.forceStringValue(el, pos)
+		if err != nil {
+			return nil, err
+		}
+		if from[i] = fv.String; from[i] == "" {
+			empty = true
+		} else {
+			first[from[i][0]] = true
+		}
+	}
+	sv, err := ev.forceStringValue(args[2], pos)
 	if err != nil {
 		return nil, err
 	}
-	out := sv.String
-	for i := range fromList {
-		from, err := ev.forceString(fromList[i])
-		if err != nil {
-			return nil, err
+	// At each position the first pattern that matches wins, and what it puts in
+	// is not searched again. A replacement is evaluated when it is used. An
+	// empty pattern matches at every position, the end included.
+	s := sv.String
+	var ctx contextUnion
+	ctx.add(sv.Ctx)
+	to := make([]*Value, len(toList))
+	var out strings.Builder
+	for p := 0; p <= len(s); {
+		match := -1
+		if empty || p < len(s) && first[s[p]] {
+			match = slices.IndexFunc(from, func(f string) bool { return strings.HasPrefix(s[p:], f) })
 		}
-		to, err := ev.forceString(toList[i])
-		if err != nil {
-			return nil, err
+		if match >= 0 {
+			if to[match] == nil {
+				if to[match], err = ev.forceStringValue(toList[match], pos); err != nil {
+					return nil, err
+				}
+				ctx.add(to[match].Ctx)
+			}
+			out.WriteString(to[match].String)
+			if from[match] != "" {
+				p += len(from[match])
+				continue
+			}
 		}
-		out = strings.ReplaceAll(out, from, to)
+		if p < len(s) {
+			out.WriteByte(s[p])
+		}
+		p++
 	}
-	return StrWithContext(out, copyStringContext(sv.Ctx), pos), nil
+	return StrWithContext(out.String(), ctx.elems, pos), nil
 }
 
 func builtinFromJSON(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1009,22 +1067,22 @@ func valueToJSON(ev *Evaluator, v *Value) (any, []StringContextElem, error) {
 		return ev.jsonCopiedPath(fv.Path)
 	case VKList:
 		out := make([]any, len(fv.List))
-		var ctx []StringContextElem
+		var ctx contextUnion
 		for i, el := range fv.List {
 			x, c, err := valueToJSON(ev, el)
 			if err != nil {
 				return nil, nil, err
 			}
 			out[i] = x
-			ctx = mergeStringContexts(ctx, c)
+			ctx.add(c)
 		}
-		return out, ctx, nil
+		return out, ctx.elems, nil
 	case VKAttrs:
 		if s, c, ok, err := ev.jsonAttrsCoerce(fv); err != nil || ok {
 			return s, c, err
 		}
 		m := make(map[string]any)
-		var ctx []StringContextElem
+		var ctx contextUnion
 		for sym, bind := range fv.Attrs.Binds {
 			name := ev.Intern.Lookup(sym)
 			var el *Value
@@ -1041,9 +1099,9 @@ func valueToJSON(ev *Evaluator, v *Value) (any, []StringContextElem, error) {
 				return nil, nil, err
 			}
 			m[name] = x
-			ctx = mergeStringContexts(ctx, c)
+			ctx.add(c)
 		}
-		return m, ctx, nil
+		return m, ctx.elems, nil
 	case VKLambda, VKBuiltin, VKPartialBuiltin:
 		return nil, nil, fmt.Errorf("cannot convert a function to JSON")
 	default:
@@ -1246,38 +1304,6 @@ func (ev *Evaluator) computeAttrsToDerivation(attrs *Value) (*DerivationValue, e
 	return drv, nil
 }
 
-func (ev *Evaluator) derivationValueToAttrs(drv *DerivationValue) *Value {
-	av := Attrs(false)
-	set := func(name string, v *Value) {
-		av.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v}
-	}
-	set("type", Str("derivation", parser.Pos{}))
-	set("name", Str(drv.Name, parser.Pos{}))
-	set("system", Str(drv.System, parser.Pos{}))
-	set("builder", Str(drv.Builder, parser.Pos{}))
-	set("drvPath", drvPathString(drv.DrvPath, parser.Pos{}))
-	if drv.OutPaths != nil {
-		for outName, p := range drv.OutPaths {
-			ctx := []StringContextElem{{DrvPath: drv.DrvPath, Output: outName}}
-			set(outName, StrWithContext(p, ctx, parser.Pos{}))
-		}
-		if p, ok := drv.OutPaths["out"]; ok {
-			set("outPath", StrWithContext(p, []StringContextElem{{DrvPath: drv.DrvPath, Output: "out"}}, parser.Pos{}))
-		}
-	}
-	args := make([]*Value, len(drv.Args))
-	for i, a := range drv.Args {
-		args[i] = Str(a, parser.Pos{})
-	}
-	set("args", List(args...))
-	env := Attrs(false)
-	for k, v := range drv.Env {
-		env.Attrs.Binds[ev.Intern.Intern(k)] = &AttrBinding{Value: Str(v, parser.Pos{})}
-	}
-	set("env", env)
-	return av
-}
-
 func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
@@ -1293,7 +1319,11 @@ func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 	if err != nil {
 		return nil, err
 	}
-	av := Attrs(false)
+	type entry struct {
+		path, allOutputs bool
+		outputs          map[string]bool
+	}
+	entries := map[string]*entry{}
 	for _, elem := range sv.Ctx {
 		key := elem.DrvPath
 		if key == "" {
@@ -1302,19 +1332,39 @@ func builtinGetContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, er
 		if key == "" {
 			continue
 		}
-		entry := Attrs(false)
-		if elem.AllOutputs {
-			entry.Attrs.Binds[ev.Intern.Intern("allOutputs")] = &AttrBinding{Value: Bool(true)}
-		} else if elem.StorePath != "" && elem.DrvPath == "" {
-			entry.Attrs.Binds[ev.Intern.Intern("path")] = &AttrBinding{Value: Bool(true)}
-		} else {
-			out := elem.Output
-			if out == "" {
-				out = "out"
-			}
-			entry.Attrs.Binds[ev.Intern.Intern("outputs")] = &AttrBinding{Value: List(Str(out, pos))}
+		e := entries[key]
+		if e == nil {
+			e = &entry{outputs: map[string]bool{}}
+			entries[key] = e
 		}
-		av.Attrs.Binds[ev.Intern.Intern(key)] = &AttrBinding{Value: entry}
+		switch {
+		case elem.DrvPath == "":
+			e.path = true
+		case elem.AllOutputs:
+			e.allOutputs = true
+		case elem.Output == "":
+			e.outputs["out"] = true
+		default:
+			e.outputs[elem.Output] = true
+		}
+	}
+	av := Attrs(false)
+	for key, e := range entries {
+		v := Attrs(false)
+		if e.path {
+			v.Attrs.Binds[ev.Intern.Intern("path")] = &AttrBinding{Value: Bool(true)}
+		}
+		if e.allOutputs {
+			v.Attrs.Binds[ev.Intern.Intern("allOutputs")] = &AttrBinding{Value: Bool(true)}
+		}
+		if len(e.outputs) > 0 {
+			var outs []*Value
+			for _, name := range slices.Sorted(maps.Keys(e.outputs)) {
+				outs = append(outs, Str(name, pos))
+			}
+			v.Attrs.Binds[ev.Intern.Intern("outputs")] = &AttrBinding{Value: List(outs...)}
+		}
+		av.Attrs.Binds[ev.Intern.Intern(key)] = &AttrBinding{Value: v}
 	}
 	return av, nil
 }
@@ -1323,7 +1373,82 @@ func builtinAppendContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	return args[0], nil
+	str, err := ev.mustWHNF(args[0], pos)
+	if err != nil {
+		return nil, err
+	}
+	if str.Kind != VKString {
+		return nil, evalErr(pos, "expected a string but found %s", nixShowType(str))
+	}
+	set, err := ev.forceAttrs(args[1], pos)
+	if err != nil {
+		return nil, err
+	}
+	ctx := copyStringContext(str.Ctx)
+	names := make([]string, 0, len(set.Attrs.Binds))
+	for sym := range set.Attrs.Binds {
+		names = append(names, ev.Intern.Lookup(sym))
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if err := storepath.Validate(name); err != nil {
+			return nil, evalErr(pos, "context key '%s' is not a store path", name)
+		}
+		isDrv := strings.HasSuffix(name, ".drv")
+		ev1, err := ev.attrsBindingForce(set.Attrs.Binds[ev.Intern.Intern(name)])
+		if err != nil {
+			return nil, err
+		}
+		info, err := ev.forceAttrs(ev1, pos)
+		if err != nil {
+			return nil, err
+		}
+		flag := func(attr string) (bool, error) {
+			b := info.Attrs.Binds[ev.Intern.Intern(attr)]
+			if b == nil {
+				return false, nil
+			}
+			v, err := ev.attrsBindingForce(b)
+			if err != nil {
+				return false, err
+			}
+			return ev.forceBool(ev, v, nil)
+		}
+		if ok, err := flag("path"); err != nil {
+			return nil, err
+		} else if ok {
+			ctx = append(ctx, StringContextElem{StorePath: name})
+		}
+		if ok, err := flag("allOutputs"); err != nil {
+			return nil, err
+		} else if ok {
+			if !isDrv {
+				return nil, evalErr(pos, "tried to add all-outputs context of %s, which is not a derivation, to a string", name)
+			}
+			ctx = append(ctx, StringContextElem{DrvPath: name, AllOutputs: true})
+		}
+		if b := info.Attrs.Binds[ev.Intern.Intern("outputs")]; b != nil {
+			v, err := ev.attrsBindingForce(b)
+			if err != nil {
+				return nil, err
+			}
+			outs, err := forceList(ev, pos, v)
+			if err != nil {
+				return nil, err
+			}
+			if len(outs) > 0 && !isDrv {
+				return nil, evalErr(pos, "tried to add derivation output context of %s, which is not a derivation, to a string", name)
+			}
+			for _, o := range outs {
+				out, err := ev.forceString(o)
+				if err != nil {
+					return nil, err
+				}
+				ctx = append(ctx, StringContextElem{DrvPath: name, Output: out})
+			}
+		}
+	}
+	return StrWithContext(str.String, ctx, pos), nil
 }
 
 func builtinToFile(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1892,11 +2017,14 @@ func builtinElem(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	needle, err := ev.forceValue(args[0])
+	list, err := forceList(ev, pos, args[1])
 	if err != nil {
 		return nil, err
 	}
-	list, err := forceList(ev, pos, args[1])
+	if len(list) == 0 {
+		return Bool(false), nil // the element is not evaluated
+	}
+	needle, err := ev.forceValue(args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -1994,10 +2122,6 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	f, err := ev.mustWHNF(args[0], pos)
-	if err != nil {
-		return nil, err
-	}
 	set, err := ev.forceAttrs(args[1], pos)
 	if err != nil {
 		return nil, err
@@ -2010,18 +2134,20 @@ func builtinMapAttrs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 		name := ev.Intern.Lookup(sym)
 		inBind := bind
 		t := &Thunk{
-			pos:  pos,
+			pos: pos,
 			lazy: func(ev *Evaluator) (*Value, error) {
 				// Nix passes the attribute's value to f unevaluated.
 				val := inBind.Value
 				if inBind.Thunk != nil {
 					val = Deferred(inBind.Thunk)
 				}
-				r, err := ev.applyCall2(f, Str(name, pos), val, pos)
+				// f is evaluated only when an attribute is used: a set can
+				// take f from itself, as idrisPackages does.
+				f, err := ev.mustWHNF(args[0], pos)
 				if err != nil {
 					return nil, err
 				}
-				return r, nil
+				return ev.applyCall2(f, Str(name, pos), val, pos)
 			},
 		}
 		out.Attrs.Binds[sym] = &AttrBinding{Thunk: t}
@@ -2358,7 +2484,7 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if err := arity(pos, args, 2); err != nil {
 		return nil, err
 	}
-	sep, err := ev.forceString(args[0])
+	sep, err := ev.forceStringValue(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -2367,20 +2493,21 @@ func builtinConcatStringsSep(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 		return nil, err
 	}
 	var b strings.Builder
-	var ctx []StringContextElem
+	var ctx contextUnion
+	ctx.add(sep.Ctx)
 	cc := CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: false}
 	for i, el := range list {
 		if i > 0 {
-			b.WriteString(sep)
+			b.WriteString(sep.String)
 		}
 		sv, err := ev.coerceToString(el, cc)
 		if err != nil {
 			return nil, err
 		}
 		b.WriteString(sv.String)
-		ctx = mergeStringContexts(ctx, sv.Ctx)
+		ctx.add(sv.Ctx)
 	}
-	return StrWithContext(b.String(), ctx, pos), nil
+	return StrWithContext(b.String(), ctx.elems, pos), nil
 }
 
 func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2391,20 +2518,12 @@ func builtinParseDrvName(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	if err != nil {
 		return nil, err
 	}
-	base := s
-	if i := strings.LastIndex(base, "/"); i >= 0 {
-		base = base[i+1:]
-	}
-	if strings.HasSuffix(base, ".drv") {
-		base = strings.TrimSuffix(base, ".drv")
-	}
-	name := base
-	version := ""
-	if i := strings.LastIndex(base, "-"); i > 0 {
-		verPart := base[i+1:]
-		if len(verPart) > 0 && verPart[0] >= '0' && verPart[0] <= '9' {
-			name = base[:i]
-			version = verPart
+	// The version starts after the first dash that no letter follows.
+	name, version := s, ""
+	for i := 0; i+1 < len(s); i++ {
+		if c := s[i+1] | 0x20; s[i] == '-' && (c < 'a' || c > 'z') {
+			name, version = s[:i], s[i+1:]
+			break
 		}
 	}
 	out := Attrs(false)
@@ -2539,59 +2658,49 @@ func builtinDiv(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	return Int(a.Int / b.Int), nil
 }
 
-func (ev *Evaluator) forceStringOrPath(v *Value) (string, error) {
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return "", err
-	}
-	switch fv.Kind {
-	case VKString:
-		return fv.String, nil
-	case VKPath:
-		return fv.Path, nil
-	default:
-		return "", fmt.Errorf("expected string or path, got %v", fv.Kind)
-	}
-}
-
 func builtinBaseNameOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceStringOrPath(args[0])
+	sv, err := ev.coerceToString(args[0], CoerceContext{Pos: pos})
 	if err != nil {
-		return nil, evalErr(pos, "%s", err.Error())
+		return nil, err
 	}
-	s = strings.TrimSuffix(s, "/")
-	if s == "" || s == "/" {
-		return nil, evalErr(pos, "cannot take baseNameOf /")
+	// Nix drops one slash at the end, not all of them.
+	s := sv.String
+	if len(s) > 1 {
+		s = strings.TrimSuffix(s, "/")
 	}
-	if i := strings.LastIndex(s, "/"); i >= 0 {
-		s = s[i+1:]
-	}
-	return Str(s, pos), nil
+	return StrWithContext(s[strings.LastIndex(s, "/")+1:], sv.Ctx, pos), nil
 }
 
 func builtinDirOf(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	s, err := ev.forceStringOrPath(args[0])
+	fv, err := ev.forceValue(args[0])
 	if err != nil {
-		return nil, evalErr(pos, "%s", err.Error())
+		return nil, err
 	}
-	if s == "" {
-		return Str(".", pos), nil
+	if fv.Kind == VKPath {
+		return Path(filepath.Dir(fv.Path)), nil
 	}
-	s = strings.TrimSuffix(s, "/")
-	i := strings.LastIndex(s, "/")
-	if i < 0 {
-		return Str(".", pos), nil
+	sv, err := ev.coerceToString(fv, CoerceContext{Pos: pos})
+	if err != nil {
+		return nil, err
 	}
-	if i == 0 {
-		return Str("/", pos), nil
+	dir := "."
+	if i := strings.LastIndex(sv.String, "/"); i >= 0 {
+		// Like std::filesystem's parent_path: what is before the slashes that
+		// end the directory, or the root. The root is its own parent.
+		if dir = strings.TrimRight(sv.String[:i], "/"); dir == "" {
+			dir = "/"
+			if strings.Trim(sv.String, "/") == "" {
+				dir = sv.String
+			}
+		}
 	}
-	return Str(s[:i], pos), nil
+	return StrWithContext(dir, sv.Ctx, pos), nil
 }
 
 func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2780,7 +2889,7 @@ func builtinAddErrorContext(ev *Evaluator, pos parser.Pos, args []*Value) (*Valu
 		return nil, err
 	}
 	if ee, ok := err.(*EvalError); ok {
-		return nil, &EvalError{Pos: ee.Pos, Msg: msg.String + " " + ee.Msg}
+		return nil, &EvalError{Pos: ee.Pos, Msg: msg.String + " " + ee.Msg, Thrown: ee.Thrown}
 	}
 	return nil, fmt.Errorf("%s: %w", msg.String, err)
 }

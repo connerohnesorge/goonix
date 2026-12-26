@@ -27,11 +27,12 @@ Pinned Nix version: `internal/nixversion` (also re-exported from `internal/oracl
 |---------|-------|------|
 | `parser/` | 1 | Hand-written lexer/parser + `--parse` printer |
 | `data/` | 3 | Value representation (plain Go pointers; see `data/DECISION.md`) |
-| `store/` | 4a | Store-path hashing, NAR, `.drv` (wraps [go-nix](https://github.com/nix-community/go-nix) pure packages) |
+| `store/` | 4a | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
 | `store/local/` | 4b | On-disk store + `modernc.org/sqlite` metadata |
 | `eval/` | 2 / 2b | Lazy evaluator + builtins / NIX_PATH |
-| `substitute/`, `build/` | 6 / 5 | HTTP binary cache + builder (initial stubs) |
-| `cmd/goonix` | — | `parse`, `eval`, `instantiate` (with `-I`, `-A`, `--arg`, `--argstr`), `build`, `gc` |
+| `substituter/` | 6 | HTTP binary cache client |
+| `builder/` | 5 | Linux sandbox, native Windows builds, `builtin:fetchurl` |
+| `cmd/goonix` | — | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |
 | `ladder/` | 7 / 13 | Integration tests vs committed goldens |
 
 ## Oracle pair
@@ -49,4 +50,4 @@ NovaNix parity facts (for docs): **22** matching packages on nixpkgs 24.11 / Nix
 
 ## Status (v0)
 
-`goonix instantiate testdata/nixpkgs -A hello --argstr system x86_64-linux --arg config '{}' --arg overlays '[]'` writes the same `.drv` closure as Nix 2.24.9, byte for byte. The same holds for `stdenv`, `bash`, and `coreutils`. `ladder.TestInstantiateClosureMatchesGolden` checks this against `testdata/golden/closure/*.sha256` without Nix installed. `ladder.TestParityCasesMatchGolden` checks all 18 of NovaNix's nixpkgs drvPath cases (testdata/parity/cases.txt), from hello through clang, qtbase, systemd, neovim, and a NixOS initrd and toplevel, against Nix 2.24.9's drvPaths. See [STATUS.md](STATUS.md) for issues #2–#14 and test evidence.
+`goonix instantiate testdata/nixpkgs -A hello --argstr system x86_64-linux --arg config '{}' --arg overlays '[]'` writes the same `.drv` closure as Nix 2.24.9, byte for byte. The same holds for `stdenv`, `bash`, and `coreutils`. `ladder.TestInstantiateClosureMatchesGolden` checks this against `testdata/golden/closure/*.sha256` without Nix installed. `ladder.TestParityCasesMatchGolden` checks all 18 of NovaNix's nixpkgs drvPath cases (testdata/parity/cases.txt), from hello through clang, qtbase, systemd, neovim, and a NixOS initrd and toplevel, against Nix 2.24.9's drvPaths. See [STATUS.md](STATUS.md) for what is checked, the known gaps, and what 1.0 means.

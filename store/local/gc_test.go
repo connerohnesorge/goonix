@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/connerohnesorge/goonix/store"
 )
@@ -142,5 +143,114 @@ func TestAutoRootHashMatchesNixHash(t *testing.T) {
 	want := strings.TrimSpace(string(out))
 	if got != want {
 		t.Fatalf("auto root hash go=%s nix-hash=%s", got, want)
+	}
+}
+
+// A gc that is interrupted leaves no damaged path valid, and the next one
+// deletes what is left.
+func TestGCFinishesInterruptedRun(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const a, b = "/nix/store/00000000000000000000000000000000-a", "/nix/store/11111111111111111111111111111111-b"
+	for p, refs := range map[string][]string{a: {b}, b: nil} {
+		if err := os.WriteFile(PhysicalPath(st.Root, p), []byte("x"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RegisterValidPath(p, "h", 1, refs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As if gc was killed after it forgot the paths.
+	if err := st.forgetPaths([]string{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	// An older run also left part of b behind.
+	if err := os.MkdirAll(filepath.Join(st.Root, "store", trashPrefix+filepath.Base(b), "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{a, b} {
+		if ok, err := st.IsValidPath(p); err != nil || ok {
+			t.Errorf("%s is valid (%v)", p, err)
+		}
+	}
+	// a is needed again before the next gc, and is a root there.
+	if err := st.RegisterValidPath(a, "h", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGCRoot("keep", a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CollectGarbage(); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.HasPath(a); err != nil || !ok {
+		t.Errorf("gc deleted a root (%v)", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(st.Root, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != filepath.Base(a) {
+			t.Errorf("gc left %s", e.Name())
+		}
+	}
+}
+
+// Writing a .drv that is there already does not replace the file, which another
+// process may be using, and records what it refers to.
+func TestWriteDerivationKeepsFile(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const drv, src = "/nix/store/00000000000000000000000000000000-x.drv", "/nix/store/22222222222222222222222222222222-src"
+	content := []byte(`Derive([("out","/nix/store/11111111111111111111111111111111-x","","")],[],["` + src + `"],"x","b",[],[("name","x")])`)
+	// Whoever holds the lock writes the file while the other one waits.
+	unlock, err := st.LockPaths(drv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- st.WriteDerivation(content, drv) }()
+	time.Sleep(200 * time.Millisecond)
+	phys := PhysicalPath(st.Root, drv)
+	if err := os.WriteFile(phys, content, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(phys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(phys); err != nil || !os.SameFile(before, after) {
+		t.Errorf("the file was replaced (%v)", err)
+	}
+	if refs, err := st.QueryReferences(drv); err != nil || len(refs) != 1 || refs[0] != src {
+		t.Errorf("references %q (%v)", refs, err)
+	}
+}
+
+func TestRegisterReplacesReferences(t *testing.T) {
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const p = "/nix/store/00000000000000000000000000000000-p"
+	for _, ref := range []string{"/nix/store/11111111111111111111111111111111-old", "/nix/store/22222222222222222222222222222222-new"} {
+		if err := st.RegisterValidPath(p, "h", 1, []string{ref}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := st.QueryReferences(p); err != nil || len(got) != 1 || got[0] != ref {
+			t.Errorf("references %q (%v), want %q", got, err, ref)
+		}
 	}
 }

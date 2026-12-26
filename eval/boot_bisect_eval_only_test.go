@@ -1,5 +1,11 @@
 package eval
-import ("path/filepath"; "testing"; "github.com/connerohnesorge/goonix/parser")
+
+import (
+	"github.com/connerohnesorge/goonix/parser"
+	"path/filepath"
+	"testing"
+)
+
 func TestBootBisectEvalExprOnly(t *testing.T) {
 	root := testModRoot(t)
 	path := filepath.Join(root, "testdata", "oracle", "boot_chain_bisect_probe.nix")
@@ -12,7 +18,9 @@ func TestBootBisectEvalExprOnly(t *testing.T) {
 	env := NewEnv()
 	env.bind(ev.Intern.Intern("builtins"), ev.BuiltinAttrSet())
 	_, err := ev.evalExpr(expr, env)
-	if err != nil { t.Fatalf("evalExpr: %v", err) }
+	if err != nil {
+		t.Fatalf("evalExpr: %v", err)
+	}
 }
 
 func TestBootDepth0CcTypeOnly(t *testing.T) {
@@ -25,7 +33,9 @@ in (builtins.tryEval (builtins.typeOf pkgs.stdenv.cc)).success`
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
 	expr, _ := parser.ParseString(src)
 	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.forceValue(v)
 	t.Logf("ccType tryEval success=%v", fv.Bool)
 }
@@ -40,7 +50,9 @@ in (builtins.tryEval (pkgs.stdenv ? overrides)).success`
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
 	expr, _ := parser.ParseString(src)
 	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.forceValue(v)
 	t.Logf("hasOv tryEval success=%v", fv.Bool)
 }
@@ -55,7 +67,9 @@ in (builtins.tryEval pkgs.stdenv).success`
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
 	expr, _ := parser.ParseString(src)
 	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.forceValue(v)
 	t.Logf("tryEval stdenv success=%v", fv.Bool)
 }
@@ -71,7 +85,9 @@ in if r.success then "ok" else r.value`
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
 	expr, _ := parser.ParseString(src)
 	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.forceValue(v)
 	t.Logf("msg=%s", fv.String)
 }
@@ -86,7 +102,9 @@ in { g = (builtins.tryEval pkgs.gccStdenv).success; s = (builtins.tryEval pkgs.s
 	ev.NixPath.PrependEntries("nix=" + filepath.Join(root, "testdata", "nix"))
 	expr, _ := parser.ParseString(src)
 	v, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, _ := ev.forceValue(v)
 	for sym, b := range fv.Attrs.Binds {
 		name := ev.Intern.Lookup(sym)

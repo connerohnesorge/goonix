@@ -20,9 +20,9 @@ import (
 
 // Store is a content-addressed store with SQLite metadata.
 type Store struct {
-	Root   string
+	Root    string
 	pathCfg store.Config
-	DB     *sql.DB
+	DB      *sql.DB
 }
 
 // OpenStore opens or creates a store at physical root (logical paths use /nix/store unless configured).
@@ -72,6 +72,8 @@ func (s *Store) initSchema() error {
 		`CREATE TABLE IF NOT EXISTS ValidPaths (path TEXT PRIMARY KEY, narHash TEXT, narSize INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS Refs (referrer TEXT, reference TEXT, PRIMARY KEY(referrer, reference))`,
 		`CREATE TABLE IF NOT EXISTS DerivationOutputs (drvPath TEXT, id TEXT, path TEXT, PRIMARY KEY(drvPath, id))`,
+		// Paths that gc has forgotten and may not have deleted yet.
+		`CREATE TABLE IF NOT EXISTS GcPending (path TEXT PRIMARY KEY)`,
 		`CREATE TABLE IF NOT EXISTS GcRoots (root TEXT PRIMARY KEY, path TEXT NOT NULL)`,
 	}
 	for _, q := range stmts {
@@ -96,21 +98,32 @@ func (s *Store) AddTextPath(logicalPath string, narHash string) error {
 
 // WriteDerivation writes a .drv file using store computation helpers.
 func (s *Store) WriteDerivation(content []byte, drvPath string) error {
+	d, err := store.ReadDerivation(bytes.NewReader(content))
+	if err != nil {
+		return err
+	}
+	refs := append([]string(nil), d.InputSources...)
+	for in := range d.InputDerivations {
+		refs = append(refs, in)
+	}
 	phys := PhysicalPath(s.Root, drvPath)
 	// The path names the content, so a file that is already there is left
 	// alone. Windows also refuses to rename over a read-only file.
 	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
-		return s.AddTextPath(drvPath, "")
+		return s.registerPath(drvPath, "", 0, refs)
 	}
 	unlock, err := s.LockPaths(drvPath)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := store.WriteTextToStore(phys, string(content)); err != nil {
-		return err
+	// Another process may have written it since, and be using it.
+	if old, err := os.ReadFile(phys); err != nil || !bytes.Equal(old, content) {
+		if err := store.WriteTextToStore(phys, string(content)); err != nil {
+			return err
+		}
 	}
-	return s.AddTextPath(drvPath, "")
+	return s.registerPath(drvPath, "", 0, refs)
 }
 
 // Close closes the metadata database.

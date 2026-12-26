@@ -134,17 +134,6 @@ func (c *derivationInputCollector) toGoNixMaps() (map[string][]string, []string)
 	return drvs, srcs
 }
 
-func isSRIHashString(h string) bool {
-	if h == "" {
-		return false
-	}
-	if strings.HasPrefix(h, "sha256-") || strings.HasPrefix(h, "sha512-") ||
-		strings.HasPrefix(h, "sha1-") || strings.HasPrefix(h, "md5-") {
-		return true
-	}
-	return false
-}
-
 func (ev *Evaluator) coerceDerivationEnvString(v *Value, pos parser.Pos, col *derivationInputCollector) (string, []StringContextElem, error) {
 	sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {
@@ -205,7 +194,6 @@ func (ev *Evaluator) fillDerivationFromAttrs(attrs *Value, drv *DerivationValue,
 
 	col := newDerivationInputCollector()
 	drv.Env = make(map[string]string)
-	envCtx := make(map[string][]StringContextElem)
 	var outputHash, outputHashMode string
 
 	for _, sym := range syms {
@@ -249,12 +237,11 @@ func (ev *Evaluator) fillDerivationFromAttrs(attrs *Value, drv *DerivationValue,
 		}
 
 		subCol := newDerivationInputCollector()
-		s, sCtx, err := ev.coerceDerivationEnvString(val, pos, subCol)
+		s, _, err := ev.coerceDerivationEnvString(val, pos, subCol)
 		if err != nil {
 			return err
 		}
 		drv.Env[key] = s
-		envCtx[key] = sCtx
 		col.merge(subCol)
 
 		switch key {
@@ -294,9 +281,6 @@ func (ev *Evaluator) fillDerivationFromAttrs(attrs *Value, drv *DerivationValue,
 	}
 
 	drv.InputDerivations, drv.InputSources = col.toGoNixMaps()
-	if err := ev.verifyDerivationEnvContext(drv, envCtx); err != nil {
-		return err
-	}
 	return nil
 }
 

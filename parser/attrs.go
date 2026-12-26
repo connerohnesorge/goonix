@@ -192,7 +192,7 @@ func mergeAttrs(into, from *AttrSet) error {
 					continue
 				}
 				if b, inh := findStatic(into, n.Name); b != nil || inh != nil {
-					prev := m.Inherit.Pos
+					var prev Pos
 					if b != nil {
 						prev = b.Pos
 					} else {
@@ -210,7 +210,7 @@ func mergeAttrs(into, from *AttrSet) error {
 		b := *m.Binding
 		if b.Path[0].Expr == nil {
 			if prev, inh := findStatic(into, b.Path[0].Name); prev != nil || inh != nil {
-				pp := Pos{}
+				var pp Pos
 				if prev != nil {
 					pp = prev.Pos
 				} else {
@@ -233,7 +233,7 @@ func addInherit(set *AttrSet, inh Inherit) error {
 			continue
 		}
 		if b, prev := findStatic(set, n.Name); b != nil || prev != nil {
-			pp := Pos{}
+			var pp Pos
 			if b != nil {
 				pp = b.Pos
 			} else {

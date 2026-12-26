@@ -148,7 +148,7 @@ func realiseAttrs(t *testing.T, st *local.Store, attrs string, allowRelocated bo
 		return errNotRegistered
 	}
 	var buf bytes.Buffer
-	if err := gd.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, gd); err != nil {
 		return err
 	}
 	if err := st.WriteDerivation(buf.Bytes(), drvPath); err != nil {
@@ -168,10 +168,6 @@ func TestBuildWithoutMkdirOutFailsLikeNix(t *testing.T) {
 	  builder = "/bin/sh";
 	  args = [ "-c" "echo x > $out/file" ];
 	}`
-	lay := oracle.MustLayout(t)
-	if _, err := lay.EvalDerivationDrvPathAllowError(attrs); err == nil {
-		// Nix may still instantiate; build must fail.
-	}
 	// Build with Nix in temp store — must fail without mkdir $out.
 	nixStore := t.TempDir()
 	nixCmd := exec.Command("nix-build", append([]string{

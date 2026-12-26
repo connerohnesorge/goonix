@@ -157,7 +157,7 @@ func writeRegisteredClosure(st *local.Store, ev *eval.Evaluator, drvPath string,
 		}
 	}
 	var buf bytes.Buffer
-	if err := gd.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, gd); err != nil {
 		return err
 	}
 	return st.WriteDerivation(buf.Bytes(), drvPath)

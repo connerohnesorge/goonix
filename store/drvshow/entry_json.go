@@ -7,16 +7,16 @@ package drvshow
 import "encoding/json"
 
 type entryWire struct {
-	Args    []string          `json:"args"`
-	Builder string            `json:"builder"`
-	Env     map[string]string `json:"env"`
-	Inputs  *Inputs           `json:"inputs"`
+	Args      []string            `json:"args"`
+	Builder   string              `json:"builder"`
+	Env       map[string]string   `json:"env"`
+	Inputs    *Inputs             `json:"inputs"`
 	InputDrvs map[string]InputDrv `json:"inputDrvs"`
-	InputSrcs []string          `json:"inputSrcs"`
-	Name    string            `json:"name"`
-	Outputs map[string]Output `json:"outputs"`
-	System  string            `json:"system"`
-	Version int               `json:"version"`
+	InputSrcs []string            `json:"inputSrcs"`
+	Name      string              `json:"name"`
+	Outputs   map[string]Output   `json:"outputs"`
+	System    string              `json:"system"`
+	Version   int                 `json:"version"`
 }
 
 // UnmarshalJSON accepts Nix 2.24.x (top-level inputDrvs/inputSrcs) and 2.26+ (inputs.drvs/srcs).

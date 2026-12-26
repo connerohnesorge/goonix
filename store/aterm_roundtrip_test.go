@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/store"
 )
 
@@ -22,12 +21,12 @@ func TestATermRoundTripMatchesNixStoreFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := gonixdrv.ReadDerivation(bytes.NewReader(raw))
+	d, err := store.ReadDerivation(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := d.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, d); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(raw, buf.Bytes()) {

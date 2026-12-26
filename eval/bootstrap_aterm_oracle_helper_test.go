@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
@@ -175,7 +175,7 @@ func bootstrapATermOracle(t *testing.T, drvSuffix string) {
 	if bytes.Equal(nixATerm, goATerm) {
 		return
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func bootstrapATermOracleKeys(t *testing.T, nixKey, goKey string, ev *eval.Evalu
 	if bytes.Equal(nixATerm, goATerm) {
 		return
 	}
-	nd, err := gonixdrv.ReadDerivation(bytes.NewReader(nixATerm))
+	nd, err := store.ReadDerivation(bytes.NewReader(nixATerm))
 	if err != nil {
 		t.Fatal(err)
 	}

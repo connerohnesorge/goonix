@@ -105,7 +105,7 @@ func TestBuildTrivialShAndToFileDep(t *testing.T) {
 	if err := b.BuildRealisation(rootDrv); err != nil {
 		t.Fatal(err)
 	}
-	d, err := gonixdrv.ReadDerivation(bytes.NewReader(mustReadDrv(st, rootDrv)))
+	d, err := store.ReadDerivation(bytes.NewReader(mustReadDrv(st, rootDrv)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +171,7 @@ func TestBuildEchoHiMatchesNixBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
+	if _, err := eval.ForceStrictDrvPath(ev, fv); err != nil {
 		t.Fatal(err)
 	}
 	drv, err := ev.AttrsToDerivation(mustParseAttrs(t, ev, attrs))
@@ -183,7 +182,7 @@ func TestBuildEchoHiMatchesNixBuild(t *testing.T) {
 	if err := eval.PrepareDerivationPaths(ev, cfg, drv); err != nil {
 		t.Fatal(err)
 	}
-	drvPath = drv.DrvPath
+	drvPath := drv.DrvPath
 	var buf bytes.Buffer
 	if _, err := writeGoNixFromEval(t, ev, drv, &buf); err != nil {
 		t.Fatal(err)
@@ -234,7 +233,7 @@ func writeGoNixFromEval(t *testing.T, ev *eval.Evaluator, drv *eval.DerivationVa
 		return nil, err
 	}
 	buf.Write(aterm)
-	return gonixdrv.ReadDerivation(bytes.NewReader(aterm))
+	return store.ReadDerivation(bytes.NewReader(aterm))
 }
 
 func writeDrv(st *local.Store, d *gonixdrv.Derivation, cache *store.ModuloCache) (string, error) {
@@ -252,7 +251,7 @@ func writeDrv(st *local.Store, d *gonixdrv.Derivation, cache *store.ModuloCache)
 		d.Env[name] = p
 	}
 	var buf bytes.Buffer
-	if err := d.WriteDerivation(&buf); err != nil {
+	if err := store.WriteDerivation(&buf, d); err != nil {
 		return "", err
 	}
 	p, err := d.DrvPath()

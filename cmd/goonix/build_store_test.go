@@ -462,3 +462,51 @@ func TestGCWaitsForEvaluation(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Quotes, backslashes and line breaks in arguments survive the .drv file.
+func TestBuildArgumentEscapes(t *testing.T) {
+	r := newBuildRig(t)
+	out := r.mustBuild(`derivation { name = "args"; system = "x86_64-linux"; builder = "/bin/sh";
+	  args = [ "-c" "printf '%s' \"$1\" > $out" "x" "a\"b\\n\n\t\\" ]; }`)["out"]
+	if got, want := r.read(out), "a\"b\\n\n\t\\"; got != want {
+		t.Errorf("argument is %q, want %q", got, want)
+	}
+}
+
+// An output that is registered but gone from disk is built again.
+func TestBuildRestoresDeletedOutput(t *testing.T) {
+	r := newBuildRig(t)
+	const expr = `derivation { name = "again"; system = "x86_64-linux"; builder = "/bin/sh"; args = [ "-c" "echo hi > $out" ]; }`
+	out := r.mustBuild(expr)["out"]
+	if err := os.Remove(r.phys(out)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.read(r.mustBuild(expr)["out"]); got != "hi\n" {
+		t.Errorf("out %q", got)
+	}
+}
+
+func TestBuildStructuredFixedOutput(t *testing.T) {
+	r := newBuildRig(t)
+	f := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(f, []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var nar bytes.Buffer
+	if err := store.DumpPath(&nar, f); err != nil {
+		t.Fatal(err)
+	}
+	recursive, flat := sha256.Sum256(nar.Bytes()), sha256.Sum256([]byte("hi\n"))
+	for mode, sum := range map[string][32]byte{"recursive": recursive, "flat": flat} {
+		// The attributes are written for bash, which the sandbox does not have.
+		out := r.mustBuild(`derivation { name = "fixed"; system = "x86_64-linux"; builder = "/bin/sh"; __structuredAttrs = true;
+		  outputHashMode = "` + mode + `"; outputHash = "sha256:` + hex.EncodeToString(sum[:]) + `";
+		  args = [ "-c" ''
+		    while read -r l; do case "$l" in *"['out']='"*) p=''${l#*"['out']='"}; p=''${p%%"'"*}; esac; done < /build/.attrs.sh
+		    echo hi > "$p"
+		  '' ]; }`)["out"]
+		if got := r.read(out); got != "hi\n" {
+			t.Errorf("%s: out %q", mode, got)
+		}
+	}
+}

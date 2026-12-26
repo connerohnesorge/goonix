@@ -23,7 +23,9 @@ func TestParseKernelsDarwinAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsListForce(t *testing.T) {
@@ -39,7 +41,9 @@ func TestParseKernelsListForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsIosWhole(t *testing.T) {
@@ -55,7 +59,9 @@ func TestParseKernelsIosWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsMacosWhole(t *testing.T) {
@@ -71,7 +77,9 @@ func TestParseKernelsMacosWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsAttrValues(t *testing.T) {
@@ -87,12 +95,16 @@ func TestParseKernelsAttrValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev.ForceValue(val)
+	if _, err := ev.ForceValue(val); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestParseKernelsMacosFamilies(t *testing.T) {
 	root, err := os.Getwd()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		root = filepath.Dir(root)
 	}
@@ -101,13 +113,19 @@ func TestParseKernelsMacosFamilies(t *testing.T) {
 	parseNix := filepath.Join(nixpkgs, "lib", "systems", "parse.nix")
 	src := fmt.Sprintf(`let lib = import %q; parse = import %q { inherit lib; }; in parse.kernels.macos.families`, libNix, parseNix)
 	expr, err := parser.ParseString(src)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	ev.NixPath.PrependEntries("nixpkgs=" + nixpkgs)
 	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	fv, err := ev.ForceValue(val)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	sym := ev.Intern.Intern("darwin")
 	if fv.Attrs.Binds[sym] == nil {
 		t.Fatalf("got %s", fv.DisplayString(ev, ev.Intern))

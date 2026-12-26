@@ -15,23 +15,11 @@
 package store
 
 import (
-	"io"
-
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
 // Derivation is a parsed .drv file.
 type Derivation = gonixdrv.Derivation
-
-// ReadDerivation parses a derivation from r.
-func ReadDerivation(r io.Reader) (*Derivation, error) {
-	d, err := gonixdrv.ReadDerivation(r)
-	if err != nil {
-		return nil, err
-	}
-	ensureStructuredName(d)
-	return d, nil
-}
 
 // DrvPath returns the store path for d using the default /nix/store prefix.
 func DrvPath(d *Derivation) (string, error) {

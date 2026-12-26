@@ -38,7 +38,7 @@ func flakeIDPattern(s string) bool {
 		return false
 	}
 	c := s[0]
-	if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+	if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 		return false
 	}
 	for i := 1; i < len(s); i++ {
