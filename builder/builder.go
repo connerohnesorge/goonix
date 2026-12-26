@@ -45,7 +45,7 @@ type Loader func(drvPath string) (*gonixdrv.Derivation, error)
 
 // Substituter tries binary-cache substitution before building.
 type Substituter interface {
-	TrySubstitute(st *local.Store, storePath string) (bool, error)
+	TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error)
 }
 
 // Config controls builder behaviour.
@@ -227,7 +227,7 @@ func (b *Builder) trySubstitutePath(p string) bool {
 	if sub == nil {
 		return false
 	}
-	ok, err := sub.TrySubstitute(b.Store, p)
+	ok, err := sub.TrySubstitute(context.Background(), b.Store, p)
 	if err != nil {
 		// The build goes on without the cache, but the user has to learn why:
 		// a wrong key would otherwise look like an empty cache.
@@ -693,7 +693,10 @@ func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *gonixdr
 	if err := restore(); err != nil {
 		return err
 	}
-	return runErr
+	if runErr != nil && cmd.ProcessState == nil {
+		return noBuilder(log, runErr.Error())
+	}
+	return builderExitError(runErr)
 }
 
 // stashValidOutputs moves the outputs that are already valid out of the way

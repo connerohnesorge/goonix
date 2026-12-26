@@ -19,15 +19,52 @@ import (
 	"github.com/connerohnesorge/goonix/internal/testutil"
 )
 
-// packageSets are the parts of nixpkgs that 1.0 has to match completely.
-var packageSets = []string{"pkgs", "pkgs.python3Packages", "pkgs.perlPackages", "pkgs.haskellPackages", "pkgs.nodePackages"}
-
 // packageBatch is how many packages one process evaluates.
 const packageBatch = 150
 
-// TestPackageDrvPathsMatchNix compares the drvPath of every package in
-// packageSets with Nix. That takes hours, so GOONIX_PACKAGES=2/20 selects one
-// part of twenty and the test does nothing without it. Mismatches listed in
+// Two answers that are not a store path. Each program has to give the same one.
+const (
+	notDerivation = "not a derivation"
+	refused       = "refused" // by a throw or a failed assertion
+)
+
+// packageSource is a set of derivations to compare. The names in its results
+// start with label.
+type packageSource struct {
+	label string
+	expr  string // an attribute set
+	batch int
+}
+
+// nixpkgsExpr is the nixpkgs at path, without the machine's settings.
+func nixpkgsExpr(path, config string) string {
+	return fmt.Sprintf(`import %s { system = "x86_64-linux"; config = %s; overlays = [ ]; }`, path, config)
+}
+
+// listPackages is a function from nixpkgs to the attribute paths to compare:
+// all top-level attributes, and the contents of the sets among them. Sets are
+// entered below the top level only where recurseForDerivations says so.
+//
+// Left out are nixpkgs itself under other names and for other platforms, the
+// NixOS tests, and the Python versions that nixpkgs does not recurse into.
+const listPackages = `pkgs: let
+  try = e: let r = builtins.tryEval e; in r.success && r.value;
+  isSet = v: builtins.isAttrs v && (v.type or null) != "derivation";
+  skip = n: builtins.match "pkgs.*|buildPackages|targetPackages|__splicedPackages|gitAndTools|tests|nixosTests|(python|pypy)[0-9]*Packages" n != null;
+  walk = path: set: builtins.concatMap (n: let v = set.${n}; in
+    if try (isSet v && v.recurseForDerivations or false) then walk (path ++ [ n ]) v else [ (path ++ [ n ]) ]) (builtins.attrNames set);
+  top = n: let v = pkgs.${n}; in
+    if try (isSet v && (v.recurseForDerivations or false || !skip n)) then walk [ n ] v else [ [ n ] ];
+in builtins.concatMap top (builtins.attrNames pkgs)`
+
+// TestPackageDrvPathsMatchNix compares the drvPath of every package that
+// listPackages finds with Nix, and that both refuse the same ones. What nixpkgs
+// refuses by default, such as unfree packages, is compared again with a
+// configuration that allows it. The systems of nixos/release.nix are compared
+// too, and some packages of a nixpkgs that is itself in the store.
+//
+// That takes hours, so GOONIX_PACKAGES=2/20 selects one part of twenty and the
+// test does nothing without it. Mismatches listed in
 // testdata/parity/known-mismatches.txt are allowed. A listed package that
 // matches fails the test, so the list can only shrink.
 func TestPackageDrvPathsMatchNix(t *testing.T) {
@@ -41,57 +78,51 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 	}
 	oracle.MustLayout(t)
 	root := testutil.ModuleRoot(t)
+	nixpkgs := testutil.NixpkgsPath(t)
 	c := &packageComparison{
 		t:   t,
-		bin: filepath.Join(t.TempDir(), "goonix"),
-		pre: fmt.Sprintf(`let pkgs = import %s { system = "x86_64-linux"; config = { }; overlays = [ ]; }; in `, testutil.NixpkgsPath(t)),
+		bin: buildGoonix(t, root, t.TempDir()),
 		env: append(os.Environ(), "HOME="+t.TempDir(), "NIX_PATH="),
 	}
-	if out, err := exec.Command("go", "build", "-o", c.bin, filepath.Join(root, "cmd", "goonix")).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
 	known := knownMismatches(t, filepath.Join(root, "testdata", "parity", "known-mismatches.txt"))
-
-	type job struct {
-		set   string
-		names []string
-	}
-	var jobs []job
-	total := 0
-	for _, set := range packageSets {
-		var names []string
-		out, err := c.nix(c.pre + "builtins.attrNames " + set)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(out, &names); err != nil {
-			t.Fatal(err)
-		}
-		var mine []string
-		total += len(names) / parts
-		for i, n := range names {
-			if i%parts == part-1 {
-				mine = append(mine, n)
+	// Neighbours share much of their evaluation, so a part gets whole batches.
+	mine := func(src packageSource, all [][]string) [][]string {
+		var out [][]string
+		for i, path := range all {
+			if i/src.batch%parts == part-1 {
+				out = append(out, path)
 			}
 		}
-		for len(mine) > 0 {
-			n := min(packageBatch, len(mine))
-			jobs = append(jobs, job{set, mine[:n]})
-			mine = mine[n:]
-		}
+		return out
 	}
 
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 2)
-	for _, j := range jobs {
-		wg.Add(1)
-		slots <- struct{}{}
-		go func() {
-			defer func() { <-slots; wg.Done() }()
-			c.compare(j.set, j.names)
-		}()
+	packages := packageSource{"", nixpkgsExpr(nixpkgs, "{ }"), packageBatch}
+	names := mine(packages, c.list("("+listPackages+") ("+packages.expr+")"))
+	c.compareAll(packages, names)
+	compared, failed := len(c.results), len(c.failed)
+
+	allowed := packageSource{"allowed:", nixpkgsExpr(nixpkgs, `{
+	  allowUnfree = true; allowBroken = true; allowUnsupportedSystem = true; allowInsecurePredicate = _: true;
+	}`), packageBatch}
+	c.compareAll(allowed, c.refused)
+
+	systems := packageSource{"nixos:", fmt.Sprintf(`(import %s/nixos/release.nix {
+	  nixpkgs = { outPath = %[1]s; revCount = 1; shortRev = "gfedcba"; };
+	  stableBranch = true;
+	  supportedSystems = [ "x86_64-linux" ];
+	}).closures`, nixpkgs), 1}
+	c.compareAll(systems, mine(systems, c.list(`map (n: [ n "x86_64-linux" ]) (builtins.attrNames (`+systems.expr+`))`)))
+
+	out, err := exec.Command("nix-store", "--add", nixpkgs).Output()
+	if err != nil {
+		t.Fatalf("nix-store --add: %v", err)
 	}
-	wg.Wait()
+	inStore := packageSource{"store:", nixpkgsExpr(strings.TrimSpace(string(out)), "{ }"), packageBatch}
+	var some [][]string
+	for i := 0; i < len(names); i += 50 {
+		some = append(some, names[i])
+	}
+	c.compareAll(inStore, some)
 
 	sort.Slice(c.results, func(i, j int) bool { return c.results[i].name < c.results[j].name })
 	match := 0
@@ -106,11 +137,11 @@ func TestPackageDrvPathsMatchNix(t *testing.T) {
 			t.Errorf("%s\n  nix    %s\n  goonix %s", r.name, r.nix, r.goonix)
 		}
 	}
-	t.Logf("part %s: %d of %d derivations match", sel, match, len(c.results))
+	t.Logf("part %s: %d of %d answers match", sel, match, len(c.results))
 	sort.Strings(c.failed)
 	t.Logf("Nix fails on %d: %q", len(c.failed), c.failed)
-	if len(c.failed) > total/50 || len(c.results) < total/2 {
-		t.Errorf("only %d of %d packages were compared", len(c.results), total)
+	if failed > len(names)/50 || compared+failed != len(names) {
+		t.Errorf("%d of %d packages were compared, and Nix fails on %d", compared, len(names), failed)
 	}
 }
 
@@ -133,12 +164,13 @@ func knownMismatches(t *testing.T, path string) map[string]bool {
 type packageResult struct{ name, nix, goonix string }
 
 type packageComparison struct {
-	t        *testing.T
-	bin, pre string
-	env      []string
-	mu       sync.Mutex
-	results  []packageResult
-	failed   []string // Nix itself fails on these
+	t       *testing.T
+	bin     string
+	env     []string
+	mu      sync.Mutex
+	results []packageResult
+	refused [][]string // Nix refuses these
+	failed  []string   // Nix fails on these with an error tryEval does not catch
 }
 
 func (c *packageComparison) nix(expr string) ([]byte, error) {
@@ -156,66 +188,159 @@ func (c *packageComparison) goonix(expr string) ([]byte, string, error) {
 	return out, stderr.String(), err
 }
 
-// expr gives the drvPath of each named package, and null for what is not a
-// derivation or throws.
-func (c *packageComparison) expr(set string, names []string) string {
-	quoted, _ := json.Marshal(names)
-	list := strings.NewReplacer(`","`, `" "`).Replace(string(quoted))
-	return c.pre + `builtins.listToAttrs (map (name: {
-	  inherit name;
-	  value = let r = builtins.tryEval (let p = ` + set + `.${name}; in if (p.type or null) == "derivation" then builtins.unsafeDiscardStringContext p.drvPath else null);
-	    in if r.success then r.value else null;
-	}) ` + list + `)`
-}
-
-// compare records the derivations among names. A batch that fails as a whole,
-// for an error tryEval does not catch, is split until the package is found.
-func (c *packageComparison) compare(set string, names []string) {
-	halves := func() {
-		c.compare(set, names[:len(names)/2])
-		c.compare(set, names[len(names)/2:])
-	}
-	expr := c.expr(set, names)
+// list evaluates expr, a list of attribute paths, with Nix.
+func (c *packageComparison) list(expr string) [][]string {
+	c.t.Helper()
 	out, err := c.nix(expr)
 	if err != nil {
-		if len(names) > 1 {
-			halves()
+		c.t.Fatalf("listing: %v", err)
+	}
+	var paths [][]string
+	if err := json.Unmarshal(out, &paths); err != nil {
+		c.t.Fatal(err)
+	}
+	return paths
+}
+
+// answers gives a list with an answer for each path: a drvPath, notDerivation or
+// refused.
+func (src packageSource) answers(paths [][]string) string {
+	var list strings.Builder
+	for _, path := range paths {
+		list.WriteString("[")
+		for _, name := range path {
+			quoted, _ := json.Marshal(name)
+			list.WriteString(" " + strings.ReplaceAll(string(quoted), "${", `\${`))
+		}
+		list.WriteString(" ] ")
+	}
+	return `let set = ` + src.expr + `; in map (path: let
+	  r = builtins.tryEval (let p = builtins.foldl' (s: n: s.${n}) set path; in
+	    if (p.type or null) == "derivation" then builtins.unsafeDiscardStringContext p.drvPath else "` + notDerivation + `");
+	in if r.success then r.value else "` + refused + `") [ ` + list.String() + `]`
+}
+
+// compareAll compares paths two processes at a time.
+func (c *packageComparison) compareAll(src packageSource, paths [][]string) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 2)
+	for len(paths) > 0 {
+		n := min(src.batch, len(paths))
+		batch := paths[:n]
+		paths = paths[n:]
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			c.compare(src, batch)
+		}()
+	}
+	wg.Wait()
+}
+
+// compare records what both programs answer for paths. A batch that fails as a
+// whole, for an error tryEval does not catch, is split until the package is found.
+func (c *packageComparison) compare(src packageSource, paths [][]string) {
+	out, err := c.nix(src.answers(paths))
+	if err != nil {
+		if len(paths) > 1 {
+			c.compare(src, paths[:len(paths)/2])
+			c.compare(src, paths[len(paths)/2:])
 			return
 		}
-		// An error that tryEval does not catch, such as an abort.
 		c.mu.Lock()
-		c.failed = append(c.failed, strings.TrimPrefix(set+"."+names[0], "pkgs."))
+		c.failed = append(c.failed, src.name(paths[0]))
 		c.mu.Unlock()
 		return
 	}
-	var want, got map[string]*string
-	if err := json.Unmarshal(out, &want); err != nil {
-		c.t.Error(err)
+	var want []string
+	if err := json.Unmarshal(out, &want); err != nil || len(want) != len(paths) {
+		c.t.Errorf("%d answers for %d packages from Nix: %v", len(want), len(paths), err)
 		return
 	}
-	out, stderr, err := c.goonix(expr)
+
+	if src.label == "" {
+		c.mu.Lock()
+		for i, path := range paths {
+			if want[i] == refused {
+				c.refused = append(c.refused, path)
+			}
+		}
+		c.mu.Unlock()
+	}
+	c.compareGoonix(src, paths, want)
+}
+
+func (c *packageComparison) compareGoonix(src packageSource, paths [][]string, want []string) {
+	out, stderr, err := c.goonix(src.answers(paths))
+	var got []string
 	if err == nil {
 		err = json.Unmarshal(out, &got)
 	}
+	if err == nil && len(got) != len(paths) {
+		err = fmt.Errorf("%d answers for %d packages", len(got), len(paths))
+	}
 	if err != nil {
-		if len(names) > 1 {
-			halves()
+		if h := len(paths) / 2; h > 0 {
+			c.compareGoonix(src, paths[:h], want[:h])
+			c.compareGoonix(src, paths[h:], want[h:])
 			return
 		}
 		lines := strings.Split(strings.TrimSpace(stderr), "\n")
-		msg := fmt.Sprintf("%v: %s", err, lines[len(lines)-1])
-		got = map[string]*string{names[0]: &msg}
+		got = []string{fmt.Sprintf("%v: %s", err, lines[len(lines)-1])}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, n := range names {
-		if want[n] == nil {
-			continue
+	for i, path := range paths {
+		c.results = append(c.results, packageResult{src.name(path), want[i], got[i]})
+	}
+}
+
+func (src packageSource) name(path []string) string { return src.label + strings.Join(path, ".") }
+
+// TestRefusedPackagesFailLikeNix compares the message for packages that
+// nixpkgs refuses, one for each reason.
+func TestRefusedPackagesFailLikeNix(t *testing.T) {
+	oracle.MustLayout(t)
+	bin := buildGoonix(t, testutil.ModuleRoot(t), t.TempDir())
+	env := append(os.Environ(), "HOME="+t.TempDir(), "NIX_PATH=")
+	stderr := func(name string, args ...string) string {
+		cmd := exec.Command(name, args...)
+		cmd.Env = env
+		var b strings.Builder
+		cmd.Stderr = &b
+		if cmd.Run() == nil {
+			t.Errorf("%s %v succeeds", name, args)
 		}
-		r := packageResult{name: strings.TrimPrefix(set+"."+n, "pkgs."), nix: *want[n], goonix: "no derivation"}
-		if got[n] != nil {
-			r.goonix = *got[n]
+		return b.String()
+	}
+	for _, c := range []struct{ name, reason string }{
+		{"espresso", "unfree"},
+		{"av-98", "broken"},
+		{"freeimage", "insecure"},
+		{"vim-darwin", "not available on"},
+		{"limesctl", "has been removed"},
+	} {
+		file := filepath.Join(t.TempDir(), "e.nix")
+		expr := fmt.Sprintf("(%s).%s.drvPath", nixpkgsExpr(testutil.NixpkgsPath(t), "{ }"), c.name)
+		if err := os.WriteFile(file, []byte(expr), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		c.results = append(c.results, r)
+		// Nix indents the message, and trims the end of its lines.
+		var want, got []string
+		nix := stderr("nix-instantiate", "--eval", file)
+		for _, line := range strings.Split(nix[strings.LastIndex(nix, "error:")+len("error:"):], "\n") {
+			want = append(want, strings.TrimSpace(line))
+		}
+		for _, line := range strings.Split(stderr(bin, "eval", file), "\n") {
+			got = append(got, strings.TrimSpace(line))
+		}
+		message := strings.TrimSpace(strings.Join(want, "\n"))
+		if !strings.Contains(message, c.reason) {
+			t.Errorf("%s: Nix does not say %q:\n%s", c.name, c.reason, message)
+		}
+		if all := strings.Join(got, "\n"); !strings.Contains(all, message) {
+			t.Errorf("%s\n nix:\n%s\n goonix:\n%s", c.name, message, all)
+		}
 	}
 }

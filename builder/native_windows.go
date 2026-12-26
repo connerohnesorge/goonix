@@ -91,7 +91,7 @@ func spawnNative(ctx context.Context, sp *nativeSpawn) error {
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("cannot spawn builder '%s': %w", sp.Builder, err)
+		return noBuilder(os.Stderr, fmt.Sprintf("executing '%s': %s", sp.Builder, err))
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_SUSPEND_RESUME, false, uint32(cmd.Process.Pid))
 	if err == nil {
@@ -117,10 +117,7 @@ func spawnNative(ctx context.Context, sp *nativeSpawn) error {
 	// Anything the builder left running dies with the build.
 	_ = windows.TerminateJobObject(job, 1)
 	if werr != nil {
-		if ee, ok := werr.(*exec.ExitError); ok {
-			return builderFailure(fmt.Sprintf("failed with exit code %d", ee.ExitCode()))
-		}
-		return werr
+		return builderExitError(werr)
 	}
 	return nil
 }

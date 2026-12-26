@@ -33,8 +33,8 @@ const defaultCache = "https://cache.nixos.org"
 const cacheNixOSPublicKey = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
 
 const (
-	// narInfoJobs and narJobs limit how many narinfo files and NARs are
-	// downloaded at a time. They are Nix's http-connections and half of its
+	// narInfoJobs and narJobs limit how many narinfo files and NARs a client
+	// downloads at a time. They are Nix's http-connections and half of its
 	// max-substitution-jobs, since unpacking keeps a processor busy.
 	narInfoJobs = 25
 	narJobs     = 8
@@ -61,18 +61,27 @@ type Config struct {
 	StallTimeout time.Duration
 }
 
-// Client downloads narinfo + NAR payloads into a local store.
+// Client downloads narinfo + NAR payloads into a local store. Calls at the same
+// time share its limits and what they download.
 type Client struct {
 	cfg        Config
 	base       string // CacheURL without its settings
 	requireSig bool
 
-	checkInfo sync.Mutex // held while nix-cache-info is fetched
-	infoOK    bool
+	narInfoLimit, narLimit limit
+	cacheInfos             flights[struct{}]
+	narInfos               flights[*NarInfo]
+	nars                   flights[struct{}]
 
 	mu            sync.Mutex
+	infoOK        bool // nix-cache-info was checked
 	disabledUntil time.Time
+	// disabledBy is why, until a caller got it. The others get errDisabled.
+	disabledBy error
 }
+
+// errDisabled ends the calls that run while the cache goes down.
+var errDisabled = errors.New("the binary cache went down")
 
 // NewClient constructs a substituter client.
 func NewClient(cfg Config) *Client {
@@ -97,7 +106,12 @@ func NewClient(cfg Config) *Client {
 	if cfg.StallTimeout == 0 {
 		cfg.StallTimeout = 5 * time.Minute
 	}
-	c := &Client{cfg: cfg, requireSig: cfg.RequireSig == nil || *cfg.RequireSig}
+	c := &Client{
+		cfg:          cfg,
+		requireSig:   cfg.RequireSig == nil || *cfg.RequireSig,
+		narInfoLimit: make(limit, narInfoJobs),
+		narLimit:     make(limit, narJobs),
+	}
 	base, settings, _ := strings.Cut(cfg.CacheURL, "?")
 	c.base = strings.TrimRight(base, "/")
 	if strings.HasPrefix(c.base, "file://") {
@@ -114,8 +128,12 @@ func NewClient(cfg Config) *Client {
 
 // TrySubstitute makes storePath and everything it refers to valid in st, from
 // the cache. It returns false without an error when the cache does not have
-// storePath, or could not be reached a moment ago.
-func (c *Client) TrySubstitute(st *local.Store, storePath string) (bool, error) {
+// storePath, or could not be reached a moment ago. Of the calls that run while
+// the cache goes down, one says how, and the others only that it did.
+//
+// Cancelling ctx ends the call, but not while it waits for another process or
+// a build that has a path locked.
+func (c *Client) TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	if c == nil {
 		return false, nil
 	}
@@ -125,7 +143,8 @@ func (c *Client) TrySubstitute(st *local.Store, storePath string) (bool, error) 
 	if c.disabled() {
 		return false, nil
 	}
-	return c.substitute(st, storePath)
+	ok, err := c.substitute(ctx, st, storePath)
+	return ok, c.reason(err)
 }
 
 func (c *Client) disabled() bool {
@@ -134,15 +153,33 @@ func (c *Client) disabled() bool {
 	return time.Now().Before(c.disabledUntil)
 }
 
-func (c *Client) disable() {
+func (c *Client) disable(why error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.disabledUntil = time.Now().Add(disabledFor)
+	if !time.Now().Before(c.disabledUntil) {
+		c.disabledUntil = time.Now().Add(disabledFor)
+		c.disabledBy = why
+	}
+	return errDisabled
 }
 
-func (c *Client) substitute(st *local.Store, storePath string) (bool, error) {
+// reason is err for the caller of the client. For errDisabled that is what
+// happened, unless another caller got it.
+func (c *Client) reason(err error) error {
+	if !errors.Is(err, errDisabled) {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.disabledBy != nil {
+		err, c.disabledBy = c.disabledBy, nil
+	}
+	return err
+}
+
+func (c *Client) substitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	// The first failure ends all other downloads, and is what is reported.
-	ctx, fail := context.WithCancelCause(context.Background())
+	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
 	if err := c.checkCacheInfo(ctx, st.StoreDir()); err != nil {
 		return false, err
@@ -159,7 +196,6 @@ func (c *Client) substitute(st *local.Store, storePath string) (bool, error) {
 	for p := range infos {
 		done[p] = make(chan struct{})
 	}
-	jobs := make(chan struct{}, narJobs)
 	for p, ni := range infos {
 		go func() {
 			defer close(done[p])
@@ -169,12 +205,13 @@ func (c *Client) substitute(st *local.Store, storePath string) (bool, error) {
 					<-ready
 				}
 			}
-			jobs <- struct{}{}
-			defer func() { <-jobs }()
 			if ctx.Err() != nil {
 				return
 			}
-			if err := c.fetchPath(ctx, st, ni); err != nil {
+			_, err := c.nars.do(ctx, st.Root+"\x00"+p, func() (struct{}, error) {
+				return struct{}{}, c.fetchMissing(ctx, st, ni)
+			})
+			if err != nil {
 				fail(err)
 			}
 		}()
@@ -183,6 +220,14 @@ func (c *Client) substitute(st *local.Store, storePath string) (bool, error) {
 		<-ready
 	}
 	return ctx.Err() == nil, context.Cause(ctx)
+}
+
+// fetchMissing downloads a path, unless another call did so in the meantime.
+func (c *Client) fetchMissing(ctx context.Context, st *local.Store, ni *NarInfo) error {
+	if ok, err := st.HasPath(ni.StorePath); err != nil || ok {
+		return err
+	}
+	return c.fetchPath(ctx, st, ni)
 }
 
 // checkAcyclic refuses paths that refer to each other in a circle. None of
@@ -222,9 +267,17 @@ func (c *Client) checkAcyclic(infos map[string]*NarInfo) error {
 // checkCacheInfo refuses a cache that was made for another store directory. A
 // cache without a nix-cache-info file is taken as it is.
 func (c *Client) checkCacheInfo(ctx context.Context, storeDir string) error {
-	c.checkInfo.Lock()
-	defer c.checkInfo.Unlock()
-	if c.infoOK {
+	_, err := c.cacheInfos.do(ctx, storeDir, func() (struct{}, error) {
+		return struct{}{}, c.fetchCacheInfo(ctx, storeDir)
+	})
+	return err
+}
+
+func (c *Client) fetchCacheInfo(ctx context.Context, storeDir string) error {
+	c.mu.Lock()
+	known := c.infoOK
+	c.mu.Unlock()
+	if known {
 		return nil
 	}
 	info, err := c.get(ctx, "nix-cache-info")
@@ -238,7 +291,9 @@ func (c *Client) checkCacheInfo(ctx context.Context, storeDir string) error {
 			}
 		}
 	}
+	c.mu.Lock()
 	c.infoOK = true
+	c.mu.Unlock()
 	return nil
 }
 
@@ -264,7 +319,9 @@ func (c *Client) closure(ctx context.Context, fail context.CancelCauseFunc, st *
 					answers <- answer{path: p, err: err}
 					return
 				}
-				ni, err := c.narInfo(ctx, newNarInfoCache(st.Root, c.base), p)
+				ni, err := c.narInfos.do(ctx, st.Root+"\x00"+p, func() (*NarInfo, error) {
+					return c.narInfo(ctx, newNarInfoCache(st.Root, c.base), p)
+				})
 				if err != nil && !errors.Is(err, errNotFound) {
 					// Before another lookup takes this one's place.
 					fail(err)
@@ -315,7 +372,7 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 			return ni, nil
 		}
 	}
-	text, err := c.get(ctx, file)
+	text, err := c.getNarInfo(ctx, file)
 	if errors.Is(err, errNotFound) {
 		disk.put(file, "")
 	}
@@ -369,6 +426,12 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 	if st.Config().ContentAddressed(info.Path, ni.CA, info.Refs) {
 		info.CA = ni.CA
 	}
+	// The place is kept between attempts, and given up at the end of the file.
+	if err := c.narLimit.enter(ctx); err != nil {
+		return err
+	}
+	leave := sync.OnceFunc(c.narLimit.leave)
+	defer leave()
 	err := c.retry(ctx, func() error {
 		body, err := c.open(ctx, ni.URL)
 		if err != nil {
@@ -381,7 +444,7 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 			return err
 		}
 		defer nar.Close()
-		return st.ImportPath(info, checkAtEOF{nar, file})
+		return st.ImportPath(info, checkAtEOF{nar, file, leave})
 	})
 	if err != nil {
 		// The narinfo may be an old one from disk, and the fields about the
@@ -440,6 +503,9 @@ func (f *fileChecker) check() error {
 type checkAtEOF struct {
 	io.Reader
 	file *fileChecker
+	// ended is called at the end of a right file. From then on the store may
+	// wait for a lock whose owner needs a download itself.
+	ended func()
 }
 
 func (c checkAtEOF) Read(p []byte) (int, error) {
@@ -447,6 +513,8 @@ func (c checkAtEOF) Read(p []byte) (int, error) {
 	if err == io.EOF {
 		if checkErr := c.file.check(); checkErr != nil {
 			err = checkErr
+		} else {
+			c.ended()
 		}
 	}
 	return n, err
@@ -459,15 +527,23 @@ func IsNetworkUnavailable(err error) bool {
 	return errors.As(err, &transient)
 }
 
+func (c *Client) getNarInfo(ctx context.Context, file string) (string, error) {
+	if err := c.narInfoLimit.enter(ctx); err != nil {
+		return "", err
+	}
+	defer c.narInfoLimit.leave()
+	return c.get(ctx, file)
+}
+
 // FetchNarInfo downloads the narinfo of storePath and checks its signature.
 func (c *Client) FetchNarInfo(storePath string) (*NarInfo, error) {
 	file, err := narInfoFile(storePath)
 	if err != nil {
 		return nil, err
 	}
-	text, err := c.get(context.Background(), file)
+	text, err := c.getNarInfo(context.Background(), file)
 	if err != nil {
-		return nil, err
+		return nil, c.reason(err)
 	}
 	return c.checkNarInfo(text, storePath)
 }

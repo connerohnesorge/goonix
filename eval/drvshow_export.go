@@ -53,7 +53,7 @@ func (ev *Evaluator) DerivationShowFromCache() drvshow.Document {
 		return doc
 	}
 	for path, d := range ev.strictDrvs {
-		doc.Derivations[drvshow.DrvKey(path)] = drvshow.FromDerivation(d)
+		doc.Derivations[drvshow.DrvKey(path)] = drvshow.FromDerivation(path, d)
 	}
 	return doc
 }

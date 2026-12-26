@@ -115,16 +115,17 @@ func within(ctx context.Context, slots chan struct{}, f func() error) error {
 // error, and returns the first one that any call had.
 func (r *realiser) realise(ctx context.Context, stop context.CancelCauseFunc, drvPath string, wanted []string) error {
 	if err := r.realiseGoal(ctx, stop, drvPath, wanted); err != nil {
+		// Errors from before the goal was locked did not call it yet.
 		stop(err)
 		return context.Cause(ctx)
 	}
 	return nil
 }
 
-func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc, drvPath string, wanted []string) error {
+func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc, drvPath string, wanted []string) (err error) {
 	b := r.b
 	var d *gonixdrv.Derivation
-	err := within(ctx, r.lookups, func() (err error) {
+	err = within(ctx, r.lookups, func() (err error) {
 		d, err = b.Load(drvPath)
 		return err
 	})
@@ -145,7 +146,13 @@ func (r *realiser) realiseGoal(ctx context.Context, stop context.CancelCauseFunc
 	}
 	g := r.goal(drvPath)
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	defer func() {
+		// Who waits for the goal must find that it failed, and why.
+		if err != nil {
+			stop(err)
+		}
+		g.mu.Unlock()
+	}()
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}

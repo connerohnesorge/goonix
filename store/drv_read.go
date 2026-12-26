@@ -26,13 +26,19 @@ func ReadDerivation(r io.Reader) (*Derivation, error) {
 	p := &drvParser{rest: string(in)}
 	d := p.derivation()
 	if p.err != nil {
-		return nil, fmt.Errorf("error parsing derivation: %w", p.err)
+		return nil, &DerivationSyntaxError{p.err}
 	}
 	if err := checkDerivationPaths(d); err != nil {
-		return nil, fmt.Errorf("error parsing derivation: %w", err)
+		return nil, &DerivationSyntaxError{err}
 	}
 	return d, nil
 }
+
+// DerivationSyntaxError says why a text is not a derivation.
+type DerivationSyntaxError struct{ Err error }
+
+func (e *DerivationSyntaxError) Error() string { return "error parsing derivation: " + e.Err.Error() }
+func (e *DerivationSyntaxError) Unwrap() error { return e.Err }
 
 func checkDerivationPaths(d *Derivation) error {
 	if len(d.Outputs) == 0 {
@@ -69,7 +75,8 @@ func (p *drvParser) derivation() *Derivation {
 		InputDerivations: map[string][]string{},
 		Env:              map[string]string{},
 	}
-	p.expect("Derive(")
+	p.expect("D") // DrvWithVersion( is not supported
+	p.expect("erive(")
 	p.list(func() {
 		p.expect("(")
 		name := p.string()

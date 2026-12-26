@@ -14,28 +14,17 @@ import (
 func TestMakeFixedOutputPathFetchurlBisonMatchesNixATerm(t *testing.T) {
 	// From Nix 2.24.9 hermetic oracle (bison fetchurl flat sha256 SRI).
 	want := "/nix/store/9vm1ihdg1ysmrjdbb80g834iizzxb4yk-bison-3.8.2.tar.gz"
-	base16, drvAlgo, err := store.ParseFixedOutputHash(
-		"sha256-BsnhO99+sk1M62tZIFpPZ8LH5yExGWREMP6C+9FKCrs=",
-		"",
-		"flat",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if drvAlgo != "sha256" {
-		t.Fatalf("drvAlgo=%q", drvAlgo)
-	}
+	const base16 = "06c9e13bdf7eb24d4ceb6b59205a4f67c2c7e7213119644430fe82fbd14a0abb"
 	d := &gonixdrv.Derivation{
 		Outputs: map[string]*gonixdrv.Output{
-			"out": {Hash: base16, HashAlgorithm: drvAlgo},
+			"out": {Hash: base16, HashAlgorithm: "sha256"},
 		},
 		Env: map[string]string{
 			"outputHashMode": "flat",
-			"name":           "bison-3.8.2.tar.gz",
 		},
 	}
 	cfg := store.Config{}
-	got, err := store.MakeFixedOutputPath(cfg, d, "out", d.Outputs["out"])
+	got, err := store.MakeFixedOutputPath(cfg, "bison-3.8.2.tar.gz", d, "out", d.Outputs["out"])
 	if err != nil {
 		t.Fatal(err)
 	}

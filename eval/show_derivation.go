@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 
@@ -127,8 +128,8 @@ func showDerivation(drvPath string, d *gonixdrv.Derivation) (shownDrv, error) {
 		texts = append(texts, k, v)
 	}
 	for _, text := range texts {
-		if i := invalidUTF8(text); i >= 0 {
-			return s, fmt.Errorf("derivation '%s' has an invalid UTF-8 byte: 0x%02X", drvPath, text[i])
+		if !utf8.ValidString(text) {
+			return s, fmt.Errorf("derivation '%s': %w", drvPath, invalidUTF8Error(text))
 		}
 	}
 	return s, nil

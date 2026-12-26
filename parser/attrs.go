@@ -16,7 +16,6 @@ package parser
 
 import (
 	"bytes"
-	"fmt"
 )
 
 const staticIndexAt = 16
@@ -84,8 +83,7 @@ func appendBind(set *AttrSet, b Binding) {
 func dupAttr(path []AttrName, pos, prev Pos) error {
 	var b bytes.Buffer
 	printAttrPath(&b, path)
-	return fmt.Errorf("%s:%d:%d: attribute '%s' already defined at %s:%d:%d",
-		pos.File, pos.Line, pos.Col, b.String(), prev.File, prev.Line, prev.Col)
+	return errorAt(pos, "attribute '%s' already defined at %s:%d:%d", b.String(), prev.File, prev.Line, prev.Col)
 }
 
 // addAttr is Nix's ParserState::addAttr. It desugars a.b.c = e into nested
@@ -121,6 +119,7 @@ func addAttr(set *AttrSet, path []AttrName, val Expr, pos Pos) error {
 		appendBind(set, Binding{Pos: pos, Path: []AttrName{last}, Value: val})
 		return nil
 	}
+	NameLambda(val, last.Name)
 	b, inh := findStatic(set, last.Name)
 	switch {
 	case inh != nil:

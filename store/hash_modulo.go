@@ -9,7 +9,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"sort"
+	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/nixhash"
@@ -32,6 +34,9 @@ type ModuloResult struct {
 
 // ModuloCache memoizes pathDerivationModulo by derivation store path.
 type ModuloCache struct {
+	// Read, when set, gets a derivation that is not registered.
+	Read func(drvPath string) (*gonixdrv.Derivation, error)
+
 	byPath map[string]*gonixdrv.Derivation
 	modulo map[string]ModuloResult
 }
@@ -118,14 +123,36 @@ func (c *ModuloCache) PathDerivationModulo(drvPath string) (ModuloResult, error)
 	}
 	d, ok := c.byPath[drvPath]
 	if !ok {
-		return ModuloResult{}, fmt.Errorf("derivation %q not in modulo cache", drvPath)
+		if c.Read == nil {
+			return ModuloResult{}, fmt.Errorf("derivation %q not in modulo cache", drvPath)
+		}
+		var err error
+		if d, err = c.Read(drvPath); err != nil {
+			return ModuloResult{}, err
+		}
+		c.Register(drvPath, d)
 	}
 	r, err := c.HashDerivationModulo(d, false)
 	if err != nil {
-		return ModuloResult{}, err
+		_, name, _ := strings.Cut(strings.TrimSuffix(path.Base(drvPath), ".drv"), "-")
+		return ModuloResult{}, nameMissingOutput(err, name)
 	}
 	c.modulo[drvPath] = r
 	return r, nil
+}
+
+// missingOutputError is the name of an output that a derivation takes from
+// another one, which does not have it.
+type missingOutputError string
+
+func (e missingOutputError) Error() string { return fmt.Sprintf("no hash for output '%s'", string(e)) }
+
+// nameMissingOutput adds the name of the derivation that takes the output.
+func nameMissingOutput(err error, name string) error {
+	if missing, ok := err.(missingOutputError); ok {
+		return fmt.Errorf("%w of derivation '%s'", missing, name)
+	}
+	return err
 }
 
 func (c *ModuloCache) buildInputReplacements(d *gonixdrv.Derivation) (inputReplacements, ModuloKind, error) {
@@ -150,11 +177,14 @@ func (c *ModuloCache) buildInputReplacements(d *gonixdrv.Derivation) (inputRepla
 		}
 		h, ok := depRes.Hashes[outNames[0]]
 		if !ok {
-			return nil, kind, fmt.Errorf("no modulo hash for output %q of %q", outNames[0], drvPath)
+			return nil, kind, missingOutputError(outNames[0])
 		}
 		for _, o := range outNames[1:] {
 			h2, ok := depRes.Hashes[o]
-			if !ok || !bytes.Equal(h, h2) {
+			if !ok {
+				return nil, kind, missingOutputError(o)
+			}
+			if !bytes.Equal(h, h2) {
 				return nil, kind, fmt.Errorf("inconsistent modulo hashes for %q outputs", drvPath)
 			}
 		}
@@ -202,14 +232,10 @@ func fixedOutputModulo(d *gonixdrv.Derivation) (ModuloResult, bool) {
 }
 
 // OutputPathsModulo computes output store paths using hashDerivationModulo (maskOutputs=true).
-func OutputPathsModulo(cfg Config, d *gonixdrv.Derivation, cache *ModuloCache) (map[string]string, error) {
-	name := DerivationName(d)
-	if name == "" {
-		return nil, fmt.Errorf("derivation missing name")
-	}
+func OutputPathsModulo(cfg Config, name string, d *gonixdrv.Derivation, cache *ModuloCache) (map[string]string, error) {
 	res, err := cache.HashDerivationModulo(d, true)
 	if err != nil {
-		return nil, err
+		return nil, nameMissingOutput(err, name)
 	}
 	if res.Kind == ModuloDeferred {
 		return nil, fmt.Errorf("deferred output paths not supported")
@@ -226,11 +252,10 @@ func OutputPathsModulo(cfg Config, d *gonixdrv.Derivation, cache *ModuloCache) (
 			return nil, fmt.Errorf("missing modulo hash for output %q", outName)
 		}
 		storeHash := hashStringsModulo("output", outName, "sha256", hex.EncodeToString(digest), storeDir, pathName)
-		sp := storepath.StorePath{
-			Name:   pathName,
-			Digest: nixhash.CompressHash(storeHash, storepath.PathHashSize),
+		var err error
+		if out[outName], err = cfg.MakeAbsolute(pathName, nixhash.CompressHash(storeHash, storepath.PathHashSize)); err != nil {
+			return nil, err
 		}
-		out[outName] = cfg.RewriteDefaultStoreDir(sp.Absolute())
 	}
 	return out, nil
 }

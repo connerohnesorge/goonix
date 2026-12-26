@@ -1,0 +1,138 @@
+// Copyright 2026 The goonix authors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package parser
+
+import (
+	"cmp"
+	"slices"
+)
+
+// Names calls create with the names in e, in the order in which Nix's parser
+// makes symbols of them. A name comes up as often as it is there.
+func Names(e Expr, create func(name string)) {
+	namer{create}.expr(e)
+}
+
+type namer struct{ create func(string) }
+
+func (n namer) path(path []AttrName) {
+	for _, name := range path {
+		if name.Expr != nil {
+			n.expr(name.Expr)
+		} else {
+			n.create(name.Name)
+		}
+	}
+}
+
+func (n namer) exprs(exprs ...Expr) {
+	for _, e := range exprs {
+		n.expr(e)
+	}
+}
+
+func (n namer) expr(e Expr) {
+	switch e := e.(type) {
+	case *Var:
+		n.create(e.Name)
+	case *Select:
+		n.expr(e.Expr)
+		n.path(e.Path)
+	case *SelectOr:
+		n.expr(e.Expr)
+		n.path(e.Path)
+		n.expr(e.Default)
+	case *HasAttr:
+		n.expr(e.Expr)
+		n.path(e.Path)
+	case *AttrSet:
+		n.set(e)
+	case *Let:
+		n.set(e.Attrs)
+		n.expr(e.Body)
+	case *List:
+		n.exprs(e.Elems...)
+	case *Lambda:
+		// Nix makes a formal when its default is parsed, and a function
+		// when its body is.
+		if e.Formals != nil {
+			for _, f := range e.Formals.Params {
+				n.expr(f.Default)
+				n.create(f.Name)
+			}
+		}
+		n.expr(e.Body)
+		if e.Arg != "" {
+			n.create(e.Arg)
+		}
+	case *Call:
+		n.expr(e.Fun)
+		if len(e.Args) == 2 && comparePos(e.Args[0].Pos(), e.Args[1].Pos()) > 0 {
+			// a > b is __lessThan b a.
+			n.exprs(e.Args[1], e.Args[0])
+			return
+		}
+		n.exprs(e.Args...)
+	case *With:
+		n.exprs(e.Attrs, e.Body)
+	case *If:
+		n.exprs(e.Cond, e.Then, e.Else)
+	case *Assert:
+		n.exprs(e.Cond, e.Body)
+	case *Not:
+		n.expr(e.Expr)
+	case *BinaryOp:
+		n.exprs(e.Left, e.Right)
+	case *ConcatStrings:
+		n.exprs(e.Parts...)
+	}
+}
+
+// comparePos orders positions in the same file.
+func comparePos(x, y Pos) int {
+	return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col))
+}
+
+// member is a name that a set defines with its value, or an inherit.
+type member struct {
+	pos     Pos
+	path    []AttrName
+	value   Expr
+	inherit *Inherit
+}
+
+func (n namer) set(a *AttrSet) {
+	members := membersOf(a, nil)
+	// The members of a in a.b = 1; c = 2; a.d = 3 are not next to each other.
+	byPos := func(x, y member) int { return comparePos(x.pos, y.pos) }
+	if !slices.IsSortedFunc(members, byPos) {
+		slices.SortStableFunc(members, byPos)
+	}
+	for _, m := range members {
+		if m.inherit != nil {
+			n.expr(m.inherit.From)
+			n.path(m.inherit.Names)
+		}
+		n.path(m.path)
+		n.expr(m.value)
+	}
+}
+
+// membersOf appends the members of a, and of the sets in it, to members.
+func membersOf(a *AttrSet, members []member) []member {
+	for _, m := range a.Members {
+		if m.Inherit != nil {
+			members = append(members, member{pos: m.Inherit.Pos, inherit: m.Inherit})
+		}
+		if b := m.Binding; b != nil {
+			if set, ok := b.Value.(*AttrSet); ok {
+				members = membersOf(set, append(members, member{pos: b.Path[0].Pos, path: b.Path}))
+			} else {
+				members = append(members, member{pos: b.Path[0].Pos, path: b.Path, value: b.Value})
+			}
+		}
+	}
+	return members
+}

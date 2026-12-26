@@ -35,7 +35,7 @@ in out.a
 }
 
 func TestReadDirReturnsAttrset(t *testing.T) {
-	src := `builtins.attrNames (builtins.readDir ".")`
+	src := `builtins.attrNames (builtins.readDir ./.)`
 	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
 	expr, err := parser.ParseString(src)
 	if err != nil {

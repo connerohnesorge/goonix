@@ -65,10 +65,39 @@ func cmdBuild(args []string) error {
 		placed[p] = true
 		return nil
 	}
-	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place}))
+	subCfg := substituter.Config{CacheURL: substituterURL}
+	for _, k := range trustedKeys {
+		pk, err := signature.ParsePublicKey(k)
+		if err != nil {
+			return usagef("invalid --trusted-key %q: %v", k, err)
+		}
+		subCfg.TrustedKeys = append(subCfg.TrustedKeys, pk)
+	}
+	sub := substituter.NewClient(subCfg)
+	b := &builder.Builder{
+		Store: st,
+		Config: builder.Config{
+			Substituter:    sub,
+			AllowRelocated: allowRelocated,
+		},
+		Load: func(p string) (*gonixdrv.Derivation, error) {
+			if d, ok := ev.RegisteredDerivation(p); ok {
+				return d, nil
+			}
+			f, err := os.Open(local.PhysicalPath(st.Root, p))
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return store.ReadDerivation(f)
+		},
+	}
+	target := &buildStore{store: st, builder: b, written: map[string]bool{}}
+	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place, Store: target}))
 	if err != nil {
 		return err
 	}
+	target.ev = ev
 	var pkgs []eval.Package
 	err = a.each(ev, func(auto, v *eval.Value) error {
 		found, err := ev.Packages(auto, v)
@@ -78,25 +107,15 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
-	load := func(p string) (*gonixdrv.Derivation, error) {
-		if d, ok := ev.RegisteredDerivation(p); ok {
-			return d, nil
-		}
-		f, err := os.Open(local.PhysicalPath(st.Root, p))
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		return store.ReadDerivation(f)
-	}
 	var targets []builder.Target
-	written, targeted := map[string]bool{}, map[string]bool{}
+	var drvs []*gonixdrv.Derivation // of the targets
+	targeted := map[string]bool{}
 	// Every output is built, whichever is wanted.
 	addTarget := func(drvPath, output string) error {
-		if err := writeDrvClosure(st, ev, drvPath, written); err != nil {
+		if err := target.WriteDerivation(drvPath); err != nil {
 			return err
 		}
-		drv, err := load(drvPath)
+		drv, err := ev.Derivation(drvPath)
 		if err != nil {
 			return err
 		}
@@ -106,6 +125,7 @@ func cmdBuild(args []string) error {
 		if !targeted[drvPath] {
 			targeted[drvPath] = true
 			targets = append(targets, builder.Target{DrvPath: drvPath})
+			drvs = append(drvs, drv)
 		}
 		return nil
 	}
@@ -124,32 +144,10 @@ func cmdBuild(args []string) error {
 			return err
 		}
 	}
-
-	subCfg := substituter.Config{CacheURL: substituterURL}
-	for _, k := range trustedKeys {
-		pk, err := signature.ParsePublicKey(k)
-		if err != nil {
-			return usagef("invalid --trusted-key %q: %v", k, err)
-		}
-		subCfg.TrustedKeys = append(subCfg.TrustedKeys, pk)
-	}
-	sub := substituter.NewClient(subCfg)
-	b := &builder.Builder{
-		Store: st,
-		Config: builder.Config{
-			Substituter:    sub,
-			AllowRelocated: allowRelocated,
-		},
-		Load: load,
-	}
 	if err := b.Build(targets...); err != nil {
 		return err
 	}
-	for _, t := range targets {
-		drv, err := load(t.DrvPath)
-		if err != nil {
-			return err
-		}
+	for _, drv := range drvs {
 		if err := printOutputs(st, drv); err != nil {
 			return err
 		}
@@ -175,35 +173,48 @@ func printOutputs(st *local.Store, drv *gonixdrv.Derivation) error {
 	return nil
 }
 
-// writeDrvClosure writes the derivations that drvPath needs into the store. One
-// that this run did not evaluate has to be there.
-func writeDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, written map[string]bool) error {
-	if written[drvPath] {
+// buildStore is the store that goonix build evaluates with. What an evaluation
+// reads from the output of a derivation is built first.
+type buildStore struct {
+	store   *local.Store
+	builder *builder.Builder
+	ev      *eval.Evaluator
+	written map[string]bool // derivations that are in the store
+}
+
+func (s *buildStore) IsValid(p string) (bool, error) { return s.store.HasPath(p) }
+
+// WriteDerivation writes a derivation and all that it needs into the store. One
+// that this evaluation did not make has to be there.
+func (s *buildStore) WriteDerivation(drvPath string) error {
+	if s.written[drvPath] {
 		return nil
 	}
-	for _, p := range ev.DerivationClosure(drvPath) {
-		if written[p] {
+	for _, p := range s.ev.DerivationClosure(drvPath) {
+		if s.written[p] {
 			continue
 		}
-		written[p] = true
-		drv, ok := ev.RegisteredDerivation(p)
-		if !ok {
-			if ok, err := st.HasPath(p); err != nil {
-				return err
-			} else if !ok {
-				return fmt.Errorf("path '%s' is not valid", p)
-			}
-			continue
+		drv, err := s.ev.Derivation(p)
+		if err != nil {
+			return err
 		}
 		aterm, err := eval.SerializeGoNixDerivation(drv)
 		if err != nil {
 			return err
 		}
-		if err := st.WriteDerivation(aterm, p); err != nil {
+		if err := s.store.WriteDerivation(aterm, p); err != nil {
 			return err
 		}
+		s.written[p] = true
 	}
 	return nil
+}
+
+func (s *buildStore) Build(drvPath string) error {
+	if err := s.WriteDerivation(drvPath); err != nil {
+		return err
+	}
+	return s.builder.BuildRealisation(drvPath)
 }
 
 // placeSource writes a file or tree that evaluation adds to the store and makes

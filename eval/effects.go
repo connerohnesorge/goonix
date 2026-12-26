@@ -33,7 +33,8 @@ func mapLogicalStorePath(physRoot, path string) string {
 	if physRoot == "" || !strings.HasPrefix(path, store.DefaultStoreDir+"/") {
 		return path
 	}
-	return local.PhysicalPath(physRoot, path)
+	object := topStorePath(store.DefaultStoreDir, path)
+	return local.PhysicalPath(physRoot, object) + path[len(object):]
 }
 
 func readFileChroot(physRoot, path string) ([]byte, error) {
@@ -163,6 +164,18 @@ type ChrootIOEffects struct {
 	// Place, when set, decides whether storePath has to be written, and calls
 	// produce to do so. When nil, a path that exists is taken as complete.
 	Place func(storePath string, produce func() error) error
+	// Store, when set, is the store at PhysRoot. When nil, a path that exists is
+	// taken as valid, and nothing is built.
+	Store StoreEffects
+}
+
+// StoreEffects is a store that knows which of its paths are valid.
+type StoreEffects interface {
+	IsValid(storePath string) (bool, error)
+	// WriteDerivation writes a derivation, and those that it depends on.
+	WriteDerivation(drvPath string) error
+	// Build makes the outputs of a derivation valid.
+	Build(drvPath string) error
 }
 
 func (e ChrootIOEffects) ReadFile(path string) ([]byte, error) {

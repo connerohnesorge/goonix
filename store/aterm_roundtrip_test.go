@@ -32,7 +32,7 @@ func TestATermRoundTripMatchesNixStoreFile(t *testing.T) {
 	if !bytes.Equal(raw, buf.Bytes()) {
 		t.Fatalf("go-nix WriteDerivation differs from Nix store file (%d vs %d bytes)", len(buf.Bytes()), len(raw))
 	}
-	gotPath, err := store.DrvPath(d)
+	gotPath, err := store.DrvPathFromDerivation(store.Config{}, "bootstrap-stage0-stdenv-linux", d)
 	if err != nil {
 		t.Fatal(err)
 	}

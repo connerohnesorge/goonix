@@ -22,10 +22,20 @@ import (
 	"github.com/connerohnesorge/goonix/store"
 )
 
-func builtinFetchGit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := arity(pos, args, 1); err != nil {
+func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, error) {
+	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
+	logical, err := cfg.StorePathForFilesystemPath(sourceDir, name)
+	if err != nil {
 		return nil, err
 	}
+	err = ev.addToStore(logical, func(phys string) error { return store.CopyPathToStore(sourceDir, phys) })
+	if err != nil {
+		return nil, err
+	}
+	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, parser.Pos{}), nil
+}
+
+func builtinFetchGit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	params, err := ev.forceValue(args[0])
 	if err != nil {
 		return nil, err
@@ -63,9 +73,6 @@ func builtinFetchGit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 
 func builtinFetchTree(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
 	if err := ev.requireExperimental(pos, "fetch-tree"); err != nil {
-		return nil, err
-	}
-	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
 	params, err := ev.forceValue(args[0])
@@ -109,9 +116,6 @@ func builtinFetchTree(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, err
 }
 
 func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
 	params, err := ev.forceValue(args[0])
 	if err != nil {
 		return nil, err
@@ -131,7 +135,7 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 				}
 			case "rev":
 				// Unlike in fetchGit, rev can be a branch or a tag too.
-				s, err := ev.plainString(pos, v)
+				s, err := ev.forceString(v, pos)
 				if err != nil {
 					return nil, err
 				}
@@ -141,7 +145,7 @@ func builtinFetchMercurial(ev *Evaluator, pos parser.Pos, args []*Value) (*Value
 					in["ref"] = s
 				}
 			case "name":
-				if in["name"], err = ev.plainString(pos, v); err != nil {
+				if in["name"], err = ev.forceString(v, pos); err != nil {
 					return nil, err
 				}
 			default:
@@ -193,9 +197,6 @@ func builtinFetchTarball(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 // fetchPinned is fetchurl and fetchTarball, which take a URL, or a set with
 // url, name and sha256.
 func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string) (*Value, error) {
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
 	params, err := ev.forceValue(args[0])
 	if err != nil {
 		return nil, err
@@ -213,7 +214,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 			if attr != "url" && attr != "sha256" && attr != "name" {
 				return nil, evalErr(pos, "unsupported argument '%s' to '%s'", attr, who) // stub-scan: exempt
 			}
-			s, err := ev.plainString(pos, v)
+			s, err := ev.forceString(v, pos)
 			if err != nil {
 				return nil, err
 			}
@@ -232,7 +233,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 		if !hasURL {
 			return nil, evalErr(pos, "'url' argument required")
 		}
-	} else if raw, err = ev.plainString(pos, params); err != nil {
+	} else if raw, err = ev.forceString(params, pos); err != nil {
 		return nil, err
 	}
 	if who == "fetchTarball" {
@@ -247,17 +248,16 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 		return nil, evalErr(pos, "invalid store path name when fetching URL '%s': %s. %s", raw, err, fmt.Sprintf(how, who))
 	}
 
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	outPath := store.FlatSHA256OutputPath
+	algo := "sha256"
 	if who == "fetchTarball" {
-		outPath = store.RecursiveSHA256OutputPath
+		algo = "r:sha256"
 	}
 	if want != "" {
-		p, err := outPath(cfg, name, want)
+		p, err := store.FixedOutputPath(ev.storeConfig(), name, algo, want)
 		if err != nil {
 			return nil, err
 		}
-		if storePathMaterialised(ev.physicalStorePath(p)) {
+		if ev.inStore(p) {
 			return StrWithContext(p, []StringContextElem{{StorePath: p}}, pos), nil
 		}
 	}
@@ -295,7 +295,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 	if want != "" && got != want {
 		return nil, evalErr(pos, "hash mismatch in file downloaded from '%s':\n  specified: %s\n  got:       %s", raw, sha256Nix32(want), sha256Nix32(got))
 	}
-	logical, err := outPath(cfg, name, got)
+	logical, err := store.FixedOutputPath(ev.storeConfig(), name, algo, got)
 	if err != nil {
 		return nil, err
 	}
@@ -306,9 +306,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 }
 
 func (ev *Evaluator) placeFetched(file, logical string) error {
-	return ev.Effects.RealiseStorePath(logical, func() error {
-		return store.CopyPathToStore(file, ev.physicalStorePath(logical))
-	})
+	return ev.addToStore(logical, func(phys string) error { return store.CopyPathToStore(file, phys) })
 }
 
 func fileSHA256(file string) (string, error) {
@@ -364,25 +362,6 @@ func verifyTreeHash(treeDir, hash string) error {
 		return fmt.Errorf("NAR hash mismatch in input, expected %s but got %s", w, got)
 	}
 	return nil
-}
-
-// plainString is an argument that must be a string and not refer to the store.
-func (ev *Evaluator) plainString(pos parser.Pos, v *Value) (string, error) {
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return "", err
-	}
-	if fv.Kind != VKString {
-		shown := nixShowType(fv)
-		if fv.Kind == VKPath {
-			shown += ": " + fv.Path
-		}
-		return "", evalErr(pos, "expected a string but found %s", shown)
-	}
-	if len(fv.Ctx) > 0 {
-		return "", evalErr(pos, "the string '%s' is not allowed to refer to a store path", fv.String)
-	}
-	return fv.String, nil
 }
 
 // fetchString is a string or path argument of a fetcher. A path is not copied
@@ -540,11 +519,11 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*f
 		if err != nil {
 			return nil, err
 		}
-		p, err := store.RecursiveSHA256OutputPath(store.Config{StoreDir: ev.Effects.StoreDir()}, in.Name(), base16)
+		p, err := store.FixedOutputPath(ev.storeConfig(), in.Name(), "r:sha256", base16)
 		if err != nil {
 			return nil, evalErr(pos, "%s", err)
 		}
-		if storePathMaterialised(ev.physicalStorePath(p)) {
+		if ev.inStore(p) {
 			return &fetchedTree{path: p, dir: p, narHash: narHash, attrs: in}, nil
 		}
 	}
@@ -567,7 +546,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*f
 	if err != nil {
 		return nil, err
 	}
-	p, err := store.RecursiveSHA256OutputPath(store.Config{StoreDir: ev.Effects.StoreDir()}, in.Name(), base16)
+	p, err := store.FixedOutputPath(ev.storeConfig(), in.Name(), "r:sha256", base16)
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +554,7 @@ func (ev *Evaluator) fetchToStore(pos parser.Pos, in fetch.Attrs, keep bool) (*f
 		return nil, err
 	}
 	out := &fetchedTree{path: p, dir: p, narHash: narHash, attrs: tree.Attrs}
-	if keep && !storePathMaterialised(ev.physicalStorePath(p)) {
+	if keep && !ev.inStore(p) {
 		if out.dir, err = tree.Keep(path.Base(p)); err != nil {
 			return nil, err
 		}
@@ -665,4 +644,25 @@ func treeMaxMtime(root string) (int64, error) {
 		return nil
 	})
 	return newest, err
+}
+
+// getAttrString gives the text of a string without its context, which these functions ignore.
+func getAttrString(ev *Evaluator, set *Value, name string) (string, error) {
+	v, err := ev.getAttr(set, name, parser.Pos{})
+	if err != nil {
+		return "", err
+	}
+	if v, err = ev.forceStringValue(v, parser.Pos{}); err != nil {
+		return "", err
+	}
+	return v.String, nil
+}
+
+func getAttrBool(ev *Evaluator, set *Value, name string) (value, ok bool, err error) {
+	b := set.Attrs.Binds[ev.Intern.Intern(name)]
+	if b == nil {
+		return false, false, nil
+	}
+	value, err = ev.forceBool(b.unforced(), parser.Pos{})
+	return value, true, err
 }

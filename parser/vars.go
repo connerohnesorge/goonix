@@ -4,8 +4,6 @@
 
 package parser
 
-import "fmt"
-
 // CheckVars is the error that Nix gives, before it evaluates anything, for a
 // variable that no scope defines. known reports the names that are defined
 // outside the expression. Inside a with any name is accepted.
@@ -30,7 +28,7 @@ func (c *varChecker) bind(names []string, d int) {
 
 func (c *varChecker) use(name string, pos Pos) {
 	if c.err == nil && c.withs == 0 && c.bound[name] == 0 && !c.known(name) {
-		c.err = fmt.Errorf("%s:%d:%d: undefined variable '%s'", pos.File, pos.Line, pos.Col, name)
+		c.err = errorAt(pos, "undefined variable '%s'", name)
 	}
 }
 

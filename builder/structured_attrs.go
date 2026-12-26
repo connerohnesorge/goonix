@@ -252,10 +252,13 @@ func (b *Builder) expandExportReferencesGraph(d *gonixdrv.Derivation, doc map[st
 	for _, key := range keys {
 		var roots []string
 		for _, el := range jsonItems(obj[key]) {
-			p, _ := el.(string)
-			root, ok := storeObject(p)
+			p, ok := el.(string)
 			if !ok {
 				return fmt.Errorf("exportReferencesGraph.%s must be a list of store paths", key)
+			}
+			root, err := parseStoreObject(p)
+			if err != nil {
+				return err
 			}
 			roots = append(roots, root)
 		}

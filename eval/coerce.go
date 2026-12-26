@@ -5,15 +5,14 @@
 package eval
 
 import (
-	"errors"
-	"io/fs"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // CoerceMode selects Nix coerceToString rules for non-string types.
@@ -30,17 +29,8 @@ const (
 type CoerceContext struct {
 	Mode CoerceMode
 	Pos  parser.Pos
-	// CopyPaths copies non-store filesystem paths into the store (derivation env / realised strings).
+	// CopyPaths copies paths into the store (derivation env / realised strings).
 	CopyPaths bool
-}
-
-func copyStringContext(ctx []StringContextElem) []StringContextElem {
-	if len(ctx) == 0 {
-		return nil
-	}
-	out := make([]StringContextElem, len(ctx))
-	copy(out, ctx)
-	return out
 }
 
 // contextUnion collects contexts, each element once. Without that, a context
@@ -72,175 +62,132 @@ func (u *contextUnion) add(ctx []StringContextElem) {
 	}
 }
 
-// forceStringValue forces v, which must be a string, and keeps its context.
-func (ev *Evaluator) forceStringValue(v *Value, pos parser.Pos) (*Value, error) {
-	fv, err := ev.mustWHNF(v, pos)
-	if err != nil {
-		return nil, err
-	}
-	if fv.Kind != VKString {
-		return nil, evalErr(pos, "expected a string but found %s", nixShowType(fv))
-	}
-	return fv, nil
-}
-
-// coerceToString implements Nix EvalState::coerceToString for string contexts.
+// coerceToString is Nix's EvalState::coerceToString.
 func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) {
-	pos := cc.Pos
-	fv, err := ev.mustWHNF(v, pos)
+	v, err := ev.forceValue(v)
 	if err != nil {
 		return nil, err
 	}
-
-	switch fv.Kind {
+	switch v.Kind {
 	case VKString:
-		return StrWithContext(fv.String, copyStringContext(fv.Ctx), pos), nil
+		return v, nil
 	case VKPath:
-		return ev.coercePathToString(fv, pos, cc.CopyPaths)
+		return ev.coercePathToString(v, cc.Pos, cc.CopyPaths)
 	case VKAttrs:
-		return ev.coerceAttrSetToString(fv, cc)
-	case VKNull, VKBool, VKInt, VKFloat, VKList:
-		if cc.Mode != CoerceString {
-			return nil, ev.strictCoerceError(pos, fv)
-		}
-		return ev.coerceToStringScalarList(fv, cc)
-	default:
-		return nil, ev.coerceTypeError(pos, fv)
-	}
-}
-
-func (ev *Evaluator) strictCoerceError(pos parser.Pos, fv *Value) error {
-	switch fv.Kind {
-	case VKNull:
-		return evalErr(pos, "cannot coerce null to a string: null")
-	case VKBool:
-		shown := "false"
-		if fv.Bool {
-			shown = "true"
-		}
-		return evalErr(pos, "cannot coerce a Boolean to a string: %s", shown)
-	case VKInt:
-		return evalErr(pos, "cannot coerce an integer to a string: %d", fv.Int)
-	case VKFloat:
-		return evalErr(pos, "cannot coerce a float to a string: %s", nixXMLFloat(fv.Float))
-	default:
-		return ev.coerceTypeError(pos, fv)
-	}
-}
-
-func (ev *Evaluator) coerceToStringScalarList(fv *Value, cc CoerceContext) (*Value, error) {
-	pos := cc.Pos
-	switch fv.Kind {
-	case VKNull:
-		return Str("", pos), nil
-	case VKBool:
-		if fv.Bool {
-			return Str("1", pos), nil
-		}
-		return Str("", pos), nil
-	case VKInt:
-		return Str(strconv.FormatInt(fv.Int, 10), pos), nil
-	case VKFloat:
-		return Str(formatNixToStringFloat(fv.Float), pos), nil
-	case VKList:
-		var out strings.Builder
-		var ctx contextUnion
-		for i, el := range fv.List {
-			sv, err := ev.coerceToString(el, cc)
+		if b := v.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
+			s, err := ev.call(b.unforced(), cc.Pos, v)
 			if err != nil {
 				return nil, err
 			}
-			out.WriteString(sv.String)
-			ctx.add(sv.Ctx)
-			if i == len(fv.List)-1 {
-				break
-			}
-			// As in Nix, no space follows an empty list.
-			if el, err = ev.forceValue(el); err != nil {
-				return nil, err
-			}
-			if el.Kind != VKList || len(el.List) != 0 {
-				out.WriteByte(' ')
-			}
+			return ev.coerceToString(s, cc)
 		}
-		return StrWithContext(out.String(), ctx.elems, pos), nil
-	default:
-		return nil, evalErr(pos, "cannot coerce %s to string", valueKindName(fv.Kind))
+		if b := v.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
+			return ev.coerceToString(b.unforced(), cc)
+		}
 	}
+	if cc.Mode == CoerceString {
+		switch v.Kind {
+		case VKNull:
+			return Str("", cc.Pos), nil
+		case VKBool:
+			if v.Bool {
+				return Str("1", cc.Pos), nil
+			}
+			return Str("", cc.Pos), nil
+		case VKInt:
+			return Str(strconv.FormatInt(v.Int, 10), cc.Pos), nil
+		case VKFloat:
+			return Str(formatNixToStringFloat(v.Float), cc.Pos), nil
+		case VKList:
+			return ev.coerceListToString(v.List, cc)
+		}
+	}
+	return nil, evalErr(cc.Pos, "cannot coerce %s to a string: %s", nixShowType(v), ev.errorPrint(v))
 }
 
-func (ev *Evaluator) coerceAttrSetToString(fv *Value, cc CoerceContext) (*Value, error) {
-	if fv == nil || fv.Kind != VKAttrs {
-		return nil, evalErr(cc.Pos, "cannot coerce %s to string", valueKindName(VKAttrs))
-	}
-	intern := ev.Intern
-	if b := fv.Attrs.Binds[intern.Intern("__toString")]; b != nil {
-		tv, err := ev.attrsBindingForce(b)
+func (ev *Evaluator) coerceListToString(elems []*Value, cc CoerceContext) (*Value, error) {
+	var out strings.Builder
+	var ctx contextUnion
+	for i, el := range elems {
+		s, err := ev.coerceToString(el, cc)
 		if err != nil {
 			return nil, err
 		}
-		result, err := ev.applyCallable(tv, fv, cc.Pos)
-		if err != nil {
+		out.WriteString(s.String)
+		ctx.add(s.Ctx)
+		if i == len(elems)-1 {
+			break
+		}
+		// As in Nix, no space follows an empty list.
+		if el, err = ev.forceValue(el); err != nil {
 			return nil, err
 		}
-		return ev.coerceToString(result, cc)
-	}
-	if b := fv.Attrs.Binds[intern.Intern("outPath")]; b != nil {
-		tv, err := ev.attrsBindingForce(b)
-		if err != nil {
-			return nil, err
+		if el.Kind != VKList || len(el.List) != 0 {
+			out.WriteByte(' ')
 		}
-		return ev.coerceToString(tv, cc)
 	}
-	return nil, ev.coerceTypeError(cc.Pos, fv)
+	return StrWithContext(out.String(), ctx.elems, cc.Pos), nil
 }
 
+// coercePathToString is the path case of Nix's coerceToString. A path is copied
+// to the store or left alone because of copyPaths only. Where it is does not
+// matter: a file of a source tree in the store is copied like any other, and a
+// path that is not copied has no context.
 func (ev *Evaluator) coercePathToString(fv *Value, pos parser.Pos, copyPaths bool) (*Value, error) {
-	p := fv.Path
-	storeDir := ev.Effects.StoreDir()
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
-	}
-	ctx := pathStringContext(p, storeDir)
-	if strings.HasPrefix(p, storeDir+"/") || p == storeDir {
-		return StrWithContext(p, ctx, pos), nil
-	}
 	if !copyPaths {
-		return StrWithContext(p, ctx, pos), nil
+		return Str(fv.Path, pos), nil
 	}
-	cfg := store.Config{StoreDir: storeDir}
-	name := filepath.Base(p)
-	if name == "" || name == "." || name == "/" {
-		name = "source"
-	}
-	storePath, err := cfg.StorePathForFilesystemPath(p, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, evalErr(pos, "path '%s' does not exist", p)
-	}
-	if err != nil {
-		return nil, evalErr(pos, "%s", err.Error())
-	}
-	ctx = []StringContextElem{{StorePath: storePath}}
-	// As in Nix, copyToStore alone decides: every caller that asks for
-	// CopyPaths gets the path added to the store.
-	ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
-	err = ev.Effects.RealiseStorePath(storePath, func() error {
-		return store.CopyPathToStore(p, ev.physicalStorePath(storePath))
-	})
-	if err != nil {
-		return nil, err
-	}
-	return StrWithContext(storePath, ctx, pos), nil
+	return ev.copyPathToStore(fv.Path, pos)
 }
 
-func pathStringContext(p, storeDir string) []StringContextElem {
-	if storeDir == "" {
-		storeDir = store.DefaultStoreDir
+// copyPathToStore is Nix's EvalState::copyPathToStore. It gives the store path
+// of a copy of p, named after p even when p is a symlink to something else.
+func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
+	if strings.HasSuffix(p, ".drv") {
+		return nil, evalErr(pos, "file names are not allowed to end in '.drv'")
 	}
-	if strings.HasPrefix(p, storeDir+"/") || p == storeDir {
-		return []StringContextElem{{StorePath: p}}
+	storePath, ok := ev.copiedPaths[p]
+	if !ok {
+		source, err := ev.resolveSourcePath(p)
+		if err != nil {
+			return nil, atPos(err, pos)
+		}
+		ev.copyPathTrace = append(ev.copyPathTrace, CopyPathTraceEvent{SourcePath: p, Pos: pos})
+		v, err := ev.materializeTreeSource(source, sourceName(p))
+		if err != nil {
+			return nil, evalErr(pos, "%s", err.Error())
+		}
+		storePath = v.String
+		if ev.copiedPaths == nil {
+			ev.copiedPaths = make(map[string]string)
+		}
+		ev.copiedPaths[p] = storePath
 	}
-	return nil
+	return StrWithContext(storePath, []StringContextElem{{StorePath: storePath}}, pos), nil
+}
+
+// sourceName is the name that the file p has in the store.
+func sourceName(p string) string {
+	if name := filepath.Base(p); !os.IsPathSeparator(name[0]) {
+		return name
+	}
+	return "source" // the root directory
+}
+
+// resolveSourcePath gives the file to read for p, with all symlinks followed.
+func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
+	resolved, err := ev.resolveSymlinks(p, allSymlinks)
+	if err != nil {
+		return "", err
+	}
+	info, err := ev.lstat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if info == nil {
+		return "", fmt.Errorf("path '%s' does not exist", resolved)
+	}
+	return ev.hostPath(resolved), nil
 }
 
 func hasNixStringContext(ctx []StringContextElem) bool {

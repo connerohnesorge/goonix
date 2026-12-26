@@ -218,6 +218,10 @@ func TestBuildTargets(t *testing.T) {
 	if got := builder.ExitStatus(b.Build(builder.Target{DrvPath: one}, builder.Target{DrvPath: bad})); got != 100 {
 		t.Errorf("a failed target gives exit status %d", got)
 	}
+	// Those that waited for the failed one do not hide why it failed.
+	if err := b.Build(slices.Repeat([]builder.Target{{DrvPath: bad}}, 8)...); builder.ExitStatus(err) != 100 {
+		t.Errorf("a target that fails and is there eight times: %v", err)
+	}
 	if got := builder.ExitStatus(b.Build(builder.Target{DrvPath: one, Outputs: []string{"doc"}})); got != 1 {
 		t.Errorf("an output that is not there gives exit status %d", got)
 	}

@@ -15,6 +15,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -50,12 +51,54 @@ func ParseRelative(s string) (*storepath.StorePath, error) {
 
 // ParseAbsolute parses a full store path, validating the configured prefix.
 func (c Config) ParseAbsolute(abs string) (*storepath.StorePath, error) {
-	dir := c.storeDir()
-	prefix := dir + "/"
-	if !strings.HasPrefix(abs, prefix) {
-		return nil, fmt.Errorf("store path %q does not start with %q", abs, prefix)
+	base, ok := strings.CutPrefix(abs, c.storeDir()+"/")
+	if !ok {
+		return nil, fmt.Errorf("store path %q does not start with %q", abs, c.storeDir()+"/")
 	}
-	return storepath.FromString(abs[len(prefix):])
+	const hashLen = 32
+	if len(base) < hashLen+1 {
+		return nil, fmt.Errorf("'%s' is too short to be a valid store path", base)
+	}
+	for _, r := range base[:hashLen] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'z') || strings.ContainsRune("eotu", r) {
+			return nil, fmt.Errorf("store path '%s' contains illegal base-32 character '%c'", base, r)
+		}
+	}
+	if err := checkBaseName(base, base[hashLen+1:]); err != nil {
+		return nil, err
+	}
+	return storepath.FromString(base)
+}
+
+// CheckName gives Nix's error for a name that a store path cannot have.
+func CheckName(name string) error {
+	const maxLen = 211
+	switch {
+	case name == "":
+		return errors.New("name must not be empty")
+	case len(name) > maxLen:
+		return fmt.Errorf("name '%s' must be no longer than %d characters", name, maxLen)
+	case name == "." || name == "..":
+		return fmt.Errorf("name '%s' is not valid", name)
+	}
+	if first, _, dash := strings.Cut(name, "-"); dash && (first == "." || first == "..") {
+		return fmt.Errorf("name '%s' is not valid: first dash-separated component must not be '%s'", name, first)
+	}
+	for i := range len(name) {
+		switch c := name[i]; {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', strings.IndexByte("+-._?=", c) >= 0:
+		default:
+			return fmt.Errorf("name '%s' contains illegal character '%s'", name, name[i:i+1])
+		}
+	}
+	return nil
+}
+
+func checkBaseName(base, name string) error {
+	if err := CheckName(name); err != nil {
+		return fmt.Errorf("path '%s' is not a valid store path: %w", base, err)
+	}
+	return nil
 }
 
 // Absolute renders sp under the configured store directory.
@@ -65,11 +108,10 @@ func (c Config) Absolute(sp *storepath.StorePath) string {
 
 // MakeAbsolute builds a store path from a compressed digest and name.
 func (c Config) MakeAbsolute(name string, digest []byte) (string, error) {
-	sp := storepath.StorePath{Name: name, Digest: digest}
-	if err := sp.Validate(); err != nil {
+	if err := checkBaseName(nixbase32.EncodeToString(digest)+"-"+name, name); err != nil {
 		return "", err
 	}
-	return c.Absolute(&sp), nil
+	return c.Absolute(&storepath.StorePath{Name: name, Digest: digest}), nil
 }
 
 // RewriteDefaultStoreDir replaces the go-nix default prefix with cfg's store dir.

@@ -124,7 +124,7 @@ func (f *packageFinder) add(v *Value) (other bool, err error) {
 	if v.Kind != VKAttrs {
 		return true, nil
 	}
-	if ok, err := f.ev.isDerivation(v); err != nil || !ok {
+	if ok, err := f.ev.isDerivationType(v); err != nil || !ok {
 		return true, err
 	}
 	if f.seen[v.Attrs] {

@@ -86,9 +86,9 @@ var checkCases = map[string]struct {
 	"fixed directory":  {attrs: `builder = "${PROBE}"; args = [ "directory" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 	"fixed right hash": {attrs: `args = [ "-c" "echo -n > $out" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 
-	"builder fails":           {attrs: `args = [ "-c" "echo > $out; exit 3" ];`},
-	"builder is killed":       {attrs: `args = [ "-c" "kill -9 $$" ];`},
-	"builder crashes":         {attrs: `args = [ "-c" "kill -SEGV $$" ];`},
+	"builder fails": {attrs: `args = [ "-c" "echo > $out; exit 3" ];`},
+	// It is the first process of its namespace, which only the kernel can kill.
+	"builder is killed":       {attrs: `args = [ "-c" "ulimit -t 1; while :; do :; done" ];`},
 	"builder is not there":    {attrs: `builder = "/nope";`},
 	"builder is no program":   {attrs: `builder = top;`},
 	"builder is unknown":      {attrs: `builder = "builtin:nope";`},
@@ -105,6 +105,12 @@ var checkCases = map[string]struct {
 	"graph name":                {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "../graph" top ];`},
 	"graph no path":             {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/etc" ];`},
 	"graph no input":            {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" (builtins.unsafeDiscardStringContext other) ];`},
+	"graph short":               {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/foo" ];`},
+	"graph hash":                {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000e00-x" ];`},
+	"graph path name":           {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000000-x@y" ];`},
+	"graph no path name":        {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000000-" ];`},
+	"structured graph short":    {attrs: `__structuredAttrs = true; args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; exportReferencesGraph.g = "/nix/store/foo";`},
+	"structured graph no path":  {attrs: `__structuredAttrs = true; args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; exportReferencesGraph.g = "/etc";`},
 	"structured graph": {attrs: `__structuredAttrs = true; args = [ "-c" "while IFS= read -r l || [ -n \"$l\" ]; do echo \"$l\"; done < $NIX_ATTRS_JSON_FILE > $0" (builtins.placeholder "out") ];
 	  exportReferencesGraph = { drvs = [ topDrv ]; one = top; none = null; text = [ (builtins.toFile "x" "y") (builtins.toFile "z" "to ${builtins.toFile "x" "y"}") ];
 	    source = [ ./output_checks.go (builtins.path { path = ./output_checks.go; name = "flat"; recursive = false; }) ]; };`},

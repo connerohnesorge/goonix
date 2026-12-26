@@ -158,7 +158,7 @@ func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, e
 	case eval.VKString:
 		return ev, strings.TrimSpace(fv.String), nil
 	case eval.VKAttrs:
-		p, err := eval.ForceDerivationAttrs(ev, fv)
+		p, err := eval.ForceStrictDrvPath(ev, fv)
 		return ev, p, err
 	default:
 		return nil, "", fmt.Errorf("eval result is not a drv path")
