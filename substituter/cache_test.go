@@ -588,8 +588,8 @@ func TestCacheURLWithoutScheme(t *testing.T) {
 	}
 }
 
-// The caller learns that the cache has a path once all narinfo files are there,
-// before the first download, and not at all for a path that the cache lacks.
+// The caller learns that the cache has a path before anything else is asked for,
+// and not at all for a path that the cache lacks.
 func TestWithFound(t *testing.T) {
 	c := newFakeCache(t)
 	dep := c.add(t, "dep", "dep", nil, nil)
@@ -598,7 +598,7 @@ func TestWithFound(t *testing.T) {
 	found := 0
 	ctx := substituter.WithFound(context.Background(), func() {
 		found++
-		if infos, nars := c.requests(".narinfo"), c.requests("nar/"); infos != 2 || nars != 0 {
+		if infos, nars := c.requests(".narinfo"), c.requests("nar/"); infos != 1 || nars != 0 {
 			t.Errorf("found after %d narinfo files and %d downloads", infos, nars)
 		}
 	})
