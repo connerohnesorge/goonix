@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -280,5 +282,92 @@ func TestNoRetryWhenCacheIsDown(t *testing.T) {
 	}
 	if n := c.requests(narInfoName(slow)); n != 1 {
 		t.Errorf("%d requests, want 1", n)
+	}
+}
+
+// Many calls at a time stay within a small number of open files.
+func TestOpenFilesOfParallelCalls(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("counts the files in /proc/self/fd")
+	}
+	c := newFakeCache(t)
+	var tops []string
+	for i := range 16 {
+		var refs []string
+		for j := range 60 {
+			name := fmt.Sprint("leaf", i, "-", j)
+			refs = append(refs, base(c.add(t, name, name, nil, nil)))
+		}
+		tops = append(tops, c.add(t, fmt.Sprint("top", i), "top", refs, nil))
+	}
+	client, st := c.client(), openStore(t)
+	stop, most := make(chan struct{}), make(chan int)
+	go func() {
+		top := 0
+		for {
+			files, err := os.ReadDir("/proc/self/fd")
+			if err != nil {
+				t.Error(err)
+			}
+			top = max(top, len(files))
+			select {
+			case <-stop:
+				most <- top
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for _, p := range tops {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, err := client.TrySubstitute(context.Background(), st, p); err != nil || !ok {
+				t.Errorf("%v, %v", ok, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	n := <-most
+	t.Logf("%d open files", n)
+	// The server's side of the connections is counted too.
+	if n > 250 {
+		t.Errorf("%d open files, want at most 250", n)
+	}
+}
+
+// A call that waits for a path that someone else has locked can be cancelled.
+func TestCancelWhileWaitingForLock(t *testing.T) {
+	c := newFakeCache(t)
+	client, st := c.client(), openStore(t)
+	p := c.add(t, "p", "p", nil, nil)
+	unlock, err := st.LockPaths(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.TrySubstitute(ctx, st, p)
+		done <- err
+	}()
+	for c.requests(".nar") < 2 { // the narinfo counts too
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // to reach the lock
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("%v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the call goes on")
+	}
+	unlock()
+	if ok, err := client.TrySubstitute(context.Background(), st, p); err != nil || !ok {
+		t.Errorf("afterwards: %v, %v", ok, err)
 	}
 }

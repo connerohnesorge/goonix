@@ -28,6 +28,8 @@ func OpenStore(physicalRoot string) (*Store, error) {
 	return OpenStoreWithConfig(physicalRoot, store.Config{})
 }
 
+const maxConnections = 8
+
 // OpenStoreWithConfig opens a store with a custom logical store directory prefix.
 func OpenStoreWithConfig(physicalRoot string, cfg store.Config) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(physicalRoot, "store"), 0o755); err != nil {
@@ -41,6 +43,11 @@ func OpenStoreWithConfig(physicalRoot string, cfg store.Config) (*Store, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Each connection has three files open, and any number of builds and
+	// downloads use the store at a time. Nothing may start a query inside
+	// another one, since the last connection could be taken.
+	db.SetMaxOpenConns(maxConnections)
+	db.SetMaxIdleConns(maxConnections)
 	// Switching a new database to WAL fails at once when another process does
 	// the same, whatever the timeout, so one opens it at a time.
 	unlock, err := LockFile(filepath.Join(physicalRoot, "db.lock"), true)

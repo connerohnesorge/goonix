@@ -8,3 +8,5 @@ package local
 
 // LockFile is a no-op where flock is unavailable.
 func LockFile(string, bool) (func(), error) { return func() {}, nil }
+
+func lockFile(string, bool, bool) (func(), error) { return func() {}, nil }

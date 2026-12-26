@@ -131,8 +131,7 @@ func NewClient(cfg Config) *Client {
 // storePath, or could not be reached a moment ago. Of the calls that run while
 // the cache goes down, one says how, and the others only that it did.
 //
-// Cancelling ctx ends the call, but not while it waits for another process or
-// a build that has a path locked.
+// Cancelling ctx ends the call.
 func (c *Client) TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	if c == nil {
 		return false, nil
@@ -320,6 +319,11 @@ func (c *Client) closure(ctx context.Context, fail context.CancelCauseFunc, st *
 					return
 				}
 				ni, err := c.narInfos.do(ctx, st.Root+"\x00"+p, func() (*NarInfo, error) {
+					// Reading the ones on disk counts too: each is an open file.
+					if err := c.narInfoLimit.enter(ctx); err != nil {
+						return nil, err
+					}
+					defer c.narInfoLimit.leave()
 					return c.narInfo(ctx, newNarInfoCache(st.Root, c.base), p)
 				})
 				if err != nil && !errors.Is(err, errNotFound) {
@@ -372,7 +376,7 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 			return ni, nil
 		}
 	}
-	text, err := c.getNarInfo(ctx, file)
+	text, err := c.get(ctx, file)
 	if errors.Is(err, errNotFound) {
 		disk.put(file, "")
 	}
@@ -426,7 +430,8 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 	if st.Config().ContentAddressed(info.Path, ni.CA, info.Refs) {
 		info.CA = ni.CA
 	}
-	// The place is kept between attempts, and given up at the end of the file.
+	// The place is kept between attempts, and given up to wait for the lock of
+	// the path, whose owner may need a download itself.
 	if err := c.narLimit.enter(ctx); err != nil {
 		return err
 	}
@@ -444,7 +449,7 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 			return err
 		}
 		defer nar.Close()
-		return st.ImportPath(info, checkAtEOF{nar, file, leave})
+		return st.ImportPath(ctx, info, checkAtEOF{nar, file}, leave)
 	})
 	if err != nil {
 		// The narinfo may be an old one from disk, and the fields about the
@@ -503,9 +508,6 @@ func (f *fileChecker) check() error {
 type checkAtEOF struct {
 	io.Reader
 	file *fileChecker
-	// ended is called at the end of a right file. From then on the store may
-	// wait for a lock whose owner needs a download itself.
-	ended func()
 }
 
 func (c checkAtEOF) Read(p []byte) (int, error) {
@@ -513,8 +515,6 @@ func (c checkAtEOF) Read(p []byte) (int, error) {
 	if err == io.EOF {
 		if checkErr := c.file.check(); checkErr != nil {
 			err = checkErr
-		} else {
-			c.ended()
 		}
 	}
 	return n, err
@@ -527,21 +527,13 @@ func IsNetworkUnavailable(err error) bool {
 	return errors.As(err, &transient)
 }
 
-func (c *Client) getNarInfo(ctx context.Context, file string) (string, error) {
-	if err := c.narInfoLimit.enter(ctx); err != nil {
-		return "", err
-	}
-	defer c.narInfoLimit.leave()
-	return c.get(ctx, file)
-}
-
 // FetchNarInfo downloads the narinfo of storePath and checks its signature.
 func (c *Client) FetchNarInfo(storePath string) (*NarInfo, error) {
 	file, err := narInfoFile(storePath)
 	if err != nil {
 		return nil, err
 	}
-	text, err := c.getNarInfo(context.Background(), file)
+	text, err := c.get(context.Background(), file)
 	if err != nil {
 		return nil, c.reason(err)
 	}
