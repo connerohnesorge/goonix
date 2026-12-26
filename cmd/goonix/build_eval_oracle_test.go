@@ -34,6 +34,7 @@ func TestBuildDuringEvaluationMatchesNix(t *testing.T) {
 		`drv "c" "read x < ${builtins.path { path = "${a}"; name = "copy"; }}; echo $x > $out"`,
 	}
 	r, nixRoot := newBuildRig(t), t.TempDir()
+	removeStoreAfter(t, filepath.Join(nixRoot, "nix"))
 	for _, src := range cases {
 		want := oracle.NixBuildExpr(t, nixRoot, defs+src)
 		paths := r.mustBuild(defs + src)

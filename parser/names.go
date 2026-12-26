@@ -68,13 +68,11 @@ func (n namer) expr(e Expr) {
 			n.create(e.Arg)
 		}
 	case *Call:
-		n.expr(e.Fun)
-		if len(e.Args) == 2 && comparePos(e.Args[0].Pos(), e.Args[1].Pos()) > 0 {
-			// a > b is __lessThan b a.
-			n.exprs(e.Args[1], e.Args[0])
-			return
-		}
-		n.exprs(e.Args...)
+		// Mostly the function comes first, but not in x |> f. And a > b is
+		// __lessThan b a.
+		order := append([]Expr{e.Fun}, e.Args...)
+		slices.SortStableFunc(order, func(x, y Expr) int { return comparePos(x.Pos(), y.Pos()) })
+		n.exprs(order...)
 	case *With:
 		n.exprs(e.Attrs, e.Body)
 	case *If:

@@ -106,6 +106,10 @@ in {
 // evalCases are arguments that nix-instantiate --eval and goonix eval both
 // take. Every one is run with each of them.
 var evalCases = [][]string{
+	// The names on the left of a pipe are the older ones.
+	{"--extra-experimental-features", "pipe-operators", "-E", `rec { r = zz |> (yy: yy); yy = zz; zz = 1; }`},
+	{"--extra-experimental-features", "pipe-operators", "-E", `let u = x: zz |> x yy; in rec { yy = zz; zz = 1; }`},
+	{"--extra-experimental-features", "pipe-operators", "-E", `let u = x: x yy <| zz; in rec { yy = zz; zz = 1; }`},
 	// Which expressions are evaluated.
 	{},
 	{"value.nix"},

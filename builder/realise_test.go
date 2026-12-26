@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/builder"
@@ -17,12 +18,16 @@ import (
 
 // fakeSubstituter has exactly the paths in have.
 type fakeSubstituter struct {
-	have  map[string]string
+	have map[string]string
+
+	mu    sync.Mutex
 	asked []string
 }
 
 func (f *fakeSubstituter) TrySubstitute(_ context.Context, st *local.Store, p string) (bool, error) {
+	f.mu.Lock()
 	f.asked = append(f.asked, p)
+	f.mu.Unlock()
 	body, ok := f.have[p]
 	if !ok {
 		return false, nil

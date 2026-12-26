@@ -38,6 +38,8 @@ const (
 	// max-substitution-jobs, since unpacking keeps a processor busy.
 	narInfoJobs = 25
 	narJobs     = 8
+	// diskJobs limits how many narinfo files it reads from disk at a time.
+	diskJobs = 8
 	// disabledFor is how long a cache that cannot be reached is left alone.
 	disabledFor = time.Minute
 )
@@ -68,10 +70,11 @@ type Client struct {
 	base       string // CacheURL without its settings
 	requireSig bool
 
-	narInfoLimit, narLimit limit
-	cacheInfos             flights[struct{}]
-	narInfos               flights[*NarInfo]
-	nars                   flights[struct{}]
+	narInfoLimit, narLimit, diskLimit limit
+
+	cacheInfos flights[struct{}]
+	narInfos   flights[*NarInfo]
+	nars       flights[struct{}]
 
 	mu            sync.Mutex
 	infoOK        bool // nix-cache-info was checked
@@ -111,6 +114,7 @@ func NewClient(cfg Config) *Client {
 		requireSig:   cfg.RequireSig == nil || *cfg.RequireSig,
 		narInfoLimit: make(limit, narInfoJobs),
 		narLimit:     make(limit, narJobs),
+		diskLimit:    make(limit, diskJobs),
 	}
 	base, settings, _ := strings.Cut(cfg.CacheURL, "?")
 	c.base = strings.TrimRight(base, "/")
@@ -131,8 +135,8 @@ func NewClient(cfg Config) *Client {
 // storePath, or could not be reached a moment ago. Of the calls that run while
 // the cache goes down, one says how, and the others only that it did.
 //
-// Cancelling ctx ends the call, but not while it waits for another process or
-// a build that has a path locked.
+// Cancelling ctx ends the call, but not in the middle of a query of the store or
+// of a NAR that comes from a file:// cache.
 func (c *Client) TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error) {
 	if c == nil {
 		return false, nil
@@ -363,7 +367,13 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 	if err != nil {
 		return nil, err
 	}
-	if text, ok := disk.get(file); ok {
+	// Not the place of a download: what is on disk does not wait for a server.
+	if err := c.diskLimit.enter(ctx); err != nil {
+		return nil, err
+	}
+	text, ok := disk.get(file)
+	c.diskLimit.leave()
+	if ok {
 		if text == "" {
 			return nil, fmt.Errorf("'%s' %w", c.url(file), errNotFound)
 		}
@@ -372,7 +382,7 @@ func (c *Client) narInfo(ctx context.Context, disk narInfoCache, storePath strin
 			return ni, nil
 		}
 	}
-	text, err := c.getNarInfo(ctx, file)
+	text, err = c.getNarInfo(ctx, file)
 	if errors.Is(err, errNotFound) {
 		disk.put(file, "")
 	}
@@ -426,7 +436,8 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 	if st.Config().ContentAddressed(info.Path, ni.CA, info.Refs) {
 		info.CA = ni.CA
 	}
-	// The place is kept between attempts, and given up at the end of the file.
+	// The place is kept between attempts, and given up to wait for the lock of
+	// the path, whose owner may need a download itself.
 	if err := c.narLimit.enter(ctx); err != nil {
 		return err
 	}
@@ -444,7 +455,7 @@ func (c *Client) fetchPath(ctx context.Context, st *local.Store, ni *NarInfo) er
 			return err
 		}
 		defer nar.Close()
-		return st.ImportPath(info, checkAtEOF{nar, file, leave})
+		return st.ImportPath(ctx, info, checkAtEOF{nar, file}, leave)
 	})
 	if err != nil {
 		// The narinfo may be an old one from disk, and the fields about the
@@ -503,9 +514,6 @@ func (f *fileChecker) check() error {
 type checkAtEOF struct {
 	io.Reader
 	file *fileChecker
-	// ended is called at the end of a right file. From then on the store may
-	// wait for a lock whose owner needs a download itself.
-	ended func()
 }
 
 func (c checkAtEOF) Read(p []byte) (int, error) {
@@ -513,8 +521,6 @@ func (c checkAtEOF) Read(p []byte) (int, error) {
 	if err == io.EOF {
 		if checkErr := c.file.check(); checkErr != nil {
 			err = checkErr
-		} else {
-			c.ended()
 		}
 	}
 	return n, err

@@ -36,6 +36,10 @@ in rec {
   inputMismatch = d "input-mismatch" "echo ${mismatch} > $out" { };
   otherSystem = d "other-system" "x" { system = "riscv64-linux"; };
   disallowed = d "disallowed" "echo ${ok} > $out" { allowedReferences = [ ]; };
+  readsFailed = import (d "read-fails" "exit 1" { });
+  readsMismatch = import (d "read-mismatch" "echo y > $out" wrong);
+  noOut = d "no-out" "echo x > $lib" { outputs = [ "lib" ]; };
+  namesOutput = d "names-output" "echo x > $dev; echo y > $out" { outputs = [ "out" "dev" ]; outputName = "zz"; };
   someFail = [ ok fail ];
   needsDrvs = d "needs-drvs" "read x < $drv; echo $x > $out" {
     drv = builtins.unsafeDiscardOutputDependency (d "source" "" { dep = ok; }).drvPath;
@@ -61,20 +65,29 @@ func TestBuildCommandMatchesNix(t *testing.T) {
 	}
 	nixArgs := append([]string{"--store", oracle.LocalStoreURI(nixRoot), "--no-out-link"}, oracle.UnprivilegedBuildArgs()...)
 	goArgs := append([]string{"build", "--store", r.store}, r.args...)
-	// The two are in both stores after the first cases have built them.
-	okDrv := strings.TrimSpace(runIn(t, dir, "", "nix-instantiate", "-A", "ok").stdout)
-	multiDrv := strings.TrimSpace(runIn(t, dir, "", "nix-instantiate", "-A", "multi").stdout)
+	// A link to a derivation, and those below, are in both stores after the
+	// first cases have built them.
+	drvOf := func(attr string) string {
+		drv, _, _ := strings.Cut(strings.TrimSpace(runIn(t, dir, "", "nix-instantiate", "-A", attr).stdout), "!")
+		return drv
+	}
+	okDrv, multiDrv, noOutDrv, namesOutputDrv := drvOf("ok"), drvOf("multi"), drvOf("noOut"), drvOf("namesOutput")
+	if err := os.Symlink(okDrv, filepath.Join(dir, "link.drv")); err != nil {
+		t.Fatal(err)
+	}
 	stored := `{ type = "derivation"; name = "x"; outputName = "out"; drvPath = "` + okDrv + `"; }`
 	const stdin = `(import ./.).ok`
 	for _, args := range [][]string{
 		{"-A", "ok"}, {"-A", "multi"}, {"-A", "multi.dev"}, {"-A", "list"}, {"-A", "set"},
 		{"-A", "function"}, {"-A", "function", "--argstr", "script", "exit 1"},
 		{"-A", "ok", "-A", "multi"}, {"-A", "empty"}, {"default.nix", "./.", "-A", "ok"}, {"-A", "needsDrvs"},
-		{"-", "default.nix"}, {okDrv}, {okDrv + "!out", "-A", "multi", "default.nix"}, {multiDrv + "!dev"}, {okDrv + "!nope"},
+		{"-A", "noOut"}, {"-A", "namesOutput"},
+		{"-", "default.nix"}, {okDrv}, {okDrv + "!out", "-A", "multi", "default.nix"}, {multiDrv + "!dev"}, {okDrv + "!nope"}, {okDrv + "!"},
+		{"link.drv"}, {"link.drv!out"}, {noOutDrv}, {noOutDrv + "!lib"}, {namesOutputDrv},
 		{"-E", stored}, {"/nix/store/xgz1qdn7dj170lirzy32mzq0bp282i22-missing.drv"},
 		{"-A", "fail"}, {"-A", "noOutput"}, {"-A", "noBuilder"}, {"-A", "fixedFail"},
 		{"-A", "mismatch"}, {"-A", "inputFails"}, {"-A", "inputMismatch"}, {"-A", "otherSystem"},
-		{"-A", "disallowed"}, {"-A", "someFail"}, {"-A", "ok", "-A", "mismatch"},
+		{"-A", "disallowed"}, {"-A", "someFail"}, {"-A", "readsFailed"}, {"-A", "readsMismatch"}, {"-A", "ok", "-A", "mismatch"},
 		{"-A", "number"}, {"-A", "throws"}, {"-A", "throwsLater"}, {"-A", "otherOutput"}, {"-A", "missing"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

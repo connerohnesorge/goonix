@@ -46,10 +46,10 @@ type shownOutput struct {
 
 // DerivationClosure is drvPath and every derivation that it needs, inputs
 // first. That includes those that only a source refers to, such as the
-// derivation that builtins.unsafeDiscardOutputDependency gives.
-func (ev *Evaluator) DerivationClosure(drvPath string) []string {
+// derivation that builtins.unsafeDiscardOutputDependency gives. What is in seen
+// is left out, with all that it needs, and what is found is added to it.
+func (ev *Evaluator) DerivationClosure(drvPath string, seen map[string]bool) []string {
 	var closure []string
-	seen := map[string]bool{}
 	var walk func(p string)
 	walk = func(p string) {
 		if seen[p] {

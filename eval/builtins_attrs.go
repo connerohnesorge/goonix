@@ -7,6 +7,8 @@ package eval
 import (
 	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
+	"maps"
+	"slices"
 )
 
 func builtinAttrNames(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -90,11 +92,12 @@ func (ev *Evaluator) position(p *parser.Pos) *Value {
 	})
 }
 
-// set makes an attribute set.
+// set makes an attribute set. Names that are new get their age in the order of
+// the alphabet.
 func (ev *Evaluator) set(attrs map[string]*Value) *Value {
 	out := Attrs(false)
-	for name, v := range attrs {
-		b := binding(v, nil)
+	for _, name := range slices.Sorted(maps.Keys(attrs)) {
+		b := binding(attrs[name], nil)
 		out.Attrs.Binds[ev.Intern.Intern(name)] = &b
 	}
 	return out
@@ -298,7 +301,7 @@ func builtinGroupBy(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 	if err != nil {
 		return nil, err
 	}
-	groups := map[string][]*Value{}
+	groups := map[data.Symbol][]*Value{}
 	for _, el := range list {
 		key, err := ev.call(f, pos, el)
 		if err != nil {
@@ -308,11 +311,12 @@ func builtinGroupBy(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error
 		if err != nil {
 			return nil, err
 		}
-		groups[name] = append(groups[name], el)
+		sym := ev.Intern.Intern(name)
+		groups[sym] = append(groups[sym], el)
 	}
-	out := make(map[string]*Value, len(groups))
-	for name, elems := range groups {
-		out[name] = List(elems...)
+	out := Attrs(false)
+	for sym, elems := range groups {
+		out.Attrs.Binds[sym] = &AttrBinding{Value: List(elems...)}
 	}
-	return ev.set(out), nil
+	return out, nil
 }

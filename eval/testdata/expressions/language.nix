@@ -560,3 +560,12 @@ builtins.zipAttrsWith (n: v: throw n) [ { zb = 1; } { za = 1; } ] == { za = 1; z
 builtins.toXML { zb = throw "zb"; za = throw "za"; }
 builtins.toJSON { zb = throw "zb"; za = throw "za"; }
 assert { zb = 1; za = 1; } == { zb = 2; za = 2; }; 1
+{ b = throw "A"; c = 1; } == { b = 1; name = 1; }
+{ kk = 1; x = throw "A"; } == { x = 1; key = throw "B"; }
+{ x = throw "A"; kk = 1; } == { x = 1; key = 2; }
+builtins.mapAttrs (n: v: throw n) (builtins.groupBy (n: "p" + toString n) [ 5 3 1 6 2 4 ])
+builtins.mapAttrs (n: v: throw n) (builtins.readDir DIR)
+let outputOf = x: x; toFile = outputOf; in [ outputOf ] == [ toFile ]
+let toFile = x: x; outputOf = toFile; in [ outputOf ] == [ toFile ]
+let a = { name = { inherit a; zz = throw "N"; }; zz = throw "K"; }; in a
+let u = with { }; ((p5 > p4) p3); in { p5 = throw "p5"; p4 = throw "p4"; p3 = throw "p3"; }

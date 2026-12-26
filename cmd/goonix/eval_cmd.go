@@ -68,7 +68,11 @@ func cmdEval(args []string) error {
 					return err
 				}
 			}
-			fmt.Println(ev.PrintValue(v))
+			s, err := ev.PrintValue(v)
+			if err != nil {
+				return err
+			}
+			fmt.Println(s)
 		}
 		return nil
 	})

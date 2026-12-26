@@ -59,12 +59,13 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 		if len(a.Attrs.Binds) != len(b.Attrs.Binds) {
 			return false, nil
 		}
-		for _, sym := range sortedSyms(a.Attrs) {
-			other := b.Attrs.Binds[sym]
-			if other == nil {
+		// The first name that differs ends it, before the values after it.
+		symsB := sortedSyms(b.Attrs)
+		for i, sym := range sortedSyms(a.Attrs) {
+			if symsB[i] != sym {
 				return false, nil
 			}
-			if eq, err := ev.equalElems(a.Attrs.Binds[sym].unforced(), other.unforced()); err != nil || !eq {
+			if eq, err := ev.equalElems(a.Attrs.Binds[sym].unforced(), b.Attrs.Binds[sym].unforced()); err != nil || !eq {
 				return false, err
 			}
 		}
@@ -76,6 +77,10 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 // equalElems compares two elements or attributes. If they are the same value in
 // memory they are equal, even if it is a function or fails when looked into.
 func (ev *Evaluator) equalElems(a, b *Value) (bool, error) {
+	if err := ev.nest(); err != nil {
+		return false, err
+	}
+	defer ev.unnest()
 	a, err := ev.forceValue(a)
 	if err != nil {
 		return false, err

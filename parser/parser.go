@@ -24,9 +24,15 @@ import (
 	"strings"
 )
 
+// Feature is syntax that Nix has behind an experimental feature of that name.
+type Feature string
+
+// PipeOperators are the operators <| and |>, which call functions.
+const PipeOperators Feature = "pipe-operators"
+
 // ParseString parses a Nix expression from source text. Its relative paths
 // start at the current directory.
-func ParseString(src string) (Expr, error) {
+func ParseString(src string, features ...Feature) (Expr, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -35,7 +41,7 @@ func ParseString(src string) (Expr, error) {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, err
 	}
-	return parse(newSource(stringFile, src), dir)
+	return parse(newSource(stringFile, src), dir, features)
 }
 
 // Error says what is wrong with the text at a position.
@@ -51,7 +57,7 @@ func errorAt(pos Pos, format string, args ...any) error {
 }
 
 // ParseFile parses a Nix expression from a file.
-func ParseFile(path string) (Expr, error) {
+func ParseFile(path string, features ...Feature) (Expr, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -60,16 +66,17 @@ func ParseFile(path string) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseSource(abs, string(src))
+	return ParseSource(abs, string(src), features...)
 }
 
 // ParseSource parses text as if it were the file with the absolute path file.
-func ParseSource(file, text string) (Expr, error) {
-	return parse(newSource(file, text), filepath.Dir(file))
+func ParseSource(file, text string, features ...Feature) (Expr, error) {
+	return parse(newSource(file, text), filepath.Dir(file), features)
 }
 
 // parse parses src, whose relative paths start at dir.
-func parse(src *source, dir string) (Expr, error) {
+func parse(src *source, dir string, features []Feature) (Expr, error) {
+	src.pipes = slices.Contains(features, PipeOperators)
 	tokens, lexErr := lex(src)
 	p := &parser{source: src, dir: dir, tokens: tokens, lexErr: lexErr}
 	expr, err := p.parseExpr()
@@ -204,7 +211,56 @@ func (p *parser) parseExpr() (Expr, error) {
 		}
 		return &If{P: pos, Cond: cond, Then: then, Else: els}, nil
 	}
-	return p.parseOp(precImpl)
+	return p.parsePipes()
+}
+
+// parsePipes parses a |> f |> g, which is g (f a), or g <| f <| a. They do not
+// mix.
+func (p *parser) parsePipes() (Expr, error) {
+	left, err := p.parseOp(precImpl)
+	if err != nil {
+		return nil, err
+	}
+	if p.is(tokPipeFrom) {
+		return p.parsePipeFrom(left)
+	}
+	for p.is(tokPipeInto) {
+		pos := p.here()
+		p.advance()
+		f, err := nested(p, 2, func() (Expr, error) { return p.parseOp(precImpl) })
+		if err != nil {
+			return nil, err
+		}
+		left = addArg(pos, f, left)
+	}
+	return left, nil
+}
+
+// parsePipeFrom parses the <| after f and what follows it.
+func (p *parser) parsePipeFrom(f Expr) (Expr, error) {
+	pos := p.here()
+	p.advance()
+	arg, err := nested(p, 2, func() (Expr, error) {
+		arg, err := p.parseOp(precImpl)
+		if err == nil && p.is(tokPipeFrom) {
+			return p.parsePipeFrom(arg)
+		}
+		return arg, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return addArg(pos, f, arg), nil
+}
+
+// addArg calls f with arg. As in Nix, the argument joins a call that is already
+// there, even one that an operator made: (a - b) c is __sub a b c.
+func addArg(pos Pos, f, arg Expr) Expr {
+	if call, ok := f.(*Call); ok {
+		call.Args = append(call.Args, arg)
+		return call
+	}
+	return &Call{P: pos, Fun: f, Args: []Expr{arg}}
 }
 
 // parsePair parses two expressions with sep between them, after a keyword.
@@ -509,13 +565,7 @@ func (p *parser) parseApply() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		// As in Nix, an argument joins a call that is already there, even
-		// one that an operator made: (a - b) c is __sub a b c.
-		if call, ok := left.(*Call); ok {
-			call.Args = append(call.Args, arg)
-		} else {
-			left = &Call{P: pos, Fun: left, Args: []Expr{arg}}
-		}
+		left = addArg(pos, left, arg)
 	}
 	return left, nil
 }

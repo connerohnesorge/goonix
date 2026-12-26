@@ -119,7 +119,13 @@ func cmdBuild(args []string) error {
 		if err != nil {
 			return err
 		}
-		if output != "" && drv.Outputs[output] == nil {
+		if output == "" { // of a .drv file
+			output = "out"
+			if name, ok := drv.Env["outputName"]; ok {
+				output = name
+			}
+		}
+		if drv.Outputs[output] == nil {
 			return fmt.Errorf("derivation '%s' does not have an output named '%s'", drvPath, output)
 		}
 		if !targeted[drvPath] {
@@ -179,7 +185,7 @@ type buildStore struct {
 	store   *local.Store
 	builder *builder.Builder
 	ev      *eval.Evaluator
-	written map[string]bool // derivations that are in the store
+	written map[string]bool // the derivations and sources that WriteDerivation has seen
 }
 
 func (s *buildStore) IsValid(p string) (bool, error) { return s.store.HasPath(p) }
@@ -187,13 +193,7 @@ func (s *buildStore) IsValid(p string) (bool, error) { return s.store.HasPath(p)
 // WriteDerivation writes a derivation and all that it needs into the store. One
 // that this evaluation did not make has to be there.
 func (s *buildStore) WriteDerivation(drvPath string) error {
-	if s.written[drvPath] {
-		return nil
-	}
-	for _, p := range s.ev.DerivationClosure(drvPath) {
-		if s.written[p] {
-			continue
-		}
+	for _, p := range s.ev.DerivationClosure(drvPath, s.written) {
 		drv, err := s.ev.Derivation(p)
 		if err != nil {
 			return err
@@ -205,7 +205,6 @@ func (s *buildStore) WriteDerivation(drvPath string) error {
 		if err := s.store.WriteDerivation(aterm, p); err != nil {
 			return err
 		}
-		s.written[p] = true
 	}
 	return nil
 }

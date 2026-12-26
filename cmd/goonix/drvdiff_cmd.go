@@ -42,7 +42,7 @@ func cmdDerivationShow(args []string) error {
 			if err != nil {
 				return err
 			}
-			return showDerivations(ev.DerivationClosure(drvPath), func(p string) (*gonixdrv.Derivation, error) {
+			return showDerivations(ev.DerivationClosure(drvPath, map[string]bool{}), func(p string) (*gonixdrv.Derivation, error) {
 				if d, ok := ev.RegisteredDerivation(p); ok {
 					return d, nil
 				}

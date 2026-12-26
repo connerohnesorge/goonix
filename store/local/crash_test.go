@@ -3,6 +3,7 @@ package local
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,7 +41,7 @@ func crashWork(root, src string, started func()) error {
 			return err
 		}
 		p := fmt.Sprintf("/nix/store/%032d-nar", i)
-		if err := st.ImportPath(PathInfo{Path: p, PathMeta: PathMeta{NarHash: hash, NarSize: size}}, &nar); err != nil {
+		if err := st.ImportPath(context.Background(), PathInfo{Path: p, PathMeta: PathMeta{NarHash: hash, NarSize: size}}, &nar, nil); err != nil {
 			return err
 		}
 	}

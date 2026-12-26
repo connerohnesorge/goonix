@@ -131,9 +131,9 @@ func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) 
 }
 
 // takeDrvFiles applies the two rules that only nix-build has. The files that are
-// derivations in the store, such as /nix/store/<hash>-name.drv or that with
-// !output behind it, are not evaluated: it takes them out of a and returns them.
-// And with - no file counts.
+// derivations in the store, or links to them, are not evaluated: it takes them
+// out of a and returns their paths, which may end in !output. And with - no file
+// counts.
 func (a *exprArgs) takeDrvFiles() []string {
 	if a.stdin {
 		a.files = nil
@@ -143,8 +143,7 @@ func (a *exprArgs) takeDrvFiles() []string {
 	}
 	var drvs, others []string
 	for _, file := range a.files {
-		drvPath, output, hasOutput := strings.Cut(file, "!")
-		drvPath = path.Clean(drvPath)
+		drvPath, output, hasOutput := strings.Cut(linkTarget(file), "!")
 		_, err := store.Config{}.ParseAbsolute(drvPath)
 		if err != nil || !strings.HasSuffix(drvPath, ".drv") {
 			others = append(others, file)
@@ -157,6 +156,22 @@ func (a *exprArgs) takeDrvFiles() []string {
 	}
 	a.files = others
 	return drvs
+}
+
+// linkTarget makes a path absolute and follows its symlinks. A path in the store
+// stays as it is: with --store it is somewhere else on the disk.
+func linkTarget(file string) string {
+	if clean := path.Clean(file); strings.HasPrefix(clean, store.DefaultStoreDir+"/") {
+		return clean
+	}
+	abs, err := eval.AbsPath(file)
+	if err != nil {
+		return file
+	}
+	if target, err := filepath.EvalSymlinks(abs); err == nil {
+		return target
+	}
+	return abs
 }
 
 // splitShortFlags splits the first of args if it is several flags in one: -EA
@@ -215,7 +230,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 		if arg.str {
 			values[name] = eval.Str(arg.value, parser.Pos{})
 		} else {
-			e, err := parser.ParseString(arg.value)
+			e, err := ev.ParseString(arg.value)
 			if err != nil {
 				return err
 			}
@@ -268,7 +283,7 @@ func (a *exprArgs) each(ev *eval.Evaluator, f func(auto, v *eval.Value) error) e
 }
 
 func evalSource(ev *eval.Evaluator, src string) (*eval.Value, error) {
-	e, err := parser.ParseString(src)
+	e, err := ev.ParseString(src)
 	if err != nil {
 		return nil, err
 	}
