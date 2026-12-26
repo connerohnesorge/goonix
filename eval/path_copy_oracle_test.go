@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
 )
 
@@ -165,7 +166,7 @@ func compareWithNix(t *testing.T, lay oracle.Layout, expr string) {
 	t.Helper()
 	expr = "builtins.toJSON (" + expr + ")"
 	want, nixErr := lay.EvalExprAllowError(t, expr)
-	got, err := goEvalString(t, expr)
+	got, err := goEvalStringWith(t, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}, expr)
 	switch {
 	case (nixErr != nil) != (err != nil):
 		t.Errorf("%s\n nix    %q, error %v\n goonix %q, error %v", expr, want, nixErr, got, err)

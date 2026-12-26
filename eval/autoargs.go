@@ -6,6 +6,7 @@ package eval
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -25,15 +26,11 @@ func (ev *Evaluator) LazyExpr(e parser.Expr) *Value {
 
 // EvalFile evaluates a file, or the default.nix of a directory.
 func (ev *Evaluator) EvalFile(path string) (*Value, error) {
-	path = resolveImportPath(path)
-	if _, err := ev.Effects.Stat(path); err != nil {
-		return nil, fmt.Errorf("path '%s' does not exist", path)
-	}
-	v, err := ev.importModule(path)
+	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	return ev.forceValue(v)
+	return ev.importFile(path)
 }
 
 // AttrsOf returns an attribute set of values.
@@ -62,19 +59,19 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		called, err := ev.applyCallable(functor, fv, parser.Pos{})
+		called, err := ev.call(functor, parser.Pos{}, fv)
 		if err != nil {
 			return nil, err
 		}
 		return ev.AutoCall(args, called)
 	}
-	if fv.Kind != VKLambda || fv.Lambda.Formals == nil {
+	if fv.Kind != VKLambda || fv.Lambda.Expr.Formals == nil {
 		return fv, nil
 	}
 	passed := args
-	if !fv.Lambda.Formals.Ellipsis {
+	if !fv.Lambda.Expr.Formals.Ellipsis {
 		passed = Attrs(false)
-		for _, f := range fv.Lambda.Formals.Params {
+		for _, f := range fv.Lambda.Expr.Formals.Params {
 			sym := ev.Intern.Intern(f.Name)
 			if b, ok := args.Attrs.Binds[sym]; ok {
 				passed.Attrs.Binds[sym] = b
@@ -83,7 +80,7 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 			}
 		}
 	}
-	called, err := ev.applyCallable(fv, passed, parser.Pos{})
+	called, err := ev.call(fv, parser.Pos{}, passed)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +89,7 @@ func (ev *Evaluator) AutoCall(args, v *Value) (*Value, error) {
 
 // SelectPath is Nix's findAlongAttrPath: it follows a selection path such as
 // python3Packages.numpy or tests.0 from v, and calls the functions on the way
-// with args. The value it returns is evaluated but not called.
+// with args. It returns a copy of the value, evaluated but not called.
 func (ev *Evaluator) SelectPath(args, v *Value, path string) (*Value, error) {
 	tokens, err := splitSelectionPath(path)
 	if err != nil {
@@ -128,7 +125,10 @@ func (ev *Evaluator) SelectPath(args, v *Value, path string) (*Value, error) {
 			return nil, err
 		}
 	}
-	return ev.forceValue(v)
+	if v, err = ev.forceValue(v); err != nil {
+		return nil, err
+	}
+	return ownCell(v), nil
 }
 
 // splitSelectionPath splits at dots outside double quotes. As in Nix, an

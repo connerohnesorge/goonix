@@ -39,6 +39,10 @@ func scanStubSources(t *testing.T, dir string) {
 			if strings.Contains(line, "cannot show unsupported input") {
 				continue
 			}
+			// Nix's errors for an argument or a file it does not know.
+			if strings.Contains(line, "unsupported argument") || strings.Contains(line, "has an unsupported type") {
+				continue
+			}
 			// The parser fallthrough keeps its honest message. The comment is the exemption.
 			if strings.Contains(line, "stub-scan: exempt") {
 				continue

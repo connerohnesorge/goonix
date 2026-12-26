@@ -14,6 +14,18 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
+func builtinFromTOML(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
+	text, err := ev.forceString(args[0], pos)
+	if err != nil {
+		return nil, err
+	}
+	v, err := parseTOMLDocument(ev, text)
+	if err != nil {
+		return nil, evalErr(pos, "while parsing TOML: %v", err)
+	}
+	return v, nil
+}
+
 func parseTOMLDocument(ev *Evaluator, src string) (*Value, error) {
 	var p unstable.Parser
 	p.Reset([]byte(src))

@@ -17,7 +17,10 @@ package eval
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"unicode/utf8"
+
+	"github.com/connerohnesorge/goonix/parser"
 )
 
 // marshalNixJSON encodes v the way Nix writes JSON (builtins.toJSON and
@@ -60,17 +63,38 @@ func marshalNixJSON(v any) ([]byte, error) {
 	return out, nil
 }
 
-// invalidUTF8 returns the index of the first byte that is not valid UTF-8, or
-// -1. Nix's JSON writer refuses such strings.
-func invalidUTF8(s string) int {
-	if utf8.ValidString(s) {
-		return -1
-	}
-	for i := 0; ; {
+// invalidUTF8 returns the index of the first byte that valid UTF-8 cannot have
+// there. It is false if s has none, but only ends too early.
+func invalidUTF8(s string) (int, bool) {
+	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			return i
+		if r != utf8.RuneError || size > 1 {
+			i += size
+			continue
 		}
-		i += size
+		for end := i + 1; end <= len(s); end++ {
+			if utf8.FullRuneInString(s[i:end]) {
+				return end - 1, true
+			}
+		}
+		break
 	}
+	return 0, false
+}
+
+// invalidUTF8Error is the error of Nix's JSON writer for a string that is not
+// valid UTF-8.
+func invalidUTF8Error(s string) error {
+	if i, ok := invalidUTF8(s); ok {
+		return fmt.Errorf("[json.exception.type_error.316] invalid UTF-8 byte at index %d: 0x%02X", i, s[i])
+	}
+	return fmt.Errorf("[json.exception.type_error.316] incomplete UTF-8 string; last byte: 0x%02X", s[len(s)-1])
+}
+
+func builtinToJSON(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
+	s, ctx, err := ev.printJSON(args[0], true)
+	if err != nil {
+		return nil, err
+	}
+	return StrWithContext(s, ctx, pos), nil
 }

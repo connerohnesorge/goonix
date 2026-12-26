@@ -65,34 +65,6 @@ func cmdBuild(args []string) error {
 		placed[p] = true
 		return nil
 	}
-	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place}))
-	if err != nil {
-		return err
-	}
-	var fv *eval.Value
-	err = a.each(ev, func(auto, v *eval.Value) error {
-		var err error
-		fv, err = ev.AutoCall(auto, v)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		drvPath, err = eval.ForceDerivationAttrs(ev, fv)
-		if err != nil {
-			return err
-		}
-	}
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
-	}
-	if err := writeRegisteredDrvClosure(st, ev, drvPath, map[string]bool{}); err != nil {
-		return err
-	}
-
 	subCfg := substituter.Config{CacheURL: substituterURL}
 	for _, k := range trustedKeys {
 		pk, err := signature.ParsePublicKey(k)
@@ -120,7 +92,30 @@ func cmdBuild(args []string) error {
 			return store.ReadDerivation(f)
 		},
 	}
-	if err := b.BuildRealisation(drvPath); err != nil {
+	target := &buildStore{store: st, builder: b, written: map[string]bool{}}
+	ev, err = a.configure(eval.NewEvaluator().WithEffects(eval.ChrootIOEffects{PhysRoot: physRoot, Place: place, Store: target}))
+	if err != nil {
+		return err
+	}
+	target.ev = ev
+	var fv *eval.Value
+	err = a.each(ev, func(auto, v *eval.Value) error {
+		var err error
+		fv, err = ev.AutoCall(auto, v)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
+	if err != nil {
+		return err
+	}
+	gd, err := ev.Derivation(drvPath)
+	if err != nil {
+		return err
+	}
+	if err := target.Build(drvPath); err != nil {
 		return err
 	}
 	outPaths, err := store.LogicalOutputPaths(gd)
@@ -144,14 +139,36 @@ func cmdBuild(args []string) error {
 	return nil
 }
 
+// buildStore is the store that goonix build evaluates with. What an evaluation
+// reads from the output of a derivation is built first.
+type buildStore struct {
+	store   *local.Store
+	builder *builder.Builder
+	ev      *eval.Evaluator
+	written map[string]bool // derivations that are in the store
+}
+
+func (s *buildStore) IsValid(p string) (bool, error) { return s.store.HasPath(p) }
+
+func (s *buildStore) WriteDerivation(drvPath string) error {
+	return writeRegisteredDrvClosure(s.store, s.ev, drvPath, s.written)
+}
+
+func (s *buildStore) Build(drvPath string) error {
+	if err := s.WriteDerivation(drvPath); err != nil {
+		return err
+	}
+	return s.builder.BuildRealisation(drvPath)
+}
+
 func writeRegisteredDrvClosure(st *local.Store, ev *eval.Evaluator, drvPath string, seen map[string]bool) error {
 	if seen[drvPath] {
 		return nil
 	}
 	seen[drvPath] = true
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return fmt.Errorf("derivation %s was not registered during eval", drvPath)
+	gd, err := ev.Derivation(drvPath)
+	if err != nil {
+		return err
 	}
 	for dep := range gd.InputDerivations {
 		if err := writeRegisteredDrvClosure(st, ev, dep, seen); err != nil {

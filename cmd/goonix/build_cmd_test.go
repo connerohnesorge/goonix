@@ -98,7 +98,7 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	if !strings.Contains(string(body), "\\n") || !strings.Contains(string(body), "\\\"") {
 		t.Fatalf("drv on disk is not ATerm-escaped:\n%s", body)
 	}
-	got, err := store.DrvPathFromATermBytes(store.Config{}, body)
+	got, err := store.DrvPathFromATermBytes(store.Config{}, "quoted", body)
 	if err != nil {
 		t.Fatal(err)
 	}

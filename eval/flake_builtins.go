@@ -485,13 +485,7 @@ func flakeRefAttrs(ev *Evaluator, f flakeRef, pos parser.Pos) *Value {
 }
 
 func builtinParseFlakeRef(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := ev.requireExperimental(pos, "flakes"); err != nil {
-		return nil, err
-	}
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
-	ref, err := ev.forceString(args[0])
+	ref, err := ev.forceString(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -503,18 +497,9 @@ func builtinParseFlakeRef(ev *Evaluator, pos parser.Pos, args []*Value) (*Value,
 }
 
 func builtinFlakeRefToString(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := ev.requireExperimental(pos, "flakes"); err != nil {
-		return nil, err
-	}
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
-	set, err := ev.forceValue(args[0])
+	set, err := ev.forceAttrs(args[0], pos)
 	if err != nil {
 		return nil, err
-	}
-	if set.Kind != VKAttrs {
-		return nil, evalErr(pos, "expected a set but found a %s", valueKindName(set.Kind))
 	}
 	typ, err := getAttrString(ev, set, "type")
 	if err != nil {
@@ -599,13 +584,7 @@ func builtinFlakeRefToString(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 }
 
 func builtinGetFlake(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := ev.requireExperimental(pos, "flakes"); err != nil {
-		return nil, err
-	}
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
-	ref, err := ev.forceString(args[0])
+	ref, err := ev.forceString(args[0], pos)
 	if err != nil {
 		return nil, err
 	}
@@ -636,11 +615,8 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 		}
 		return nil, err
 	}
-	mod, err := ev.importModule(flakeNix)
+	mod, err := ev.importFile(flakeNix)
 	if err != nil {
-		return nil, err
-	}
-	if mod, err = ev.forceValue(mod); err != nil {
 		return nil, err
 	}
 	if mod.Kind != VKAttrs {
@@ -676,11 +652,8 @@ func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*
 	arg := Attrs(false)
 	lazySelf := &Thunk{pos: pos, locked: true}
 	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Thunk: lazySelf}
-	outputs, err := ev.applyCall(outputsVal, arg, pos)
+	outputs, err := ev.call(outputsVal, pos, arg)
 	if err != nil {
-		return nil, err
-	}
-	if outputs, err = ev.forceValue(outputs); err != nil {
 		return nil, err
 	}
 	if outputs.Kind != VKAttrs {
@@ -702,11 +675,8 @@ func attrValue(ev *Evaluator, set *Value, name string) (*Value, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
-	if b.Thunk != nil {
-		v, err := ev.forceThunk(b.Thunk)
-		return v, true, err
-	}
-	return b.Value, true, nil
+	v, err := ev.attrBindingValue(b)
+	return v, true, err
 }
 
 func narSRI(dir string) (string, error) {

@@ -108,7 +108,7 @@ in { g = (builtins.tryEval pkgs.gccStdenv).success; s = (builtins.tryEval pkgs.s
 	fv, _ := ev.forceValue(v)
 	for sym, b := range fv.Attrs.Binds {
 		name := ev.Intern.Lookup(sym)
-		val, _ := ev.forceValue(b.Value)
+		val, _ := ev.attrBindingValue(b)
 		t.Logf("%s=%v", name, val.Bool)
 	}
 }

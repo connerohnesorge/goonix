@@ -85,7 +85,7 @@ func assertDrvClosure(t *testing.T, dir string, cfg store.Config) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := store.DrvPathFromATermBytes(cfg, body)
+		got, err := store.DrvPathFromATermBytes(cfg, strings.TrimSuffix(base[33:], ".drv"), body)
 		if err != nil {
 			t.Fatal(err)
 		}

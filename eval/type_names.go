@@ -57,12 +57,21 @@ func nixShowType(v *Value) string {
 	case VKAttrs:
 		return "a set"
 	case VKBuiltin:
-		return "a built-in function"
+		return fmt.Sprintf("the built-in function '%s'", v.Builtin.Name)
 	case VKPartialBuiltin:
-		return "a partially applied built-in function"
+		return fmt.Sprintf("the partially applied built-in function '%s'", v.Partial.B.Name)
 	case VKLambda:
 		return "a function"
 	default:
 		return valueKindName(v.Kind)
 	}
+}
+
+// typeName is what builtins.typeOf returns for an evaluated value.
+func typeName(v *Value) string {
+	switch v.Kind {
+	case VKLambda, VKBuiltin, VKPartialBuiltin:
+		return "lambda"
+	}
+	return valueKindName(v.Kind)
 }
