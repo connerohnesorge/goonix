@@ -38,7 +38,6 @@ eval-fail-using-set-as-attr-name message is about coercion and not about the typ
 eval-okay-attrs6 __overrides is not supported
 eval-okay-context-introspection addDrvOutputDependencies takes two arguments
 eval-okay-convertHash no warning about base32
-eval-okay-curpos __curPos is a string
 eval-okay-inherit-from __overrides is not supported
 eval-okay-overrides __overrides is not supported
 eval-okay-path path refuses a sha256 without its algorithm

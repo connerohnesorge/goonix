@@ -27,8 +27,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
-| Language | 152 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
-| `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
+| Language | 159 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
+| `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
+| Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
 | Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
@@ -88,5 +89,11 @@ Every pull request runs:
 | `ladder` | The full suite next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt` |
 | `nix-2-35` | A few comparisons with Nix 2.35.1. May fail |
 
-The nightly run compares every package's `.drv` path with Nix, and fuzzes the
-parser, the `.drv` reader and the archive reader for ten minutes each.
+The nightly run compares every package's `.drv` path with Nix, apart from the
+package sets for other platforms, the Python versions that nixpkgs does not
+recurse into, and the NixOS tests. It also fuzzes the parser, the `.drv` reader
+and the archive reader for ten minutes each.
+
+The `lint`, `race` and nightly jobs and the coverage floor are not in
+`.github/workflows` yet. Until they are, they are run by hand. All packages were
+last compared on 2026-12-26.

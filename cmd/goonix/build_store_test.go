@@ -315,6 +315,11 @@ func TestBuildUnpackRefusals(t *testing.T) {
 	if err := os.Symlink(archive, link); err != nil {
 		t.Fatal(err)
 	}
+	// Evaluation stores what a link points to, so the link itself is added here.
+	storedLink, err := r.open().AddToStore(link, "link.tar")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	unpack := func(name, srcs, extra string) string {
 		return `derivation { name = "` + name + `"; system = "builtin"; builder = "builtin:unpack"; srcs = ` + srcs + `; ` + extra + ` }`
@@ -324,7 +329,7 @@ func TestBuildUnpackRefusals(t *testing.T) {
 		{"wrong hash", unpack("bad-hash", `"${`+archive+`}"`, `outputHashMode = "recursive"; outputHashAlgo = "sha256"; outputHash = "`+zeroSHA256+`";`), "hash mismatch"},
 		{"two outputs", unpack("two-outs", `"${`+archive+`}"`, `outputs = [ "out" "dev" ];`), "only the output 'out'"},
 		{"undeclared source", unpack("undeclared", `builtins.unsafeDiscardStringContext "${`+archive+`}"`, ""), "not an input"},
-		{"symlink source", unpack("symlink", `"${`+link+`}"`, ""), "not a regular file"},
+		{"symlink source", unpack("symlink", `builtins.storePath "`+storedLink+`"`, ""), "not a regular file"},
 		{"link to its own directory", unpack("loop", `"${`+loop+`}"`, ""), "contains it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

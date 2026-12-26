@@ -371,7 +371,7 @@ func builtinUnsafeDiscardOutputDependency(ev *Evaluator, pos parser.Pos, args []
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	sv, err := ev.coerceToString(args[0], CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: false})
+	sv, err := ev.coerceToString(args[0], CoerceContext{Mode: CoerceString, Pos: pos, CopyPaths: true})
 	if err != nil {
 		return nil, err
 	}
