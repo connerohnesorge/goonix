@@ -745,6 +745,10 @@ func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, out
 	infos := make(map[string]builtOutput, len(missing))
 	for outName, logicalOut := range missing {
 		physOut := physOuts[outName]
+		if err := local.MakeReadOnly(physOut); err != nil {
+			removePhysOutputs(physOuts)
+			return err
+		}
 		refs, err := b.Store.ScanPathReferencesAmong(logicalOut, also)
 		if err != nil {
 			removePhysOutputs(physOuts)

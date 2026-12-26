@@ -8,23 +8,11 @@ package local
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/connerohnesorge/goonix/store"
 )
-
-// setStoreTime sets the modification time of path. A symlink keeps its own:
-// os.Chtimes changes what it points at.
-func setStoreTime(path string, fi fs.FileInfo) error {
-	if fi.Mode()&fs.ModeSymlink != 0 {
-		return nil
-	}
-	return os.Chtimes(path, time.Unix(1, 0), time.Unix(1, 0))
-}
 
 // checkEntryName refuses a NAR entry name Windows cannot hold as written:
 // reserved characters, device names, and names Windows would change by

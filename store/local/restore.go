@@ -179,16 +179,28 @@ func makeLink(l pendingLink) error {
 	return nil
 }
 
-// MakeReadOnly gives a store object the metadata Nix gives it: directories
-// are 0555, files 0555 when executable and 0444 otherwise, and everything was
-// last modified one second after the epoch.
+// MakeReadOnly gives a store object Nix's metadata: directories are 0555,
+// files 0555 when executable and 0444 otherwise, the modification time is one
+// second after the epoch, and there are no extended attributes. A builder can
+// see all of these on its inputs. It fails for anything but files, directories
+// and symlinks, which a NAR cannot hold. Links are not followed.
 func MakeReadOnly(path string) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return setStoreMetadata(path, fi)
+	}
+	mode := os.FileMode(0o444)
 	switch {
 	case fi.IsDir():
+		mode = 0o555
+		if fi.Mode().Perm()&0o500 != 0o500 {
+			if err := os.Chmod(path, 0o700); err != nil {
+				return err
+			}
+		}
 		entries, err := os.ReadDir(path)
 		if err != nil {
 			return err
@@ -198,23 +210,19 @@ func MakeReadOnly(path string) error {
 				return err
 			}
 		}
-		err = os.Chmod(path, 0o555)
-		if err != nil {
-			return err
-		}
-	case fi.Mode()&os.ModeSymlink != 0:
-		// chmod would follow it.
-	default:
-		// As in Nix, only the owner bit makes a file executable.
-		mode := os.FileMode(0o444)
-		if fi.Mode().Perm()&0o100 != 0 {
-			mode = 0o555
-		}
-		if err := os.Chmod(path, mode); err != nil {
-			return err
-		}
+	case !fi.Mode().IsRegular():
+		return fmt.Errorf("file '%s' has an unsupported type", path) // stub-scan: exempt (Nix's message for sockets, devices and fifos)
+	case fi.Mode().Perm()&0o100 != 0: // As in Nix, only the owner bit counts.
+		mode = 0o555
 	}
-	return setStoreTime(path, fi)
+	if err := setStoreMetadata(path, fi); err != nil {
+		return err
+	}
+	// The steps above may have changed the mode.
+	if fi, err = os.Lstat(path); err != nil || fi.Mode()&^os.ModeType == mode {
+		return err
+	}
+	return os.Chmod(path, mode)
 }
 
 // RestoreNAR unpacks the NAR in r at dest, which must not exist, and makes
