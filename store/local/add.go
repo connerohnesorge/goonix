@@ -49,7 +49,18 @@ func (s *Store) AddToStore(source, name string) (logicalPath string, err error) 
 		return "", err
 	}
 	return logicalPath, s.add(logicalPath, nil, func(phys string) error {
-		return store.CopyPathToStore(source, phys)
+		if err := store.CopyPathToStore(source, phys); err != nil {
+			return err
+		}
+		// The path was computed from an earlier read of the source.
+		copied, err := s.pathConfig().StorePathForFilesystemPath(phys, name)
+		if err != nil {
+			return err
+		}
+		if copied != logicalPath {
+			return errors.Join(fmt.Errorf("'%s' changed while it was being added to the store", source), RemoveStoreTree(phys))
+		}
+		return nil
 	})
 }
 
@@ -140,7 +151,8 @@ func (s *Store) ImportPath(info PathInfo, r io.Reader) error {
 	if ok, err := s.HasPath(info.Path); err != nil || ok {
 		return err
 	}
-	if err := RemoveStoreTree(phys); err != nil {
+	// What is there is not valid. It stays whole until it is gone.
+	if err := MoveStoreTree(phys, filepath.Join(tmpDir, "old")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if err := MoveStoreTree(tmp, phys); err != nil {

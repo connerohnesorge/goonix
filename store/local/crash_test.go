@@ -71,6 +71,12 @@ func TestKilledWriterLeavesNoPartialPath(t *testing.T) {
 			}
 		}
 	}
+	whole := t.TempDir()
+	t.Cleanup(func() { _ = RemoveStoreTree(whole) })
+	if err := crashWork(whole, src, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	want := objectHashes(t, whole)
 	root := t.TempDir()
 	t.Cleanup(func() { _ = RemoveStoreTree(root) })
 	killed := 0
@@ -93,6 +99,12 @@ func TestKilledWriterLeavesNoPartialPath(t *testing.T) {
 		}
 		_ = cmd.Wait()
 		checkValidPaths(t, root)
+		// An object that is not valid yet is all there too.
+		for name, hash := range objectHashes(t, root) {
+			if hash != want[name] {
+				t.Errorf("round %d left part of %s in the store", round, name)
+			}
+		}
 	}
 	if killed == 0 {
 		t.Error("no run was killed")
@@ -104,6 +116,28 @@ func TestKilledWriterLeavesNoPartialPath(t *testing.T) {
 	if n := checkValidPaths(t, root); n != 3*40 {
 		t.Errorf("%d valid paths, want %d", n, 3*40)
 	}
+}
+
+// objectHashes returns the NAR hash of each object in the store at root,
+// without the temporary directories.
+func objectHashes(t *testing.T, root string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(root, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		hash, _, err := NarHashAndSize(filepath.Join(root, "store", e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[e.Name()] = hash
+	}
+	return out
 }
 
 // checkValidPaths checks that every valid path in the store at root is all
@@ -130,4 +164,50 @@ func checkValidPaths(t *testing.T, root string) int {
 		}
 	}
 	return len(paths)
+}
+
+// A source that is edited while it is copied never becomes a valid path with
+// content that is not the path's.
+func TestAddToStoreOfChangingSource(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	write := func(b byte) {
+		if err := os.WriteFile(src, bytes.Repeat([]byte{b}, 1<<20), 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	write(0)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for b := byte(1); ; b++ {
+			select {
+			case <-stop:
+				return
+			default:
+				write(b)
+			}
+		}
+	}()
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for range 50 {
+		_, _ = st.AddToStore(src, "src") // may fail, with the source changing
+	}
+	close(stop)
+	<-stopped
+	paths, err := st.listValidPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if got, err := st.Config().StorePathForFilesystemPath(PhysicalPath(st.Root, p), "src"); err != nil || got != p {
+			t.Errorf("%s holds the content of %s (%v)", p, got, err)
+		}
+	}
+	if _, err := st.AddToStore(src, "src"); err != nil {
+		t.Errorf("adding a source that no longer changes: %v", err)
+	}
 }
