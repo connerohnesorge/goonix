@@ -418,7 +418,7 @@ func TestFetchAndPathBuiltinsMatchNix(t *testing.T) {
 		plainExpr,
 		`builtins.fetchurl { url = "file://` + filepath.Join(src, "keep") + `"; name = "keep"; sha256 = "` + flat + `"; }`,
 		`builtins.fetchTarball { url = "file://` + tgz + `"; sha256 = "` + sri + `"; name = "tarball-test"; }`,
-		`builtins.fetchGit { url = "file://` + repo + `"; rev = "` + rev + `"; name = "goonix-src"; }`,
+		`(builtins.fetchGit { url = "file://` + repo + `"; rev = "` + rev + `"; name = "goonix-src"; }).outPath`,
 		`(builtins.getFlake "path:` + flake + `").outPath`,
 		`builtins.toString ((builtins.getFlake "path:` + flake + `").outputs.testValue)`,
 		`builtins.toJSON (builtins.scopedImport { x = 9; } ` + nixPath(writeFile(t, "x + 1\n")) + `)`,

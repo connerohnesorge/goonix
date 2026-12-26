@@ -1,0 +1,314 @@
+{
+	"HEAD over HTTP": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"added": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-VGu9WeRA7TRsT1n9nhN/UYtqXCCd4nDRhRA0XMraAZ0=\",\"path\":\"/nix/store/y1g4kwlr9sffvvkqq2pcgwzzmk0f1mw0-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"allRefs": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"annotated tag": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"a183563d9e1567df68ce264b4d82ce0872baf6a0\",\"revCount\":2,\"shortRev\":\"a183563\",\"submodules\":false}"
+	},
+	"attribute of a wrong type": {
+		"error": "fetchTree argument 'ref' is a list while a string, Boolean or integer is expected"
+	},
+	"attributes and HEAD": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-nomQnUUV/0CFyxxDCvLLDhBllG3uKT+b0frdctKrpB0=\",\"path\":\"/nix/store/7550xsr3mj58a38s48m9z7av30jwxpby-source\",\"rev\":\"690353c0fd9490e8e1003bb7e0c87c3d0976b4fe\",\"revCount\":1,\"shortRev\":\"690353c\",\"submodules\":false}"
+	},
+	"attributes of a working tree": {
+		"value": "{\"dirtyRev\":\"690353c0fd9490e8e1003bb7e0c87c3d0976b4fe-dirty\",\"dirtyShortRev\":\"690353c-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-XXwsVe3zLjaT9JFbqxLamidBmyUkWdYLt2Qmzrskyes=\",\"path\":\"/nix/store/fy896w0gxm6jg8gfh20358y1rcd0iphd-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"bad URL": {
+		"error": "'http://a b' is not a valid URL"
+	},
+	"bad name": {
+		"error": "name 'a/b' contains illegal character '/'"
+	},
+	"bad ref": {
+		"error": "invalid Git branch/tag name 'a..b'"
+	},
+	"bad rev": {
+		"error": "hash 'abc' has wrong length for hash algorithm 'sha1'"
+	},
+	"branch": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-n7JpaTzHxMVgx2i1glMPCLXpGvdmhN665B+DpX7pwu0=\",\"path\":\"/nix/store/z7flsj80vnrixgcz9sk2qbxfwb80ssyh-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"changed submodule": {
+		"value": "{\"dirtyRev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9-dirty\",\"dirtyShortRev\":\"024fcc6-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-OjyBC/QSKgWyKwZLdoD9f3MU9IFDgzE8W4l8TYpAO8o=\",\"path\":\"/nix/store/x879q5kyxkxwshb6fjpyj2b6ljgl2mds-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":true}"
+	},
+	"changed submodule left out": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-jZEUA/0ZywGMAGzqIUdr2Kq6ryBGEJ0uCDmBxA5XT0w=\",\"path\":\"/nix/store/zmhmnnh8pbyxffkkg0qrlif0kilxfycn-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":false}"
+	},
+	"deleted": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-GsxrUcryP/NQGmTOwoKU6RnCDPWEP3WPiy5EEBvlJas=\",\"path\":\"/nix/store/wrbh100793l25lrsfkgpsh9n9as94g6b-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"detached": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-L4cKm28Zkljs4SimzhToLlZcPgZv4Kd+xHk8QRlfQFc=\",\"path\":\"/nix/store/gf3p28q8c8ypkr19yy1nbmxl6svkj4m3-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"detached bare repository": {
+		"error": "resolving Git reference '@FIRST@': revspec '@FIRST@' not found"
+	},
+	"directory replaced by a link": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-0f8Olz0ENBmtDIF6RYPKLbRe6rPJQk7IRC9wlHyYcEg=\",\"path\":\"/nix/store/vs8ac5kbsr8n4y10vm54dx989cfsy0zz-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"empty ref": {
+		"error": "invalid Git branch/tag name ''"
+	},
+	"empty repository": {
+		"value": "{\"lastModified\":0,\"lastModifiedDate\":\"19700101000000\",\"narHash\":\"sha256-pQpattmS9VmO3ZIQUFn66az8GSmB4IvYhTTCFn6SUmo=\",\"path\":\"/nix/store/0ccnxa25whszw7mgbgyzdm4nqc0zwnm8-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"escaped URL": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree URL": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree URL over HTTP": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-IH19leit5A66rkhvk3Rwj1ikmrWv9Z5BDhtvs/BAQtY=\",\"path\":\"/nix/store/xqqh4aqhv8jz5qsq0xwckpcxg4wcrpnk-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"fetchTree URL shallow": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree URL with a ref": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-6SArdZ8IuIU7z8nABxFmzrH9D/GpC244nFfE1rGhORU=\",\"path\":\"/nix/store/9l2ksriyjr5n0dzsfgrx8jbfbb558xnj-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"fetchTree URL with submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-3KvoYAXVwPjqC58f2wvUZ3pZo/zYvV/Hz+kp9NMDy5I=\",\"path\":\"/nix/store/irs23lbwnzmasdpb7vdasfqkx2pn4wgc-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":true}"
+	},
+	"fetchTree URL wrong narHash": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree exportIgnore": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree modified": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-PnFRDrN9KBqVSErVNH/2oc1aNblywvdAZg047CrtxyU=\",\"path\":\"/nix/store/647707gdw28gqax8xv8db6yc7lxacvj6-source\",\"submodules\":false}"
+	},
+	"fetchTree name": {
+		"error": "attribute 'name' isn’t supported in call to 'fetchTree'"
+	},
+	"fetchTree no type": {
+		"error": "attribute 'type' is missing in call to 'fetchTree'"
+	},
+	"fetchTree not shallow": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-6SArdZ8IuIU7z8nABxFmzrH9D/GpC244nFfE1rGhORU=\",\"path\":\"/nix/store/9l2ksriyjr5n0dzsfgrx8jbfbb558xnj-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"fetchTree rev": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-IH19leit5A66rkhvk3Rwj1ikmrWv9Z5BDhtvs/BAQtY=\",\"path\":\"/nix/store/xqqh4aqhv8jz5qsq0xwckpcxg4wcrpnk-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"fetchTree submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-3KvoYAXVwPjqC58f2wvUZ3pZo/zYvV/Hz+kp9NMDy5I=\",\"path\":\"/nix/store/irs23lbwnzmasdpb7vdasfqkx2pn4wgc-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"shortRev\":\"024fcc6\",\"submodules\":true}"
+	},
+	"fetchTree working tree": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"fetchTree wrong narHash": {
+		"error": "NAR hash mismatch in input 'git+file://@ROOT@/bare.git?rev=@FIRST@\u0026shallow=1', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-IH19leit5A66rkhvk3Rwj1ikmrWv9Z5BDhtvs/BAQtY='"
+	},
+	"filter program": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-EllZy7DLWB2+E0eFHWWANYlIq8JHM2PML8rYAFzkpaI=\",\"path\":\"/nix/store/ny7r5rjrygipasbrpa6kyfwc2jikaj7w-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"full branch name": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-n7JpaTzHxMVgx2i1glMPCLXpGvdmhN665B+DpX7pwu0=\",\"path\":\"/nix/store/z7flsj80vnrixgcz9sk2qbxfwb80ssyh-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"info/attributes": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-yI0nbkbZoJaCpEXDDeMpRQx6IsCWbvjJFkpkY5gOSZA=\",\"path\":\"/nix/store/dc1vxh2r1qkdzn2z14xpl3af187ncjzb-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"info/attributes and ref": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-EX6ExUhl421ykMrZ1SR8DPY+j66HagetAN8NMTUXnVA=\",\"path\":\"/nix/store/s91mpph5gbc7ihln7fd65jh21xynmavn-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"intent to add": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-oag326K7zj19zFJdU5EoibCTPNYlcSb3Vst3oeTLkiY=\",\"path\":\"/nix/store/c3604w9q05nspkm6b4jchqsr8yrcgyaj-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"list": {
+		"error": "cannot coerce a list to a string: [ ]"
+	},
+	"mode": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-Gf2r6KELnA3JaI1ABWR5zG2gcrDltt5g7Mgsd6QbIoc=\",\"path\":\"/nix/store/2mlbj4cyhlrqva6czgax7f941rv1qx70-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"modified": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-bZqVQjGLL0gSD6TxTK6cb144pcofWaM8xuC3OpjkUQM=\",\"path\":\"/nix/store/bnfb3qg3jmy065m5mdl98sivdir8rzv4-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"modified without exportIgnore": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-PnFRDrN9KBqVSErVNH/2oc1aNblywvdAZg047CrtxyU=\",\"path\":\"/nix/store/647707gdw28gqax8xv8db6yc7lxacvj6-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"name": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/ay339mzq70vrh5ailh2hv22bmd50imrq-my-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"narHash": {
+		"value": "{\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":0,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"no commits yet": {
+		"value": "{\"lastModified\":0,\"lastModifiedDate\":\"19700101000000\",\"narHash\":\"sha256-ZC9jnmoT/hJWt2mz/0FE9wqQ0718VSOdPlkpQKJXNLg=\",\"path\":\"/nix/store/57pmlkh2njpgdr5bgbbsxxiwdh5dp5w7-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"no exportIgnore": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-1Vi+P0KZE4k57CNZD0UyJ+H1kDu0xZYYebB9AiQmzhk=\",\"path\":\"/nix/store/pzvmm6k0bskdsq3fykva9xlkwxk9pia0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"no such directory": {
+		"error": "resolving Git reference 'master': revspec 'master' not found"
+	},
+	"no such ref": {
+		"error": "resolving Git reference 'nope': revspec 'nope' not found"
+	},
+	"no such rev": {
+		"error": "Cannot find Git revision '0123456789012345678901234567890123456789' in ref 'refs/heads/master' of repository 'file://@ROOT@/bare.git'! Please make sure that the rev exists on the ref you've specified or add allRefs = true; to fetchGit."
+	},
+	"no url": {
+		"error": "input attribute 'url' is missing"
+	},
+	"not a repository": {
+		"error": "resolving Git reference 'master': revspec 'master' not found"
+	},
+	"number for a string": {
+		"error": "input attribute 'ref' is not a string {\"exportIgnore\":true,\"ref\":1,\"type\":\"git\",\"url\":\"file://@ROOT@/bare.git\"}"
+	},
+	"option as a URL": {
+		"error": "file:// URL 'file://--upload-pack%3Dtouch' has unexpected authority '--upload-pack%3Dtouch'"
+	},
+	"option as a ref": {
+		"error": "resolving Git reference '--upload-pack=touch': revspec '--upload-pack=touch' not found"
+	},
+	"path": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"ref HEAD": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"replaced commit": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"replaced commit and ref": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"rev": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-p9xFgVGk/k2J56X2iUMUD6KeDIkvMuvlfE+FHjZKI0U=\",\"path\":\"/nix/store/0bjd0qbp2fl0vph5vmqj8v6kganjf28y-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"rev and allRefs": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-n7JpaTzHxMVgx2i1glMPCLXpGvdmhN665B+DpX7pwu0=\",\"path\":\"/nix/store/z7flsj80vnrixgcz9sk2qbxfwb80ssyh-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"rev in upper case": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-p9xFgVGk/k2J56X2iUMUD6KeDIkvMuvlfE+FHjZKI0U=\",\"path\":\"/nix/store/0bjd0qbp2fl0vph5vmqj8v6kganjf28y-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"rev of another branch": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-n7JpaTzHxMVgx2i1glMPCLXpGvdmhN665B+DpX7pwu0=\",\"path\":\"/nix/store/z7flsj80vnrixgcz9sk2qbxfwb80ssyh-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"rev over HTTP": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-n7JpaTzHxMVgx2i1glMPCLXpGvdmhN665B+DpX7pwu0=\",\"path\":\"/nix/store/z7flsj80vnrixgcz9sk2qbxfwb80ssyh-source\",\"rev\":\"15b2cc123b7bfbbcc115fd522d78d703b643b8a3\",\"revCount\":2,\"shortRev\":\"15b2cc1\",\"submodules\":false}"
+	},
+	"shallow": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":0,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"shallow bare repository": {
+		"error": "resolving Git reference 'refs/heads/master': revspec 'refs/heads/master' not found"
+	},
+	"shallow repository": {
+		"error": "'@ROOT@/shallow' is a shallow Git repository, but shallow repositories are only allowed when `shallow = true;` is specified"
+	},
+	"shallow repository allowed": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":0,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"shallow rev": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":0,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"shallow working tree": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-lJ18iHyxT0vn2aDcVSCi9ZzrVWrYny/achLXB9SyO0g=\",\"path\":\"/nix/store/9qmqpqs6kfv2lb0k7l40hajcwj99cp9v-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":1,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"short tag name": {
+		"error": "resolving Git reference 'v1': revspec 'v1' not found"
+	},
+	"sparse checkout": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-wqO0VhA1XcpowpwUBLefPvlD3mdbEkN+th7Wo38zIMM=\",\"path\":\"/nix/store/90a2y5flarz2j157r5lqsyvfzi1768c8-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"staged": {
+		"value": "{\"dirtyRev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532-dirty\",\"dirtyShortRev\":\"65de506-dirty\",\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-Dhv+WiIgfT6yp/CVmXAhuaYhYukEsuZNyQqfPoLZ7w8=\",\"path\":\"/nix/store/icd2sry8j3pplb6cq8l32wd9s4f0vvnw-source\",\"rev\":\"0000000000000000000000000000000000000000\",\"revCount\":0,\"shortRev\":\"0000000\",\"submodules\":false}"
+	},
+	"string": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"string for a Boolean": {
+		"error": "input attribute 'submodules' is not a Boolean"
+	},
+	"string without a scheme": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk=\",\"path\":\"/nix/store/bx253wrsyazgn6d8hwk80rwqvik1cqy0-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-3KvoYAXVwPjqC58f2wvUZ3pZo/zYvV/Hz+kp9NMDy5I=\",\"path\":\"/nix/store/irs23lbwnzmasdpb7vdasfqkx2pn4wgc-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":true}"
+	},
+	"submodules and exportIgnore": {
+		"error": "exportIgnore and submodules are not supported together yet"
+	},
+	"tag": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-p9xFgVGk/k2J56X2iUMUD6KeDIkvMuvlfE+FHjZKI0U=\",\"path\":\"/nix/store/0bjd0qbp2fl0vph5vmqj8v6kganjf28y-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"two submodules with one path": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-b9v82lOZxvK9bKI2DKtdYdHyXhdi2k8OB+11wM4N0jE=\",\"path\":\"/nix/store/h14bmxv1m2zvsqcnx1y84kqi9h6baxkk-source\",\"rev\":\"0baddc382f71141c11f2c045b0d190bc95b18066\",\"revCount\":2,\"shortRev\":\"0baddc3\",\"submodules\":true}"
+	},
+	"type given": {
+		"error": "unexpected attribute 'type'"
+	},
+	"unknown attribute": {
+		"error": "input attribute 'leaveDotGit' not supported by scheme 'git'"
+	},
+	"untracked": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-lJ18iHyxT0vn2aDcVSCi9ZzrVWrYny/achLXB9SyO0g=\",\"path\":\"/nix/store/9qmqpqs6kfv2lb0k7l40hajcwj99cp9v-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"verifyCommit": {
+		"error": "experimental Nix feature 'verified-fetches' is disabled; add '--extra-experimental-features verified-fetches' to enable it"
+	},
+	"without submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-H5CIzvWOPKiq81mR7nV+oJvDdGSHlDPvmLa0I1SADRo=\",\"path\":\"/nix/store/hs1q89p7yc86r4djrravf03jr0dl9dpj-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":false}"
+	},
+	"working tree": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"working tree and HEAD": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"working tree and ref": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"working tree and rev": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-JOW+EwrBffBSQBUnqK8jcomvI+w31/E5lTstPp7WaqU=\",\"path\":\"/nix/store/v1zv2iwfqvwg98qww8avfshfz5n1k2c5-source\",\"rev\":\"74dece15b934b25d0ec2c4e42113c1416535c001\",\"revCount\":1,\"shortRev\":\"74dece1\",\"submodules\":false}"
+	},
+	"working tree and submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-3KvoYAXVwPjqC58f2wvUZ3pZo/zYvV/Hz+kp9NMDy5I=\",\"path\":\"/nix/store/irs23lbwnzmasdpb7vdasfqkx2pn4wgc-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":true}"
+	},
+	"working tree as a path": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"65de506707639629b9b6d4e4c2b8b8ac180db532\",\"revCount\":2,\"shortRev\":\"65de506\",\"submodules\":false}"
+	},
+	"working tree without submodules": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-jZEUA/0ZywGMAGzqIUdr2Kq6ryBGEJ0uCDmBxA5XT0w=\",\"path\":\"/nix/store/zmhmnnh8pbyxffkkg0qrlif0kilxfycn-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":false}"
+	},
+	"working tree, no such ref": {
+		"error": "resolving Git reference 'nope': revspec 'nope' not found"
+	},
+	"working tree, no such rev": {
+		"error": "getting Git object '0123456789012345678901234567890123456789': object not found - no match for id (0123456789012345678901234567890123456789)"
+	},
+	"working tree, ref of a tag": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"a183563d9e1567df68ce264b4d82ce0872baf6a0\",\"revCount\":2,\"shortRev\":\"a183563\",\"submodules\":false}"
+	},
+	"working tree, rev of a tag": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-P3yCwvD1YnXxmRzlPMnDKgwwrpINOsOv4UQbeJDUymg=\",\"path\":\"/nix/store/v915pjr2sfsz0qk6kbnhz0r9js2jvy4j-source\",\"rev\":\"a183563d9e1567df68ce264b4d82ce0872baf6a0\",\"revCount\":2,\"shortRev\":\"a183563\",\"submodules\":false}"
+	},
+	"working tree, rev of a tree": {
+		"error": "peeling Git object '@TREE@': the git_object of id '@TREE@' can not be successfully peeled into a commit (git_object_t=1)."
+	},
+	"working tree, submodules of a rev": {
+		"value": "{\"lastModified\":1700000001,\"lastModifiedDate\":\"20231114221321\",\"narHash\":\"sha256-3KvoYAXVwPjqC58f2wvUZ3pZo/zYvV/Hz+kp9NMDy5I=\",\"path\":\"/nix/store/irs23lbwnzmasdpb7vdasfqkx2pn4wgc-source\",\"rev\":\"024fcc66e54eafe0b1372cb177a5af53c24f5fc9\",\"revCount\":1,\"shortRev\":\"024fcc6\",\"submodules\":true}"
+	},
+	"wrong lastModified": {
+		"error": "'lastModified' attribute mismatch in input 'git+file://@ROOT@/bare.git?exportIgnore=1\u0026ref=refs/heads/master\u0026rev=@HEAD@', expected 1"
+	},
+	"wrong narHash": {
+		"error": "NAR hash mismatch in input 'git+file://@ROOT@/bare.git?exportIgnore=1', expected 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' but got 'sha256-b9udqr+ipoz42giRO585b3I2inHhR6q7/qq0y8aLhHk='"
+	},
+	"wrong revCount": {
+		"error": "'revCount' attribute mismatch in input 'git+file://@ROOT@/bare.git?exportIgnore=1\u0026ref=refs/heads/master\u0026rev=@HEAD@', expected 7"
+	}
+}
