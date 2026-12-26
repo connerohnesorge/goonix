@@ -6,6 +6,9 @@ package builder
 
 import "github.com/connerohnesorge/goonix/internal/nixconf"
 
-type nixSettings = nixconf.Settings
+type nixSettings nixconf.Settings
 
-func loadNixSettings() (nixSettings, error) { return nixconf.Load() }
+func loadNixSettings() (nixSettings, error) {
+	s, err := nixconf.Load()
+	return nixSettings(s), err
+}
