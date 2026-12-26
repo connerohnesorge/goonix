@@ -56,9 +56,9 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 		return unpackErr("derivation must have only the output 'out'")
 	}
 	storeDir := b.Store.Config().LogicalStoreDir()
-	inputs := map[string]bool{}
-	for _, p := range b.closurePhys(d, outPaths) {
-		inputs[p] = true
+	inputs, err := b.inputClosure(d)
+	if err != nil {
+		return err
 	}
 	archives := make([]string, 0, len(srcs))
 	for _, s := range srcs {
@@ -66,7 +66,7 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 			return unpackErr("'srcs' entry is not a store path: %s", s)
 		}
 		archive := local.PhysicalPath(b.Store.Root, s)
-		if !inputs[archive] {
+		if _, ok := inputs[s]; !ok {
 			return unpackErr("'srcs' entry is not an input of the derivation: %s", s)
 		}
 		// Opening a symlink could read a file outside the store.
@@ -91,23 +91,7 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 			return unpackErr("%s", err)
 		}
 	}
-	if err := local.MakeReadOnly(phys); err != nil {
-		return err
-	}
-	if isFixedOutput(d) {
-		if err := checkFixedOutput(drvPath, d, outPath, phys); err != nil {
-			_ = local.RemoveStoreTree(phys)
-			return err
-		}
-	}
-	refs, err := b.Store.ScanPathReferences(outPath)
-	if err != nil {
-		return err
-	}
-	if err := b.Store.RecordDerivationOutput(drvPath, "out", outPath); err != nil {
-		return err
-	}
-	return b.registerBuilt(outPath, phys, refs)
+	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, map[string]string{"out": phys})
 }
 
 type unpacker struct {

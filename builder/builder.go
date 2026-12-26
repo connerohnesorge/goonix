@@ -10,12 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,10 +34,10 @@ import (
 	"github.com/connerohnesorge/goonix/substituter"
 )
 
-// errMountFallback signals that the /nix/store bind mount could not be set up.
-// runBuilder may rewrite paths only when AllowRelocated is set. A builder that
-// already ran and exited nonzero is not this error.
-var errMountFallback = fmt.Errorf("mount namespace unavailable")
+// errMountFallback signals that the sandbox could not be set up. runBuilder may
+// rewrite paths only when AllowRelocated is set. A builder that already ran and
+// exited nonzero is not this error.
+var errMountFallback = errors.New("mount namespace unavailable")
 
 // Loader loads derivations by store path.
 type Loader func(drvPath string) (*gonixdrv.Derivation, error)
@@ -50,7 +53,7 @@ type Config struct {
 	Substituter Substituter
 	// AllowRelocated permits physical-path rewriting when a /nix/store bind mount
 	// is unavailable. Default false: builds fail unless the builder runs with logical
-	// store paths under /nix/store (see execBuildCommandMount).
+	// store paths under /nix/store (see runSandboxed).
 	AllowRelocated bool
 }
 
@@ -59,16 +62,25 @@ type Builder struct {
 	Store  *local.Store
 	Config Config
 	Load   Loader
-	// plan is the sandbox view for the build currently running.
-	plan buildPlan
 }
 
-// buildPlan lists the store paths mounted into the sandbox and the outputs
-// copied back to the host store after a successful builder.
-type buildPlan struct {
-	closure    []string
-	outputs    []string
-	isolateNet bool
+// log is where builders write. As in Nix their output, standard output
+// included, goes to the standard error of goonix.
+func (b *Builder) log() io.Writer { return os.Stderr }
+
+// buildSpawn is everything needed to start a builder on Linux.
+type buildSpawn struct {
+	system  string
+	builder string
+	args    []string
+	env     []string
+	// tmpDir is the build directory on the host.
+	tmpDir string
+	// inputs are the physical paths of the input closure.
+	inputs []string
+	// outPaths are the logical paths of all outputs, by name.
+	outPaths   map[string]string
+	privateNet bool
 }
 
 // BuildRealisation builds rootDrv and everything it depends on.
@@ -130,6 +142,10 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		}
 	}
 	sort.Strings(names)
+	substitute, err := substitutesAllowed(drvPath, d)
+	if err != nil {
+		return err
+	}
 	done := true
 	for _, name := range names {
 		p, ok := outPaths[name]
@@ -140,10 +156,7 @@ func (r *realiser) realise(drvPath string, wanted []string) error {
 		if err != nil {
 			return err
 		}
-		if valid {
-			continue
-		}
-		if b.trySubstitutePath(p) {
+		if valid || substitute && b.trySubstitutePath(p) {
 			continue
 		}
 		done = false
@@ -188,7 +201,12 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	if err != nil {
 		return err
 	}
-	if len(missing) == 0 || b.trySubstituteOutputs(missing) {
+	if len(missing) == 0 {
+		return nil
+	}
+	if substitute, err := substitutesAllowed(drvPath, d); err != nil {
+		return err
+	} else if substitute && b.trySubstituteOutputs(missing) {
 		return nil
 	}
 	// From here on only this process may write the outputs. Another one may
@@ -205,18 +223,21 @@ func (b *Builder) buildOne(drvPath string, d *gonixdrv.Derivation, outPaths map[
 	if missing, err = b.missingOutputs(outPaths); err != nil || len(missing) == 0 {
 		return err
 	}
-	// closurePhys leaves out what is not there, and a builder can miss a file
+	// The sandbox leaves out what is not there, and a builder can miss a file
 	// and still succeed.
 	for _, src := range d.InputSources {
 		if _, err := os.Lstat(local.PhysicalPath(b.Store.Root, src)); err != nil {
 			return fmt.Errorf("input source '%s' is not in the store: %w", src, err)
 		}
 	}
-	if d.Builder == builtinUnpack {
-		return b.buildBuiltinUnpack(drvPath, d, outPaths)
+	if err := b.checkRequirements(drvPath, d); err != nil {
+		return err
 	}
-	if isFixedOutput(d) {
-		return b.buildFixedOutput(drvPath, d, outPaths)
+	switch {
+	case d.Builder == builtinUnpack:
+		return b.buildBuiltinUnpack(drvPath, d, outPaths)
+	case d.Builder == "builtin:fetchurl" && isFixedOutput(d):
+		return b.buildFetchurl(drvPath, d, outPaths)
 	}
 	return b.runBuilder(drvPath, d, outPaths)
 }
@@ -269,37 +290,15 @@ func isFixedOutput(d *gonixdrv.Derivation) bool {
 	return ok && o != nil && o.HashAlgorithm != ""
 }
 
-func (b *Builder) buildFixedOutput(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
-	outPath := outPaths["out"]
-	phys := local.PhysicalPath(b.Store.Root, outPath)
-	if d.Builder == "builtin:fetchurl" {
-		if err := local.RemoveStoreTree(phys); err != nil {
-			return err
-		}
-		if err := b.fetchFixedOutputURL(drvPath, d, phys); err != nil {
-			return err
-		}
-	} else {
-		ok, err := b.Store.HasPath(outPath)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return b.runBuilder(drvPath, d, outPaths)
-		}
-	}
-	if err := checkFixedOutput(drvPath, d, outPath, phys); err != nil {
-		_ = local.RemoveStoreTree(phys)
+func (b *Builder) buildFetchurl(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+	physOuts := map[string]string{"out": local.PhysicalPath(b.Store.Root, outPaths["out"])}
+	if err := local.RemoveStoreTree(physOuts["out"]); err != nil {
 		return err
 	}
-	refs, err := b.Store.ScanPathReferences(outPath)
-	if err != nil {
+	if err := b.fetchFixedOutputURL(drvPath, d, physOuts["out"]); err != nil {
 		return err
 	}
-	if err := b.Store.RecordDerivationOutput(drvPath, "out", outPath); err != nil {
-		return err
-	}
-	return b.registerBuilt(outPath, phys, refs)
+	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, physOuts)
 }
 
 // checkFixedOutput compares the file or tree at phys with the hash that d
@@ -578,17 +577,6 @@ func fileURLPath(u *url.URL) string {
 	return filepath.FromSlash(p)
 }
 
-func (b *Builder) registerBuilt(logicalPath, phys string, refs []string) error {
-	narHash, narSize, err := local.NarHashAndSize(phys)
-	if err != nil {
-		narHash, narSize, err = local.FlatNarHashAndSize(phys)
-		if err != nil {
-			return err
-		}
-	}
-	return b.Store.RegisterValidPath(logicalPath, narHash, narSize, refs)
-}
-
 func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	if nativeBuilds {
 		return b.runNativeBuilder(drvPath, d, outPaths)
@@ -601,7 +589,8 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmpDir)
+	// Builders leave read-only directories behind.
+	defer func() { _ = local.RemoveStoreTree(tmpDir) }()
 
 	physOuts := make(map[string]string, len(outPaths))
 	for name, logical := range outPaths {
@@ -620,63 +609,126 @@ func (b *Builder) runBuilder(drvPath string, d *gonixdrv.Derivation, outPaths ma
 			return err
 		}
 	}
-	b.plan = buildPlan{
-		closure:    b.closurePhys(d, outPaths),
-		outputs:    outputPhysList(missingPhys),
-		isolateNet: !isFixedOutput(d),
+	err = b.buildInSandbox(drvPath, d, outPaths, missingPhys, tmpDir)
+	if errors.Is(err, errMountFallback) {
+		if !b.Config.AllowRelocated {
+			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (set AllowRelocated for tests only, or enable user namespaces for bind mount)", err)
+		} else {
+			err = b.buildRelocated(drvPath, d, outPaths, physOuts, missing, tmpDir)
+		}
 	}
-	defer func() { b.plan = buildPlan{} }()
-	builder := d.Builder
-	args := append([]string{}, d.Arguments...)
-	for i, a := range args {
-		args[i] = b.rewriteValueLogical(a, d, outPaths)
-	}
-
-	if err := b.writeStructuredAttrsFiles(d, outPaths, tmpDir); err != nil {
+	if err != nil {
+		removePhysOutputs(missingPhys)
 		return err
 	}
-	cmd := exec.Command(builder, args...)
-	cmd.Dir = tmpDir
-	env, err := b.buildEnvLogical(d, outPaths, tmpDir)
+	return b.registerRunOutputs(drvPath, d, outPaths, missing, missingPhys)
+}
+
+// buildInSandbox runs the builder of d in a sandbox and moves the outputs in
+// physOuts to their physical paths.
+func (b *Builder) buildInSandbox(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string, tmpDir string) error {
+	inputs, err := b.inputClosure(d)
 	if err != nil {
 		return err
 	}
-	cmd.Env = env
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := b.execBuildCommand(cmd); err != nil {
-		if err != errMountFallback {
-			removePhysOutputs(missingPhys)
+	rewrite := func(s string) string { return b.rewriteValueLogical(s, outPaths) }
+	s := &buildSpawn{
+		system:     d.Platform,
+		builder:    d.Builder,
+		tmpDir:     tmpDir,
+		inputs:     b.physicalPaths(inputs),
+		outPaths:   outPaths,
+		privateNet: !isFixedOutput(d),
+	}
+	for _, a := range d.Arguments {
+		s.args = append(s.args, rewrite(a))
+	}
+	if s.env, err = b.prepareBuild(drvPath, d, outPaths, tmpDir, sandboxBuildDir, rewrite); err != nil {
+		return err
+	}
+	// Outputs are renamed into place, so the sandbox is in the store too.
+	storeDir := filepath.Dir(local.PhysicalPath(b.Store.Root, drvPath))
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		return err
+	}
+	parent, err := os.MkdirTemp(storeDir, local.BuildRootPrefix)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = local.RemoveStoreTree(parent) }()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o750); err != nil {
+		return err
+	}
+	if err := b.runSandboxed(s, root); err != nil {
+		return err
+	}
+	// The builder owned these directories. Following a link would leave the
+	// sandbox.
+	for dir := filepath.Join(root, store.DefaultStoreDir); dir != root; dir = filepath.Dir(dir) {
+		if fi, err := os.Lstat(dir); err != nil {
 			return err
-		}
-		if !b.Config.AllowRelocated {
-			removePhysOutputs(missingPhys)
-			return fmt.Errorf("cannot build with logical /nix/store paths: %w (set AllowRelocated for tests only, or enable user namespaces for bind mount)", err)
-		}
-		for i, a := range args {
-			args[i] = b.rewriteValuePhys(a, d, outPaths, physOuts)
-		}
-		cmd.Args = append([]string{builder}, args...)
-		env, err = b.buildEnvPhys(d, outPaths, physOuts, tmpDir)
-		if err != nil {
-			removePhysOutputs(missingPhys)
-			return err
-		}
-		cmd.Env = env
-		restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
-		if err != nil {
-			return err
-		}
-		runErr := cmd.Run()
-		if err := restore(); err != nil {
-			return err
-		}
-		if runErr != nil {
-			removePhysOutputs(missingPhys)
-			return runErr
+		} else if !fi.IsDir() {
+			return fmt.Errorf("path '%s' is not a directory", dir)
 		}
 	}
-	return b.registerRunOutputs(drvPath, d, outPaths, missing, missingPhys)
+	for name, phys := range physOuts {
+		built := filepath.Join(root, outPaths[name])
+		if err := checkBuiltOutput(drvPath, name, outPaths[name], built); err != nil {
+			return err
+		}
+		if err := local.MakeReadOnly(built); err != nil {
+			return err
+		}
+		if err := local.MoveStoreTree(built, phys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkBuiltOutput refuses an output that is not there, or that somebody else
+// could have written to.
+func checkBuiltOutput(drvPath, name, logical, phys string) error {
+	fi, err := os.Lstat(phys)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("builder for '%s' failed to produce output path for output '%s' at '%s'", drvPath, name, logical)
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("suspicious ownership or permission on '%s' for output '%s'; rejecting this build output", logical, name)
+	}
+	return nil
+}
+
+// buildRelocated runs the builder of d without a sandbox, against the physical
+// store. Tests use it where there are no user namespaces.
+func (b *Builder) buildRelocated(drvPath string, d *gonixdrv.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string) error {
+	rewrite := func(s string) string { return b.rewriteValuePhys(s, d, outPaths, physOuts) }
+	args := make([]string, 0, len(d.Arguments))
+	for _, a := range d.Arguments {
+		args = append(args, rewrite(a))
+	}
+	env, err := b.prepareBuild(drvPath, d, outPaths, tmpDir, tmpDir, rewrite)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(d.Builder, args...)
+	cmd.Dir = tmpDir
+	cmd.Env = env
+	cmd.Stdout = b.log()
+	cmd.Stderr = b.log()
+	restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
+	if err != nil {
+		return err
+	}
+	runErr := cmd.Run()
+	if err := restore(); err != nil {
+		return err
+	}
+	return runErr
 }
 
 // stashValidOutputs moves the outputs that are already valid out of the way
@@ -734,236 +786,200 @@ func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]strin
 	return restore, nil
 }
 
-// registerRunOutputs scans, checks and registers the outputs in missing,
-// which a builder wrote at physOuts. The other outputs in outPaths were valid
+// registerRunOutputs scans, checks and registers the outputs in missing, which
+// are at physOuts, or removes them. The other outputs in outPaths were valid
 // before the build.
 func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) error {
-	also := make([]string, 0, len(outPaths))
-	for _, logicalOut := range outPaths {
-		also = append(also, logicalOut)
+	infos, err := b.scanOutputs(d, outPaths, missing, physOuts)
+	var order []string
+	if err == nil {
+		order, err = b.checkOutputs(drvPath, d, outPaths, physOuts, infos)
 	}
-	infos := make(map[string]builtOutput, len(missing))
-	for outName, logicalOut := range missing {
-		physOut := physOuts[outName]
-		if err := local.MakeReadOnly(physOut); err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		refs, err := b.Store.ScanPathReferencesAmong(logicalOut, also)
-		if err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		_, narSize, err := local.NarHashAndSize(physOut)
-		if err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-		infos[outName] = builtOutput{refs: refs, narSize: narSize}
-	}
-	if err := b.finishStructuredOutputs(drvPath, d, outPaths, infos); err != nil {
+	if err != nil {
 		removePhysOutputs(physOuts)
 		return err
 	}
-	if isFixedOutput(d) {
-		if err := checkFixedOutput(drvPath, d, outPaths["out"], physOuts["out"]); err != nil {
-			removePhysOutputs(physOuts)
-			return err
-		}
-	}
-	for outName, logicalOut := range missing {
-		physOut := physOuts[outName]
-		info := infos[outName]
+	// A path is only registered when all that it refers to is, so an
+	// interruption leaves no output without its references.
+	for _, outName := range order {
+		logicalOut, info := outPaths[outName], infos[outName]
 		if err := b.Store.RecordDerivationOutput(drvPath, outName, logicalOut); err != nil {
 			return err
 		}
-		if err := b.registerBuilt(logicalOut, physOut, info.refs); err != nil {
+		info.Deriver = drvPath
+		if isFixedOutput(d) {
+			if info.CA, err = fixedContentAddress(d); err != nil {
+				return err
+			}
+		}
+		if err := b.Store.RegisterPath(local.PathInfo{Path: logicalOut, PathMeta: info}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *Builder) buildEnvLogical(d *gonixdrv.Derivation, outPaths map[string]string, tmpDir string) ([]string, error) {
-	cfg := b.Store.Config()
-	storeDir := cfg.LogicalStoreDir()
-	structured := d.Env["__json"] != ""
-	passAsFile := map[string]struct{}{}
-	if !structured {
-		for _, name := range strings.Fields(d.Env["passAsFile"]) {
-			if name != "" {
-				passAsFile[name] = struct{}{}
-			}
-		}
+// fixedContentAddress is the content address of the output of d, which has a
+// fixed hash.
+func fixedContentAddress(d *gonixdrv.Derivation) (string, error) {
+	out := d.Outputs["out"]
+	hash, err := hex.DecodeString(out.Hash)
+	if err != nil {
+		return "", err
 	}
-	keys := make([]string, 0, len(d.Env)+8)
-	if !structured {
-		for k := range d.Env {
-			if _, skip := passAsFile[k]; skip {
-				continue
-			}
-			keys = append(keys, k)
-		}
+	method := out.HashAlgorithm
+	if !strings.HasPrefix(method, "text:") {
+		method = "fixed:" + method
 	}
-	sort.Strings(keys)
-	env := make([]string, 0, len(keys)+12)
-	for _, k := range keys {
-		env = append(env, k+"="+b.rewriteValueLogical(d.Env[k], d, outPaths))
+	return method + ":" + nixbase32.EncodeToString(hash), nil
+}
+
+// scanOutputs gives the outputs in missing their final metadata and reads them.
+func (b *Builder) scanOutputs(d *gonixdrv.Derivation, outPaths, missing, physOuts map[string]string) (map[string]local.PathMeta, error) {
+	// An output can refer to the inputs and to the outputs. The store holds
+	// other paths too, and a build does not know about them.
+	known, err := b.inputClosure(d)
+	if err != nil {
+		return nil, err
 	}
-	if !structured {
-		for name, logical := range outPaths {
-			env = append(env, name+"="+logical)
-		}
-		if err := b.writePassAsFiles(passAsFile, d, tmpDir, func(v string) string {
-			return b.rewriteValueLogical(v, d, outPaths)
-		}); err != nil {
+	also := slices.Collect(maps.Values(outPaths))
+	for _, p := range also {
+		known[p] = struct{}{}
+	}
+	infos := make(map[string]local.PathMeta, len(missing))
+	for outName, logicalOut := range missing {
+		if err := local.MakeReadOnly(physOuts[outName]); err != nil {
 			return nil, err
 		}
-		for name := range passAsFile {
-			env = append(env, name+"Path="+filepath.Join(tmpDir, passAsFileName(name)))
+		var info local.PathMeta
+		if info.Refs, err = b.Store.ScanPathReferencesAmong(logicalOut, also); err != nil {
+			return nil, err
 		}
+		info.Refs = slices.DeleteFunc(info.Refs, func(p string) bool {
+			_, ok := known[p]
+			return !ok
+		})
+		if info.NarHash, info.NarSize, err = local.NarHashAndSize(physOuts[outName]); err != nil {
+			return nil, err
+		}
+		infos[outName] = info
 	}
-	env = append(env, b.structuredAttrsEnv(d, tmpDir)...)
-	env = append(env,
-		"NIX_BUILD_TOP="+tmpDir,
-		"TMPDIR="+tmpDir,
-		"TEMP="+tmpDir,
-		"TMP="+tmpDir,
-		"TEMPDIR="+tmpDir,
-		"NIX_STORE="+storeDir,
-		"HOME=/homeless-shelter",
-		"PATH=/path-not-set",
-	)
-	// A derivation that sets NIX_BUILD_CORES keeps that value. Otherwise the
-	// cores setting is used, and an unset setting means all CPUs. 0 is passed
-	// through: GNU make treats -j0 as every CPU. TERM is always the value Nix
-	// 2.24.9 writes after the derivation environment.
-	env = setEnv(env, "NIX_BUILD_CORES", builderCores(d.Env["NIX_BUILD_CORES"]))
-	env = setEnv(env, "TERM", "xterm-256color")
-	if fd := os.Getenv("NIX_LOG_FD"); fd != "" {
-		env = append(env, "NIX_LOG_FD="+fd)
+	return infos, nil
+}
+
+// prepareBuild writes the files that the builder of d finds in its build
+// directory, and returns its environment, in Nix's order. tmpDir is that
+// directory on the host and buildDir where the builder sees it. rewrite
+// replaces output placeholders.
+func (b *Builder) prepareBuild(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
+	structured := d.Env["__json"] != ""
+	cores, err := builderCores()
+	if err != nil {
+		return nil, err
+	}
+	// The derivation's own variables win over these.
+	env := map[string]string{
+		"PATH":            "/path-not-set",
+		"HOME":            "/homeless-shelter",
+		"NIX_STORE":       b.Store.Config().LogicalStoreDir(),
+		"NIX_BUILD_CORES": cores,
+	}
+	if structured {
+		if err := b.writeStructuredAttrsFiles(d, outPaths, tmpDir); err != nil {
+			return nil, err
+		}
 	} else {
-		env = append(env, "NIX_LOG_FD="+strconv.Itoa(2))
-	}
-	return env, nil
-}
-
-func setEnv(env []string, key, val string) []string {
-	prefix := key + "="
-	for i, e := range env {
-		if strings.HasPrefix(e, prefix) {
-			env[i] = prefix + val
-			return env
-		}
-	}
-	return append(env, prefix+val)
-}
-
-func builderCores(drvValue string) string {
-	if drvValue != "" {
-		return drvValue
-	}
-	if v, ok := builderNixSetting("cores"); ok && v != "" {
-		return v
-	}
-	n := runtime.NumCPU()
-	if n < 1 {
-		n = 1
-	}
-	return strconv.Itoa(n)
-}
-
-func builderNixSetting(key string) (string, bool) {
-	if v, ok := parseNixConfText(os.Getenv("NIX_CONFIG"))[key]; ok {
-		return v, true
-	}
-	dirs := os.Getenv("NIX_CONF_DIR")
-	if dirs != "" {
-		for _, dir := range strings.Split(dirs, ":") {
-			if dir == "" {
+		passAsFile := strings.Fields(d.Env["passAsFile"])
+		// In order, because one variable can be the path of another.
+		for _, k := range slices.Sorted(maps.Keys(d.Env)) {
+			v := d.Env[k]
+			if !slices.Contains(passAsFile, k) {
+				env[k] = v
 				continue
 			}
-			if v, ok := parseNixConfFile(filepath.Join(dir, "nix.conf"))[key]; ok {
-				return v, true
+			file := passAsFileName(k)
+			if err := os.WriteFile(filepath.Join(tmpDir, file), []byte(rewrite(v)), 0o644); err != nil {
+				return nil, err
 			}
+			env[k+"Path"] = filepath.Join(buildDir, file)
 		}
-		return "", false
+		if err := b.writeReferenceGraphs(d, tmpDir); err != nil {
+			return nil, err
+		}
 	}
-	if v, ok := parseNixConfFile("/etc/nix/nix.conf")[key]; ok {
-		return v, true
+	// And these win over the derivation's.
+	for _, k := range []string{"NIX_BUILD_TOP", "TMPDIR", "TEMPDIR", "TMP", "TEMP", "PWD"} {
+		env[k] = buildDir
 	}
-	return "", false
+	if isFixedOutput(d) {
+		env["NIX_OUTPUT_CHECKED"] = "1"
+		names, _, err := stringsAttr(drvPath, d, "impureEnvVars")
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range names {
+			env[k] = os.Getenv(k)
+		}
+	}
+	env["NIX_LOG_FD"] = "2"
+	env["TERM"] = "xterm-256color"
+	if structured {
+		env["NIX_ATTRS_JSON_FILE"] = filepath.Join(buildDir, ".attrs.json")
+		env["NIX_ATTRS_SH_FILE"] = filepath.Join(buildDir, ".attrs.sh")
+	}
+	out := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, rewrite(k+"="+env[k]))
+	}
+	return out, nil
 }
 
-func parseNixConfFile(path string) map[string]string {
-	body, err := os.ReadFile(path)
+// stringsAttr is the list of strings that d has for name. Without structured
+// attributes it is the words of the variable.
+func stringsAttr(drvPath string, d *gonixdrv.Derivation, name string) (list []string, ok bool, err error) {
+	if d.Env["__json"] == "" {
+		v, ok := d.Env[name]
+		return strings.Fields(v), ok, nil
+	}
+	doc, err := parseNixJSON(d.Env["__json"])
 	if err != nil {
-		return nil
+		return nil, false, err
 	}
-	return parseNixConfText(string(body))
+	v, ok := doc[name]
+	if !ok {
+		return nil, false, nil
+	}
+	bad := fmt.Errorf("attribute '%s' of derivation '%s' must be a list of strings", name, path.Base(drvPath))
+	items, isList := v.([]any)
+	if !isList {
+		return nil, true, bad
+	}
+	for _, item := range items {
+		s, isString := item.(string)
+		if !isString {
+			return nil, true, bad
+		}
+		list = append(list, s)
+	}
+	return list, true, nil
 }
 
-func parseNixConfText(text string) map[string]string {
-	out := map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+// builderCores is the cores setting, which is the number of CPUs by default. 0
+// is passed on: GNU make takes -j0 for every CPU.
+func builderCores() (string, error) {
+	settings, err := loadNixSettings()
+	if err != nil {
+		return "", err
 	}
-	return out
+	if v := settings["cores"]; v != "" {
+		return v, nil
+	}
+	return strconv.Itoa(runtime.NumCPU()), nil
 }
 
 func passAsFileName(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return ".attr-" + nixbase32.EncodeToString(sum[:])
-}
-
-func (b *Builder) writePassAsFiles(names map[string]struct{}, d *gonixdrv.Derivation, tmpDir string, rewrite func(string) string) error {
-	for name := range names {
-		body := rewrite(d.Env[name])
-		if err := os.WriteFile(filepath.Join(tmpDir, passAsFileName(name)), []byte(body), 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (b *Builder) buildEnvPhys(d *gonixdrv.Derivation, outPaths, physOuts map[string]string, tmpDir string) ([]string, error) {
-	env, err := b.buildEnvLogical(d, outPaths, tmpDir)
-	if err != nil {
-		return nil, err
-	}
-	for i, e := range env {
-		key, val, ok := strings.Cut(e, "=")
-		if !ok {
-			continue
-		}
-		if phys, ok := physOuts[key]; ok {
-			env[i] = key + "=" + phys
-			continue
-		}
-		env[i] = key + "=" + b.rewriteValuePhys(val, d, outPaths, physOuts)
-	}
-	if d.Env["__json"] == "" {
-		names := map[string]struct{}{}
-		for _, name := range strings.Fields(d.Env["passAsFile"]) {
-			if name != "" {
-				names[name] = struct{}{}
-			}
-		}
-		if err := b.writePassAsFiles(names, d, tmpDir, func(v string) string {
-			return b.rewriteValuePhys(v, d, outPaths, physOuts)
-		}); err != nil {
-			return nil, err
-		}
-	}
-	return env, nil
 }
 
 func (b *Builder) rewriteValuePhys(val string, d *gonixdrv.Derivation, outPaths, physOuts map[string]string) string {
@@ -994,29 +1010,14 @@ func (b *Builder) rewriteValuePhys(val string, d *gonixdrv.Derivation, outPaths,
 	return cfg.RewriteDefaultStoreDir(out)
 }
 
-func (b *Builder) rewriteValueLogical(val string, d *gonixdrv.Derivation, outPaths map[string]string) string {
+// rewriteValueLogical replaces output placeholders by the output paths.
+func (b *Builder) rewriteValueLogical(val string, outPaths map[string]string) string {
 	cfg := b.Store.Config()
-	out := val
 	for name, logical := range outPaths {
-		out = strings.ReplaceAll(out, store.OutputPlaceholder(name), logical)
-		out = strings.ReplaceAll(out, cfg.RewriteDefaultStoreDir(store.OutputPlaceholder(name)), logical)
+		val = strings.ReplaceAll(val, store.OutputPlaceholder(name), logical)
+		val = strings.ReplaceAll(val, cfg.RewriteDefaultStoreDir(store.OutputPlaceholder(name)), logical)
 	}
-	for _, src := range d.InputSources {
-		out = strings.ReplaceAll(out, src, src)
-	}
-	for inp := range d.InputDerivations {
-		out = strings.ReplaceAll(out, inp, inp)
-	}
-	return cfg.RewriteDefaultStoreDir(out)
-}
-
-func outputPhysList(physOuts map[string]string) []string {
-	out := make([]string, 0, len(physOuts))
-	for _, p := range physOuts {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
+	return cfg.RewriteDefaultStoreDir(val)
 }
 
 func removePhysOutputs(physOuts map[string]string) {
@@ -1025,55 +1026,12 @@ func removePhysOutputs(physOuts map[string]string) {
 	}
 }
 
-// closurePhys is the physical paths of the derivation's inputs and their references.
-// Outputs of this build are not included.
-func (b *Builder) closurePhys(d *gonixdrv.Derivation, outPaths map[string]string) []string {
-	skip := map[string]bool{}
-	for _, logical := range outPaths {
-		skip[logical] = true
+// physicalPaths are the physical paths of the store paths in set, sorted.
+func (b *Builder) physicalPaths(set map[string]struct{}) []string {
+	phys := make([]string, 0, len(set))
+	for _, p := range slices.Sorted(maps.Keys(set)) {
+		phys = append(phys, local.PhysicalPath(b.Store.Root, p))
 	}
-	seen := map[string]bool{}
-	var phys []string
-	var walk func(logical string)
-	walk = func(logical string) {
-		if logical == "" || skip[logical] || seen[logical] {
-			return
-		}
-		seen[logical] = true
-		p := local.PhysicalPath(b.Store.Root, logical)
-		if st, err := os.Lstat(p); err != nil || st == nil {
-			return
-		}
-		phys = append(phys, p)
-		refs, err := b.Store.QueryReferences(logical)
-		if err != nil {
-			return
-		}
-		for _, ref := range refs {
-			walk(ref)
-		}
-	}
-	for _, src := range d.InputSources {
-		walk(src)
-	}
-	for inp := range d.InputDerivations {
-		walk(inp)
-		if b.Load == nil {
-			continue
-		}
-		dep, err := b.Load(inp)
-		if err != nil || dep == nil {
-			continue
-		}
-		depOuts, err := store.LogicalOutputPaths(dep)
-		if err != nil {
-			continue
-		}
-		for _, logical := range depOuts {
-			walk(logical)
-		}
-	}
-	sort.Strings(phys)
 	return phys
 }
 

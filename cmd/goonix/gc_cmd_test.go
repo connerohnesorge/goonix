@@ -1,9 +1,7 @@
 package main
 
 import (
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,13 +27,7 @@ func TestGoonixGCRespectsRoots(t *testing.T) {
 	}
 	st.Close()
 
-	bin := filepath.Join(t.TempDir(), "goonix")
-	build := exec.Command("go", "build", "-o", bin, ".")
-	build.Dir = moduleDir(t)
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := goonixBinary(t)
 	cmd := exec.Command(bin, "gc", "--store", root)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -60,13 +52,4 @@ func TestGoonixGCRespectsRoots(t *testing.T) {
 	if err != nil || ok {
 		t.Fatalf("drop valid=%v err=%v", ok, err)
 	}
-}
-
-func moduleDir(t *testing.T) string {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return wd
 }

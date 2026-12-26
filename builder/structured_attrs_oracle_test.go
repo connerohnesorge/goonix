@@ -206,6 +206,12 @@ func realiseStructuredErr(t *testing.T, storeRoot, expr string) string {
 // store and builds it. nix-build does not realise a derivationStrict attrset.
 func realiseStructured(t *testing.T, storeRoot, expr string) string {
 	t.Helper()
+	return realiseStructuredEnv(t, storeRoot, expr)
+}
+
+// realiseStructuredEnv is realiseStructured with more variables for the build.
+func realiseStructuredEnv(t *testing.T, storeRoot, expr string, env ...string) string {
+	t.Helper()
 	lay := oracle.MustLayout(t)
 	inst := exec.Command("nix-instantiate", append(lay.InstantiateArgs(),
 		"--store", oracle.LocalStoreURI(storeRoot),
@@ -220,7 +226,7 @@ func realiseStructured(t *testing.T, storeRoot, expr string) string {
 		"--store", oracle.LocalStoreURI(storeRoot),
 		"--realise", drv,
 	}, oracle.UnprivilegedBuildArgs()...)...)
-	cmd.Env = oracle.BuildCmdEnv(storeRoot)
+	cmd.Env = append(oracle.BuildCmdEnv(storeRoot), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("nix-store --realise %s: %v\n%s", drv, err, out)

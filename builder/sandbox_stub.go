@@ -6,10 +6,7 @@
 
 package builder
 
-import (
-	"os/exec"
-)
+// sandboxBuildDir is unused where there is no sandbox.
+const sandboxBuildDir = "/build"
 
-func (b *Builder) execBuildCommand(cmd *exec.Cmd) error {
-	return errMountFallback
-}
+func (b *Builder) runSandboxed(*buildSpawn, string) error { return errMountFallback }

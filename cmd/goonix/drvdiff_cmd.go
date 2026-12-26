@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/eval"
@@ -18,67 +17,66 @@ import (
 	"github.com/connerohnesorge/goonix/store/drvshow"
 )
 
-func cmdDerivationShow(args []string) {
-	fs := flag.NewFlagSet("derivation-show", flag.ExitOnError)
+func cmdDerivationShow(args []string) error {
+	fs := flag.NewFlagSet("derivation-show", flag.ContinueOnError)
 	goEval := fs.String("go-eval", "", "evaluate FILE and treat result as a .drv path or derivation")
 	nixDrv := fs.String("nix-drv", "", "materialised nix .drv path")
 	nixInst := fs.String("nix-instantiate", "", "nix-instantiate FILE to get nix top .drv")
-	_ = fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 
 	lay, err := oracle.FindLayout()
 	if err != nil {
-		fatal(err)
+		return err
 	}
 
 	if *nixDrv != "" {
 		doc, err := drvshow.NixClosure(*nixDrv)
 		if err != nil {
-			fatal(err)
+			return err
 		}
-		emitJSON(doc)
-		return
+		return emitJSON(doc)
 	}
 	if *nixInst != "" {
 		p, err := drvshow.MaterializeNixDrv(lay, *nixInst)
 		if err != nil {
-			fatal(err)
+			return err
 		}
 		doc, err := drvshow.NixClosure(p)
 		if err != nil {
-			fatal(err)
+			return err
 		}
-		emitJSON(doc)
-		return
+		return emitJSON(doc)
 	}
 	if *goEval != "" {
 		ev, path, err := evalFileDrvPath(lay, *goEval)
 		if err != nil {
-			fatal(err)
+			return err
 		}
 		doc, err := ev.DerivationShowClosure(path)
 		if err != nil {
-			fatal(err)
+			return err
 		}
-		emitJSON(doc)
-		return
+		return emitJSON(doc)
 	}
-	fmt.Fprintln(os.Stderr, "derivation-show: pass --nix-drv, --nix-instantiate, or --go-eval")
-	os.Exit(2)
+	return usagef("derivation-show: pass --nix-drv, --nix-instantiate, or --go-eval")
 }
 
-func cmdDrvDiff(args []string) {
-	fs := flag.NewFlagSet("drv-diff", flag.ExitOnError)
+func cmdDrvDiff(args []string) error {
+	fs := flag.NewFlagSet("drv-diff", flag.ContinueOnError)
 	goEval := fs.String("go-eval", "", "goonix eval file returning .drvPath")
 	nixDrv := fs.String("nix-drv", "", "nix top .drv path")
 	nixInst := fs.String("nix-instantiate", "", "nix-instantiate derivation file")
-	_ = fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *goEval == "" || (*nixDrv == "" && *nixInst == "") {
-		fmt.Fprintln(os.Stderr, "drv-diff requires --go-eval and (--nix-drv or --nix-instantiate)")
-		os.Exit(2)
+		return usagef("drv-diff requires --go-eval and (--nix-drv or --nix-instantiate)")
 	}
 	lay, err := oracle.FindLayout()
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	var nixPath string
 	if *nixInst != "" {
@@ -87,19 +85,19 @@ func cmdDrvDiff(args []string) {
 		nixPath = *nixDrv
 	}
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	nixDoc, err := drvshow.NixClosure(nixPath)
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	ev, goPath, err := evalFileDrvPath(lay, *goEval)
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	goDoc, err := ev.DerivationShowClosure(goPath)
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	report, err := drvdiff.AnalyseWithATerm(nixDoc, goDoc, drvshow.DrvKey(nixPath), drvshow.DrvKey(goPath), drvdiff.StoreATermSource{
 		Go: func(goDrvKey string) []byte {
@@ -112,12 +110,12 @@ func cmdDrvDiff(args []string) {
 		},
 	})
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	fmt.Print(drvdiff.FormatReport(report))
 	if report.ByteFirst != nil {
 		fmt.Print(drvdiff.FormatByteCulprit(report.ByteFirst))
-		return
+		return nil
 	}
 	if report.Deepest != nil {
 		nixEntry := nixDoc.Derivations[report.Deepest.NixKey]
@@ -130,6 +128,7 @@ func cmdDrvDiff(args []string) {
 		}
 		fmt.Print(drvdiff.FormatMismatchDetail(report.Deepest, nixEntry, goEntry, nixATerm, goATerm))
 	}
+	return nil
 }
 
 func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, error) {
@@ -162,15 +161,11 @@ func evalFileDrvPath(lay oracle.Layout, path string) (*eval.Evaluator, string, e
 	}
 }
 
-func emitJSON(v any) {
+func emitJSON(v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		fatal(err)
+		return err
 	}
 	fmt.Println(string(b))
-}
-
-func fatal(err error) {
-	fmt.Fprintln(os.Stderr, err)
-	os.Exit(1)
+	return nil
 }

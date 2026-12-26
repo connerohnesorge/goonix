@@ -31,6 +31,9 @@ on macOS, and newer versions of Nix or nixpkgs.
 | `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
+| Printing | `goonix eval` with `--json`, `--xml` and `--raw` matches Nix in output and exit code on about 100 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
+| Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
+| Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error, as Nix | `builder.TestOutputChecksMatchNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
@@ -41,12 +44,21 @@ on macOS, and newer versions of Nix or nixpkgs.
 - Language: leftmost-longest regular expressions, `tryEval` giving the error text
   as its value, deep recursion in `deepSeq` and printing, numbers accepted where
   Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
-- `goonix eval --json` prints goonix's own representation. Wrap the expression in
-  `builtins.toJSON`.
-- Builds run one at a time. A builder's output goes to stdout. The build group id
-  is 1000 and not 100, and `PATH`, `HOME` and `NIX_STORE` from the derivation are
-  overridden.
-- There is no setting that turns the sandbox off.
+- `goonix eval` prints sets as `{ ... }` and strings without quotes. `--json`,
+  `--xml` and `--raw` print what Nix prints.
+- Without `--strict`, a variable that refers to a later binding of the same `let`
+  or `rec` prints as its value once that is evaluated. Nix still shows it as
+  unevaluated.
+- Builds run one at a time.
+- There is no setting that turns the sandbox off. A derivation with `__noChroot`
+  is an error.
+- Native Windows builds ignore `exportReferencesGraph` outside of structured
+  attributes.
+- When a download or build has the wrong hash, Nix keeps the output under the path
+  that fits its real hash. goonix deletes it.
+- Builders run as the user who runs goonix. Nix has build users when root runs
+  it. goonix makes the kernel's settings in `/proc` read-only instead, and then a
+  builder cannot make a sandbox of its own.
 - A cache has to sign every path. Nix takes a content-addressed path without a
   signature.
 - Git fetches run `git`, and Mercurial fetches run `hg`. The options of the
@@ -65,8 +77,6 @@ on macOS, and newer versions of Nix or nixpkgs.
   fetches (`.hg/hgrc`), since that can name programs to run. Nix reads it.
 - Access tokens for GitHub, GitLab and SourceHut are not used.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
-- Test coverage of `builder` and `cmd/goonix` is higher than reported, because
-  the sandbox and the commands run as separate processes.
 
 ## How it is checked
 

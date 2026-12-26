@@ -89,11 +89,27 @@ func (ev *Evaluator) lazySelectStrictAttr(strict *Value, attr string, pos parser
 	return Deferred(t)
 }
 
+// derivationPos is where Nix's derivation.nix defines an attribute of the
+// result, which --xml and builtins.unsafeGetAttrPos show.
+func derivationPos(line, col int32) *parser.Pos {
+	return &parser.Pos{File: "/derivation-internal.nix", Line: line, Col: col}
+}
+
+var (
+	derivationAllPos        = derivationPos(37, 7)
+	derivationDrvAttrsPos   = derivationPos(38, 15)
+	derivationOutputPos     = derivationPos(43, 7)
+	derivationOutPathPos    = derivationPos(44, 9)
+	derivationDrvPathPos    = derivationPos(45, 9)
+	derivationTypePos       = derivationPos(46, 9)
+	derivationOutputNamePos = derivationPos(47, 17)
+)
+
 func (ev *Evaluator) derivationOutputOverlayLazy(strict *Value, outputName string, pos parser.Pos) *Value {
 	overlay := Attrs(false)
-	overlay.Attrs.Binds[ev.Intern.Intern("type")] = &AttrBinding{Value: Str("derivation", pos)}
-	overlay.Attrs.Binds[ev.Intern.Intern("outputName")] = &AttrBinding{Value: Str(outputName, pos)}
-	overlay.Attrs.Binds[ev.Intern.Intern("drvPath")] = &AttrBinding{Value: ev.lazySelectStrictAttr(strict, "drvPath", pos)}
+	overlay.Attrs.Binds[ev.Intern.Intern("type")] = &AttrBinding{Value: Str("derivation", pos), Pos: derivationTypePos}
+	overlay.Attrs.Binds[ev.Intern.Intern("outputName")] = &AttrBinding{Value: Str(outputName, pos), Pos: derivationOutputNamePos}
+	overlay.Attrs.Binds[ev.Intern.Intern("drvPath")] = &AttrBinding{Value: ev.lazySelectStrictAttr(strict, "drvPath", pos), Pos: derivationDrvPathPos}
 	if outputName == "out" {
 		t := &Thunk{
 			pos: pos,
@@ -113,9 +129,9 @@ func (ev *Evaluator) derivationOutputOverlayLazy(strict *Value, outputName strin
 				return nil, evalErr(pos, "attribute %q missing", "outPath")
 			},
 		}
-		overlay.Attrs.Binds[ev.Intern.Intern("outPath")] = &AttrBinding{Value: Deferred(t)}
+		overlay.Attrs.Binds[ev.Intern.Intern("outPath")] = &AttrBinding{Value: Deferred(t), Pos: derivationOutPathPos}
 	} else {
-		overlay.Attrs.Binds[ev.Intern.Intern("outPath")] = &AttrBinding{Value: ev.lazySelectStrictAttr(strict, outputName, pos)}
+		overlay.Attrs.Binds[ev.Intern.Intern("outPath")] = &AttrBinding{Value: ev.lazySelectStrictAttr(strict, outputName, pos), Pos: derivationOutPathPos}
 	}
 	return overlay
 }
@@ -129,7 +145,7 @@ func (ev *Evaluator) buildNixDerivation(drvAttrs *Value, pos parser.Pos) (*Value
 	}
 
 	common := cloneAttrSetShallow(drvAttrs)
-	common.Attrs.Binds[ev.Intern.Intern("drvAttrs")] = &AttrBinding{Value: drvAttrs}
+	common.Attrs.Binds[ev.Intern.Intern("drvAttrs")] = &AttrBinding{Value: drvAttrs, Pos: derivationDrvAttrsPos}
 
 	outputValues := make([]*Value, len(outputNames))
 	for i, oname := range outputNames {
@@ -144,7 +160,7 @@ func (ev *Evaluator) buildNixDerivation(drvAttrs *Value, pos parser.Pos) (*Value
 		}
 		deferred := Deferred(t)
 		outputValues[i] = deferred
-		common.Attrs.Binds[ev.Intern.Intern(oname)] = &AttrBinding{Value: deferred}
+		common.Attrs.Binds[ev.Intern.Intern(oname)] = &AttrBinding{Value: deferred, Pos: derivationOutputPos}
 	}
 	common.Attrs.Binds[ev.Intern.Intern("all")] = &AttrBinding{Value: Deferred(&Thunk{
 		pos: pos,
@@ -156,7 +172,7 @@ func (ev *Evaluator) buildNixDerivation(drvAttrs *Value, pos parser.Pos) (*Value
 			}
 			return List(all...), nil
 		},
-	})}
+	}), Pos: derivationAllPos}
 
 	// The derivation is its own first output, not a copy of it.
 	return ev.forceValue(outputValues[0])

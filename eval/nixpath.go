@@ -15,6 +15,7 @@
 package eval
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +72,20 @@ func (np *NixPath) PrependEntries(raw string) {
 	np.entries = append(merged.entries, np.entries...)
 }
 
+// PrependPaths adds -I values before existing entries, the first one first.
+// Unlike in NIX_PATH, a colon does not separate entries.
+func (np *NixPath) PrependPaths(paths ...string) {
+	entries := make([]nixPathEntry, 0, len(paths)+len(np.entries))
+	for _, p := range paths {
+		prefix, dir, ok := strings.Cut(p, "=")
+		if !ok {
+			prefix, dir = "", p
+		}
+		entries = append(entries, nixPathEntry{prefix: prefix, path: dir})
+	}
+	np.entries = append(entries, np.entries...)
+}
+
 // WithSearchPath prepends -I path entries (absolute directories).
 func (np *NixPath) WithSearchPath(paths ...string) *NixPath {
 	out := &NixPath{entries: append([]nixPathEntry{}, np.entries...)}
@@ -88,6 +103,25 @@ func (np *NixPath) Entries() [][2]string {
 		out[i] = [2]string{e.prefix, e.path}
 	}
 	return out
+}
+
+// WorkingDir is the working directory without symlinks. os.Getwd trusts $PWD,
+// which has them.
+func WorkingDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// AbsPath makes a path from the command line absolute, as Nix does.
+func AbsPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	dir, err := WorkingDir()
+	return filepath.Join(dir, path), err
 }
 
 // FindFile resolves <name> against the search path, as Nix's
@@ -114,8 +148,9 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 		default:
 			continue
 		}
-		if _, err := os.Stat(c); err == nil {
-			return c, nil
+		if _, err := os.Stat(cmp.Or(c, ".")); err == nil {
+			// -I takes a directory relative to the working directory.
+			return AbsPath(c)
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {

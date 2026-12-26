@@ -36,10 +36,7 @@ func newBuildRig(t *testing.T) *buildRig {
 		t.Skip("user namespace unavailable")
 	}
 	dir := t.TempDir()
-	r := &buildRig{t: t, bin: filepath.Join(dir, "goonix"), store: filepath.Join(dir, "root")}
-	if out, err := exec.Command("go", "build", "-o", r.bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	r := &buildRig{t: t, bin: goonixBinary(t), store: filepath.Join(dir, "root")}
 	t.Cleanup(func() { _ = local.RemoveStoreTree(filepath.Join(r.store, "store")) })
 	// No test here may depend on a cache.
 	r.args = []string{"--substituter", "file:///nonexistent"}
@@ -222,7 +219,7 @@ func TestBuildKeepsValidOutputs(t *testing.T) {
 			  name = "two"; system = "x86_64-linux"; builder = "/bin/sh"; outputs = [ "out" "dev" ];
 			  args = [ "-c" "echo new > $out; echo new > $dev` + tc.end + `" ];
 			}`
-			instantiated, err := exec.Command(r.bin, "eval", "-A", "all", writeNix(t, "{ all = let d = "+expr+`; in "${d.out} ${d.dev}"; }`)).CombinedOutput()
+			instantiated, err := exec.Command(r.bin, "eval", "--raw", "-A", "all", writeNix(t, "{ all = let d = "+expr+`; in "${d.out} ${d.dev}"; }`)).CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v\n%s", err, instantiated)
 			}
@@ -284,7 +281,7 @@ func TestBuildFetchurlExecutable(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := exec.Command(r.bin, "eval", writeNix(t, "\"${"+fetch+"}\"")).Output()
+	listed, err := exec.Command(r.bin, "eval", "--raw", writeNix(t, "\"${"+fetch+"}\"")).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

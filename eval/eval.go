@@ -232,7 +232,7 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	if expr == nil {
 		return Null(), nil
 	}
-	if p := expr.Pos(); p.File != "" {
+	if p := expr.Pos(); p.InFile() {
 		ev.curFile = p.File
 	}
 	switch e := expr.(type) {

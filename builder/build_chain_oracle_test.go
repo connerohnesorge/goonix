@@ -107,7 +107,7 @@ func topBuildExpr(bottomAttrs string) string {
 
 func buildStrictEval(t *testing.T, st *local.Store, expr string) (string, error) {
 	t.Helper()
-	ev := eval.NewEvaluator().WithEffects(eval.IOEffects{})
+	ev := eval.NewEvaluator().WithEffects(storeEffects(st))
 	parsed, err := parser.ParseString(expr)
 	if err != nil {
 		return "", err
@@ -214,4 +214,29 @@ func compareNarDump(t *testing.T, nixStoreRoot, nixOut, goStoreRoot, goOut strin
 	if gotHash != wantHash {
 		t.Fatalf("NAR hash go=%s nix=%s", gotHash, wantHash)
 	}
+}
+
+// storeEffects lets an evaluation add files to st, and not to the host's store.
+func storeEffects(st *local.Store) eval.ChrootIOEffects {
+	return eval.ChrootIOEffects{PhysRoot: st.Root, Place: func(p string, produce func() error) error {
+		if ok, err := st.HasPath(p); err != nil || ok {
+			return err
+		}
+		if err := produce(); err != nil {
+			return err
+		}
+		phys := local.PhysicalPath(st.Root, p)
+		if err := local.MakeReadOnly(phys); err != nil {
+			return err
+		}
+		narHash, narSize, err := local.NarHashAndSize(phys)
+		if err != nil {
+			return err
+		}
+		refs, err := st.ScanPathReferences(p)
+		if err != nil {
+			return err
+		}
+		return st.RegisterValidPath(p, narHash, narSize, refs)
+	}}
 }

@@ -23,6 +23,7 @@ func TestBuildRejectsRelocatedStoreWithoutAllowRelocated(t *testing.T) {
 	if _, err := exec.LookPath("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
 	}
+	t.Setenv("NIX_CONFIG", "extra-platforms = x86_64-linux")
 	// A non-default logical prefix is rejected whether or not a user namespace is available.
 	t.Run("logical prefix", func(t *testing.T) {
 		st, err := local.OpenStoreWithConfig(t.TempDir(), store.Config{StoreDir: "/gnu/store"})
