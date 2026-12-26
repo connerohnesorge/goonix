@@ -868,6 +868,11 @@ var (
 )
 
 func downloadChecked(rawURL string) ([]byte, error) {
+	return downloadAuthorized(rawURL, "")
+}
+
+// downloadAuthorized sends auth, if there is any, as the Authorization header.
+func downloadAuthorized(rawURL, auth string) ([]byte, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	if u, err := url.Parse(rawURL); err == nil && strings.HasSuffix(u.Hostname(), "sr.ht") {
 		// The default HTTP/2 transport has stalled in the TLS handshake
@@ -875,7 +880,14 @@ func downloadChecked(rawURL string) ([]byte, error) {
 		// HTTP/1.1 gets that status from the same host.
 		client = srhtClient()
 	}
-	resp, err := client.Get(rawURL)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("unable to download '%s': %s", rawURL, err.Error())
 	}
@@ -1085,7 +1097,11 @@ func (ev *Evaluator) fetchTreeGitHub(owner, repo, rev string) (*Value, error) {
 func fetchGitHubTree(owner, repo, rev string) (string, func(), string, int64, error) {
 	sha := rev
 	if len(sha) != 40 {
-		body, err := downloadChecked("https://api.github.com/repos/" + owner + "/" + repo + "/commits/" + refOrHead(rev))
+		auth, err := githubAuthorization()
+		if err != nil {
+			return "", nil, "", 0, err
+		}
+		body, err := downloadAuthorized(githubAPI+"/repos/"+owner+"/"+repo+"/commits/"+refOrHead(rev), auth)
 		if err != nil {
 			return "", nil, "", 0, err
 		}
