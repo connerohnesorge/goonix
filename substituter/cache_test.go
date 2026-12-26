@@ -507,12 +507,15 @@ func TestCacheThatGoesDown(t *testing.T) {
 		if ok || !substituter.IsNetworkUnavailable(err) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%s: %v, %v", kind, ok, err)
 		}
+		// Requests that were cancelled may still reach the server.
 		n := 0
+		c.mu.Lock()
 		for uri, hits := range c.hits {
 			if strings.HasSuffix(uri, kind) {
 				n += hits
 			}
 		}
+		c.mu.Unlock()
 		// All that run at once may use their attempts.
 		if limit := 5*25 + 1; n > limit {
 			t.Errorf("%s: %d requests, want at most %d", kind, n, limit)
