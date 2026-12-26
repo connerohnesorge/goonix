@@ -134,10 +134,17 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 			}
 			v = lit
 		case *parser.String:
+			if len(e.Parts) == 0 {
+				return Str("", e.P)
+			}
 			if len(e.Parts) != 1 || e.Parts[0].Interp != nil {
 				return nil
 			}
 			return Str(e.Parts[0].Text, e.P)
+		case *parser.URI:
+			return Str(e.Text, e.P)
+		case *parser.Parens:
+			v = Deferred(&Thunk{expr: e.Expr, env: t.env, pos: e.P})
 		case *parser.List:
 			if len(e.Elems) > 0 {
 				return nil
@@ -160,6 +167,9 @@ func (ev *Evaluator) peekValue(v *Value) *Value {
 				return Bool(false)
 			case "null":
 				return Null()
+			}
+			if b, ok := ev.globalBuiltin(e.Name); ok && !b.Nullary {
+				return &Value{Kind: VKBuiltin, Builtin: b}
 			}
 			return nil
 		default:

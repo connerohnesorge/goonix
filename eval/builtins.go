@@ -242,12 +242,21 @@ func (ev *Evaluator) importPathArg(v *Value, pos parser.Pos) (string, error) {
 	return resolveImportPath(path), nil
 }
 
+// resolveImportPath follows path while it is a symlink, so that relative paths
+// in the file start from where the file really is, and adds default.nix to a
+// directory.
 func resolveImportPath(path string) string {
-	st, err := os.Stat(path)
-	if err != nil {
-		return path
+	for range 1000 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
 	}
-	if st.IsDir() {
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
 		return filepath.Join(path, "default.nix")
 	}
 	return path
@@ -2597,9 +2606,16 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	}
 	out := Attrs(false)
 	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(b.Pos.File, pos)}
-	out.Attrs.Binds[ev.Intern.Intern("line")] = &AttrBinding{Value: Int(int64(b.Pos.Line))}
-	out.Attrs.Binds[ev.Intern.Intern("column")] = &AttrBinding{Value: Int(int64(b.Pos.Col))}
+	out.Attrs.Binds[ev.Intern.Intern("line")] = lazyInt(b.Pos.Line)
+	out.Attrs.Binds[ev.Intern.Intern("column")] = lazyInt(b.Pos.Col)
 	return out, nil
+}
+
+// lazyInt is a number that counts as not evaluated yet, as Nix's positions do.
+func lazyInt(n int32) *AttrBinding {
+	return &AttrBinding{Thunk: &Thunk{lazy: func(*Evaluator) (*Value, error) {
+		return Int(int64(n)), nil
+	}}}
 }
 
 func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2730,8 +2746,9 @@ func builtinFunctionArgs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	switch f.Kind {
 	case VKLambda:
 		if f.Lambda.Formals != nil {
-			for _, p := range f.Lambda.Formals.Params {
-				out.Attrs.Binds[ev.Intern.Intern(p.Name)] = &AttrBinding{Value: Bool(p.Default != nil)}
+			for i := range f.Lambda.Formals.Params {
+				p := &f.Lambda.Formals.Params[i]
+				out.Attrs.Binds[ev.Intern.Intern(p.Name)] = &AttrBinding{Value: Bool(p.Default != nil), Pos: &p.P}
 			}
 		}
 	case VKBuiltin, VKPartialBuiltin:

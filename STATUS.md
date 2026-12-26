@@ -42,6 +42,9 @@ on macOS, and newer versions of Nix or nixpkgs.
   `deepSeq` and printing, and numbers accepted where Nix wants a string.
 - `goonix eval` prints sets as `{ ... }` and strings without quotes. `--json`,
   `--xml` and `--raw` print what Nix prints.
+- Without `--strict`, a variable that refers to a later binding of the same `let`
+  or `rec` prints as its value once that is evaluated. Nix still shows it as
+  unevaluated.
 - Builds run one at a time. A builder's output goes to stdout. The build group id
   is 1000 and not 100, and `PATH`, `HOME` and `NIX_STORE` from the derivation are
   overridden.

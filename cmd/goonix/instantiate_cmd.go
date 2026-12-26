@@ -6,7 +6,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 
 	"github.com/connerohnesorge/goonix/eval"
@@ -14,16 +13,15 @@ import (
 )
 
 func cmdInstantiate(args []string) error {
-	fs := flag.NewFlagSet("instantiate", flag.ContinueOnError)
-	storeFlag := fs.String("store", "", "")
-	a, err := parseExprArgs(fs, args)
+	var storeRoot string
+	a, err := parseExprArgs(map[string]flagSpec{"--store": stringFlag(&storeRoot)}, args)
 	if err != nil {
 		return err
 	}
 	// --store is the same physical root build uses. Logical paths stay /nix/store.
 	var eff eval.Effects = eval.IOEffects{}
-	if *storeFlag != "" {
-		eff = eval.ChrootIOEffects{PhysRoot: *storeFlag}
+	if storeRoot != "" {
+		eff = eval.ChrootIOEffects{PhysRoot: storeRoot}
 	}
 	ev, err := a.configure(eval.NewEvaluator().WithEffects(eff))
 	if err != nil {

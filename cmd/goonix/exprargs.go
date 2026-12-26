@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,36 +44,69 @@ func usagef(format string, args ...any) error {
 	return usageError{fmt.Errorf(format, args...)}
 }
 
-// parseExprArgs parses args with the flags of fs and those of exprArgs. Files
-// and flags may come in any order.
-func parseExprArgs(fs *flag.FlagSet, args []string) (*exprArgs, error) {
+// flagSpec is a flag: how many values follow it, and what it does with them.
+type flagSpec struct {
+	values int
+	set    func(values []string) error
+}
+
+func boolFlag(p *bool) flagSpec {
+	return flagSpec{0, func([]string) error { *p = true; return nil }}
+}
+
+func stringFlag(p *string) flagSpec {
+	return flagSpec{1, func(v []string) error { *p = v[0]; return nil }}
+}
+
+func listFlag(p *[]string) flagSpec {
+	return flagSpec{1, func(v []string) error { *p = append(*p, v[0]); return nil }}
+}
+
+// parseExprArgs parses args as Nix's old commands do, with the flags of
+// exprArgs and those in flags. Files and flags may come in any order, and
+// -Ipath is the same as -I path.
+func parseExprArgs(flags map[string]flagSpec, args []string) (*exprArgs, error) {
 	a := &exprArgs{}
-	fs.BoolVar(&a.fromArgs, "E", false, "")
-	fs.BoolVar(&a.fromArgs, "expr", false, "")
-	fs.StringVar(&a.features, "extra-experimental-features", "", "")
-	for _, name := range []string{"I", "include"} {
-		fs.Var((*stringList)(&a.search), name, "")
+	auto := func(str bool) flagSpec {
+		return flagSpec{2, func(v []string) error {
+			a.args = append(a.args, autoArg{v[0], v[1], str})
+			return nil
+		}}
 	}
-	for _, name := range []string{"A", "attr"} {
-		fs.Var((*stringList)(&a.attrs), name, "")
+	all := map[string]flagSpec{
+		"--expr":                        boolFlag(&a.fromArgs),
+		"-E":                            boolFlag(&a.fromArgs),
+		"--attr":                        listFlag(&a.attrs),
+		"-A":                            listFlag(&a.attrs),
+		"--include":                     listFlag(&a.search),
+		"-I":                            listFlag(&a.search),
+		"--arg":                         auto(false),
+		"--argstr":                      auto(true),
+		"--extra-experimental-features": stringFlag(&a.features),
+		"--help":                        {0, func([]string) error { return flag.ErrHelp }},
 	}
-	args, err := a.takeAutoArgs(args)
-	if err != nil {
-		return nil, err
-	}
-	for {
-		if err := parseFlags(fs, args); err != nil {
-			return nil, err
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		if file := fs.Arg(0); file == "-" {
+	maps.Copy(all, flags)
+	args = splitShortFlags(args)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		spec, ok := all[arg]
+		switch {
+		case ok:
+			values := args[i+1:]
+			if len(values) < spec.values {
+				return nil, usagef("flag '%s' requires %d argument(s), but only %d were given", arg, spec.values, len(values))
+			}
+			if err := spec.set(values[:spec.values]); err != nil {
+				return nil, err
+			}
+			i += spec.values
+		case arg == "-":
 			a.stdin = true
-		} else {
-			a.files = append(a.files, file)
+		case strings.HasPrefix(arg, "-"):
+			return nil, usagef("unrecognised flag '%s'", arg)
+		default:
+			a.files = append(a.files, arg)
 		}
-		args = fs.Args()[1:]
 	}
 	if len(a.files) == 0 && !a.fromArgs && !a.stdin {
 		a.files = []string{"./default.nix"}
@@ -83,6 +117,31 @@ func parseExprArgs(fs *flag.FlagSet, args []string) (*exprArgs, error) {
 	return a, nil
 }
 
+// splitShortFlags turns -Ipath into -I path. That stops at the first --, which
+// has no other meaning here, as in Nix.
+func splitShortFlags(args []string) []string {
+	var out []string
+	for i, arg := range args {
+		if arg == "--" {
+			return append(out, args[i+1:]...)
+		}
+		if len(arg) < 3 || arg[0] != '-' || !isLetter(arg[1]) {
+			out = append(out, arg)
+			continue
+		}
+		for len(arg) > 1 && isLetter(arg[1]) {
+			out = append(out, arg[:2])
+			arg = "-" + arg[2:]
+		}
+		if len(arg) > 1 {
+			out = append(out, arg[1:])
+		}
+	}
+	return out
+}
+
+func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
+
 // parseFlags is fs.Parse with errors that the caller prints.
 func parseFlags(fs *flag.FlagSet, args []string) error {
 	fs.SetOutput(io.Discard)
@@ -91,25 +150,6 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	return usageError{err}
-}
-
-// takeAutoArgs removes --arg NAME EXPR and --argstr NAME VALUE, which the flag
-// package cannot express.
-func (a *exprArgs) takeAutoArgs(args []string) ([]string, error) {
-	var rest []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg != "--arg" && arg != "--argstr" {
-			rest = append(rest, arg)
-			continue
-		}
-		if len(args)-i < 3 {
-			return nil, usagef("flag '%s' requires 2 argument(s), but only %d were given", arg, len(args)-i-1)
-		}
-		a.args = append(a.args, autoArg{args[i+1], args[i+2], arg == "--argstr"})
-		i += 2
-	}
-	return rest, nil
 }
 
 // configure applies the arguments that change how ev evaluates.
@@ -203,14 +243,4 @@ func evalFile(ev *eval.Evaluator, file string) (*eval.Value, error) {
 		return nil, err
 	}
 	return ev.EvalFile(path)
-}
-
-// stringList is a repeatable string flag.
-type stringList []string
-
-func (l *stringList) String() string { return strings.Join(*l, " ") }
-
-func (l *stringList) Set(v string) error {
-	*l = append(*l, v)
-	return nil
 }

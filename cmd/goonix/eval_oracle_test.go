@@ -54,6 +54,7 @@ func evalFixture(t *testing.T) string {
 		"one/which.nix":   `"one"`,
 		"two/which.nix":   `"two"`,
 		"src/file":        "contents\n",
+		"sub/real/f.nix":  `{ here = ./.; }`,
 		"bytes.nix":       "\"\\\\ \001\b\f\037\177\303\251\342\200\250<>&/\"",
 		"latin1.nix":      "\"\377a\"",
 		"syntax.nix":      "{ a = ; }",
@@ -64,6 +65,11 @@ func evalFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"link.nix": "sub/link2.nix", "sub/link2.nix": "../sub/real/f.nix", "linkdir": "one"} {
+		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,6 +129,15 @@ var evalCases = [][]string{
 	{"--include", "n=one", "-E", "<n>"},
 	{"-I", "one:two", "-E", "<which.nix>"},
 	{"<nothing/here.nix>"},
+	{"-Ione", "-E", "import <which.nix>"}, // -I -o -n -e
+	{"-I./one", "-E", "import <which.nix>"},
+	{"-I", "here=", "-E", "<here>"},
+
+	// Symlinks. Relative paths start from where a file really is.
+	{"link.nix", "-A", "here"},
+	{"linkdir"},
+	{"-E", "(import ./link.nix).here"},
+	{"-E", "import ./linkdir/which.nix"},
 
 	// Selecting.
 	{"value.nix", "-A", "a", "-A", "b.1"},
@@ -158,6 +173,18 @@ var evalCases = [][]string{
 	{"-E", "{ __functor = self: { x }: x + self.n; n = 1; }", "--arg", "x", "5"},
 	{"-E", "x: x", "--arg", "x", "5"},
 	{"-E", "x", "--arg", "x", "5"},
+
+	// Flags.
+	{"-A", "--arg", "-E", `{ "--arg" = 1; }`},
+	{"--", "-E", "1"},
+	{"-E", "--", "-1"},
+	{"-AE", "a", "{ a = 1; }"},
+	{"-EA", "a", "{ a = 1; }"},
+	{"-A=a", "-E", `{ "=a" = 1; }`},
+	{"--attr=a", "-E", "{ a = 1; }"},
+	{"--strict=false", "-E", "1"},
+	{"-xml", "-E", "1"},
+	{"--E", "1"},
 
 	// Mistakes on the command line.
 	{"--no-such-flag"},
@@ -220,6 +247,20 @@ var printCases = []string{
 	`{ outPath = "o" + "p"; }`,
 	`{ __toString = self: "s" + self.x; x = "y"; }`,
 	`{ __toString = self: 1; }`,
+	`{ __toString = self: ./src; }`,
+	`{ __toString = self: /nonexistent; }`,
+	`{ __toString = self: { outPath = ./src; }; }`,
+	`builtins.getContext (builtins.toJSON { a = { __toString = self: ./src; }; b = ./src; })`,
+	`{ a = ""; b = (1); c = ("x"); d = https://example.org/x; e = (([ ])); f = let x = 1; in (x); }`,
+	`[ "" (1) https://example.org/x ]`,
+	`{ type = "derivation"; drvPath = ""; outPath = "x"; }`,
+	`{ b = 1; c = import ./latin1.nix; d = [ 1 ]; }`,
+	`{ c = import ./latin1.nix; d = throw "message"; }`,
+	`builtins.functionArgs ({ a, b ? 1 }: 1)`,
+	`builtins.unsafeGetAttrPos "a" (import ./value.nix)`,
+	"derivation",
+	"{ d = derivation; }",
+	"builtins.foldl' (a: b: [ a ]) 1 (builtins.genList (x: x) 12000)",
 	`{ a = 1; b = throw "message"; c = 2; }`,
 	`[ 1 (throw "message") ]`,
 	`builtins.listToAttrs [ { name = "a"; value = 1; } ]`,
@@ -283,7 +324,7 @@ func TestEvalPrintingMatchesNix(t *testing.T) {
 			})
 		}
 		// Positions in files have a path, and those in -E do not.
-		for _, file := range []string{"value.nix", "default.nix", "bytes.nix", "positions.nix"} {
+		for _, file := range []string{"value.nix", "default.nix", "bytes.nix", "latin1.nix", "positions.nix"} {
 			t.Run(strings.Join(append(variant[:len(variant):len(variant)], file), " "), func(t *testing.T) {
 				t.Parallel()
 				compareEval(t, bin, dir, append([]string{file}, variant...))
@@ -299,7 +340,6 @@ func TestEvalRawMatchesNix(t *testing.T) {
 	dir := evalFixture(t)
 	for _, expr := range append([]string{
 		`"no newline"`, `"one\n"`, `[ "a" ]`,
-		`{ __toString = self: ./src; }`,
 		`{ outPath = { outPath = "o"; }; }`,
 	}, printCases...) {
 		t.Run(expr, func(t *testing.T) {

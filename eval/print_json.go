@@ -5,9 +5,10 @@
 package eval
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/connerohnesorge/goonix/parser"
@@ -16,6 +17,7 @@ import (
 
 // PrintJSON returns v as nix-instantiate --eval --json prints it. Without
 // strict, a value inside v that is not evaluated yet is an error, as in Nix.
+// With the error for text that is not UTF-8 it returns what Nix prints first.
 func (ev *Evaluator) PrintJSON(v *Value, strict bool) (string, error) {
 	// The value itself is always evaluated.
 	fv, err := ev.forceValue(v)
@@ -38,143 +40,162 @@ func (ev *Evaluator) PrintRaw(v *Value) (string, error) {
 
 func (ev *Evaluator) printJSON(v *Value, strict bool) (string, []StringContextElem, error) {
 	p := &jsonPrinter{ev: ev, strict: strict, printing: map[any]bool{}}
-	x, err := p.value(v)
-	if err != nil {
+	if err := p.value(v); err != nil {
 		return "", nil, err
 	}
-	b, err := marshalNixJSON(x)
-	if err != nil {
-		return "", nil, err
-	}
-	return string(b), p.ctx.elems, nil
+	return p.out.String(), p.ctx.elems, p.invalid
 }
 
-// jsonPrinter turns values into what encoding/json can write.
+// jsonPrinter writes values as JSON. It does not use encoding/json for sets
+// and lists, which stops at a depth of 10,000.
 type jsonPrinter struct {
 	ev       *Evaluator
+	out      strings.Builder
 	strict   bool
 	ctx      contextUnion
 	printing map[any]bool // the sets and lists around the current value
+
+	// invalid is the first string that is not UTF-8. Nix evaluates everything
+	// before it writes, so an evaluation error counts more, and out ends
+	// where the string would start.
+	invalid error
 }
 
-func (p *jsonPrinter) value(v *Value) (any, error) {
+func (p *jsonPrinter) write(s string) {
+	if p.invalid == nil {
+		p.out.WriteString(s)
+	}
+}
+
+func (p *jsonPrinter) value(v *Value) error {
 	fv := v
 	if p.strict {
 		var err error
 		if fv, err = p.ev.forceValue(v); err != nil {
-			return nil, err
+			return err
 		}
 	} else if fv = p.ev.peekValue(v); fv == nil {
-		return nil, fmt.Errorf("cannot convert a thunk to JSON")
+		return errors.New("cannot convert a thunk to JSON")
 	}
 	switch fv.Kind {
 	case VKNull:
-		return nil, nil
+		p.write("null")
 	case VKBool:
-		return fv.Bool, nil
+		p.write(strconv.FormatBool(fv.Bool))
 	case VKInt:
-		return fv.Int, nil
+		p.write(strconv.FormatInt(fv.Int, 10))
 	case VKFloat:
 		if nixFloatNonFinite(fv.Float) {
-			return nil, nil
+			p.write("null")
+		} else {
+			p.write(formatNixJSONFloat(fv.Float))
 		}
-		return json.Number(formatNixJSONFloat(fv.Float)), nil
 	case VKString:
-		return p.string(fv.String, fv.Ctx)
+		p.ctx.add(fv.Ctx)
+		return p.string(fv.String)
 	case VKPath:
-		return p.path(fv.Path)
+		s, ctx, err := p.ev.jsonCopiedPath(fv.Path)
+		if err != nil {
+			return err
+		}
+		p.ctx.add(ctx)
+		return p.string(s)
 	case VKList:
 		return p.list(fv.List)
 	case VKAttrs:
 		return p.set(fv)
 	default:
-		return nil, fmt.Errorf("cannot convert %s to JSON", nixShowType(fv))
+		return fmt.Errorf("cannot convert %s to JSON", nixShowType(fv))
 	}
+	return nil
 }
 
-func (p *jsonPrinter) string(s string, ctx []StringContextElem) (any, error) {
+func (p *jsonPrinter) string(s string) error {
 	if i := invalidUTF8(s); i >= 0 {
-		return nil, fmt.Errorf("[json.exception.type_error.316] invalid UTF-8 byte at index %d: 0x%02X", i, s[i])
+		p.write(`"`)
+		if p.invalid == nil {
+			p.invalid = fmt.Errorf("[json.exception.type_error.316] invalid UTF-8 byte at index %d: 0x%02X", i, s[i])
+		}
+		return nil
 	}
-	p.ctx.add(ctx)
-	return s, nil
-}
-
-// path copies a path to the store, or finds out where it would be, and
-// returns its store path.
-func (p *jsonPrinter) path(path string) (any, error) {
-	s, ctx, err := p.ev.jsonCopiedPath(path)
+	b, err := marshalNixJSON(s)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return p.string(s, ctx)
+	p.write(string(b))
+	return nil
 }
 
-func (p *jsonPrinter) list(elems []*Value) (any, error) {
-	out := make([]any, len(elems))
+func (p *jsonPrinter) list(elems []*Value) error {
 	if len(elems) == 0 {
-		return out, nil
+		p.write("[]")
+		return nil
 	}
 	leave, err := enterNested(p.printing, &elems[0])
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer leave()
 	for i, el := range elems {
-		if out[i], err = p.value(el); err != nil {
-			return nil, err
+		if i == 0 {
+			p.write("[")
+		} else {
+			p.write(",")
+		}
+		if err := p.value(el); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	p.write("]")
+	return nil
 }
 
 // set prints a set as Nix's printValueAsJSON does. A set with __toString is
 // the string that gives, and one with outPath is its outPath alone, so a
 // derivation does not lead back into itself through its out attribute.
-func (p *jsonPrinter) set(set *Value) (any, error) {
+func (p *jsonPrinter) set(set *Value) error {
 	ev := p.ev
 	leave, err := enterNested(p.printing, set.Attrs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer leave()
 	if b := set.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
 		f, err := ev.attrBindingValue(b)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		result, err := ev.applyCallable(f, set, parser.Pos{})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if result, err = ev.forceValue(result); err != nil {
-			return nil, err
-		}
-		if result.Kind == VKPath {
-			return p.path(result.Path)
-		}
-		s, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, CopyPaths: true})
+		// Unlike a path elsewhere in the value, one from here is not copied
+		// to the store.
+		s, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return p.string(s.String, s.Ctx)
+		p.ctx.add(s.Ctx)
+		return p.string(s.String)
 	}
 	if b := set.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
 		return p.value(bindingValue(b))
 	}
-	out := make(map[string]any, len(set.Attrs.Binds))
-	// In order of name, so that the first error is the same every time.
-	for _, name := range attrNames(ev, set) {
-		if _, err := p.string(name, nil); err != nil {
-			return nil, err
+	p.write("{")
+	for i, name := range attrNames(ev, set) {
+		if i > 0 {
+			p.write(",")
 		}
-		v, err := p.value(bindingValue(set.Attrs.Binds[ev.Intern.Intern(name)]))
-		if err != nil {
-			return nil, err
+		if err := p.string(name); err != nil {
+			return err
 		}
-		out[name] = v
+		p.write(":")
+		if err := p.value(bindingValue(set.Attrs.Binds[ev.Intern.Intern(name)])); err != nil {
+			return err
+		}
 	}
-	return out, nil
+	p.write("}")
+	return nil
 }
 
 func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {

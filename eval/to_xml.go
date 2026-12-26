@@ -151,6 +151,15 @@ func (p *xmlPrinter) value(v *Value) error {
 		return p.set(fv)
 	case VKLambda:
 		p.function(fv.Lambda)
+	case VKBuiltin:
+		if fv.Builtin.Name != "derivation" {
+			p.empty("unevaluated")
+			return nil
+		}
+		// In Nix this one is a function in derivation.nix.
+		defer p.open("function", p.position(derivationPos(30, 1))...)()
+		defer p.open("attrspat", xmlAttr{"ellipsis", "1"}, xmlAttr{"name", "drvAttrs"})()
+		p.empty("attr", xmlAttr{"name", "outputs"})
 	default:
 		p.empty("unevaluated")
 	}

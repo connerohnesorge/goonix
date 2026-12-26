@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,21 +18,22 @@ import (
 )
 
 func cmdBuild(args []string) error {
-	fs := flag.NewFlagSet("build", flag.ContinueOnError)
-	storeFlag := fs.String("store", "", "")
-	// Rewrites store paths when /nix/store cannot be mounted. For tests only.
-	allowRelocated := fs.Bool("allow-relocated-store", false, "")
-	substituterURL := fs.String("substituter", "", "")
-	var trustedKeys stringList
-	fs.Var(&trustedKeys, "trusted-key", "")
-	a, err := parseExprArgs(fs, args)
+	var physRoot, substituterURL string
+	var allowRelocated bool
+	var trustedKeys []string
+	a, err := parseExprArgs(map[string]flagSpec{
+		"--store":       stringFlag(&physRoot),
+		"--substituter": stringFlag(&substituterURL),
+		"--trusted-key": listFlag(&trustedKeys),
+		// Rewrites store paths when /nix/store cannot be mounted. For tests only.
+		"--allow-relocated-store": boolFlag(&allowRelocated),
+	}, args)
 	if err != nil {
 		return err
 	}
 	if len(a.files) != 1 || len(a.attrs) != 1 || a.stdin {
 		return usagef("build expects one file and one attribute")
 	}
-	physRoot := *storeFlag
 	if physRoot == "" {
 		physRoot = defaultBuildStoreRoot()
 	}
@@ -93,7 +93,7 @@ func cmdBuild(args []string) error {
 		return err
 	}
 
-	subCfg := substituter.Config{CacheURL: *substituterURL}
+	subCfg := substituter.Config{CacheURL: substituterURL}
 	for _, k := range trustedKeys {
 		pk, err := signature.ParsePublicKey(k)
 		if err != nil {
@@ -106,7 +106,7 @@ func cmdBuild(args []string) error {
 		Store: st,
 		Config: builder.Config{
 			Substituter:    sub,
-			AllowRelocated: *allowRelocated,
+			AllowRelocated: allowRelocated,
 		},
 		Load: func(p string) (*gonixdrv.Derivation, error) {
 			if d, ok := ev.RegisteredDerivation(p); ok {

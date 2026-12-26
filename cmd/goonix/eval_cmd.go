@@ -5,7 +5,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 
@@ -14,23 +13,25 @@ import (
 
 // cmdEval is nix-instantiate --eval.
 func cmdEval(args []string) error {
-	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
-	strict := fs.Bool("strict", false, "")
-	output := ""
-	for _, kind := range []string{"json", "xml", "raw"} {
-		fs.BoolFunc(kind, "", func(string) error {
-			output = kind // the last one counts, as in Nix
-			return nil
-		})
+	var strict, noLocation, readWrite bool
+	var output string
+	kind := func(name string) flagSpec {
+		return flagSpec{0, func([]string) error { output = name; return nil }}
 	}
-	noLocation := fs.Bool("no-location", false, "")
-	readWrite := fs.Bool("read-write-mode", false, "")
-	a, err := parseExprArgs(fs, args)
+	a, err := parseExprArgs(map[string]flagSpec{
+		"--strict":          boolFlag(&strict),
+		"--no-location":     boolFlag(&noLocation),
+		"--read-write-mode": boolFlag(&readWrite),
+		// The last one counts, as in Nix.
+		"--json": kind("json"),
+		"--xml":  kind("xml"),
+		"--raw":  kind("raw"),
+	}, args)
 	if err != nil {
 		return err
 	}
 	var eff eval.Effects = eval.IOEffects{}
-	if !*readWrite {
+	if !readWrite {
 		eff = eval.ReadOnlyEffects{Effects: eff}
 	}
 	ev, err := a.configure(eval.NewEvaluator().WithEffects(eff))
@@ -47,10 +48,11 @@ func cmdEval(args []string) error {
 		}
 		switch output {
 		case "xml":
-			return ev.PrintXML(os.Stdout, v, *strict, !*noLocation)
+			return ev.PrintXML(os.Stdout, v, strict, !noLocation)
 		case "json":
-			s, err := ev.PrintJSON(v, *strict)
+			s, err := ev.PrintJSON(v, strict)
 			if err != nil {
+				fmt.Print(s)
 				return err
 			}
 			fmt.Println(s)
@@ -61,7 +63,7 @@ func cmdEval(args []string) error {
 			}
 			fmt.Print(s)
 		default:
-			if *strict {
+			if strict {
 				return usagef("--strict needs --json or --xml")
 			}
 			fmt.Println(v.DisplayString(ev, ev.Intern))

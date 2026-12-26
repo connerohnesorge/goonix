@@ -128,6 +128,9 @@ func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 		default:
 			continue
 		}
+		if c == "" {
+			c = "."
+		}
 		if _, err := os.Stat(c); err == nil {
 			// -I takes a directory relative to the working directory.
 			return filepath.Abs(c)

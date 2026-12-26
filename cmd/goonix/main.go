@@ -133,7 +133,7 @@ Usage:
 FILE is a .nix file, a directory with a default.nix, <a/lookup/path>, or - for
 standard input. It is ./default.nix when none is given.
 
-EXPR OPTIONS are those of nix-instantiate:
+EXPR OPTIONS mean what they mean for nix-instantiate:
   -E, --expr             every FILE is an expression
   -A, --attr PATH        select an attribute, such as python3Packages.numpy (repeatable)
   -I, --include PATH     add PATH or NAME=PATH to the search path (repeatable)
