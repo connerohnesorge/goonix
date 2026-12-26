@@ -23,6 +23,7 @@ import (
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/store/place"
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
 
@@ -332,7 +333,7 @@ func (ev *Evaluator) copyStoredDerivation(drvPath string, seen map[string]bool) 
 	if err != nil {
 		return err
 	}
-	return store.WriteTextToStore(phys, string(body))
+	return place.Text(phys, string(body))
 }
 
 func (ev *Evaluator) writeDerivationFile(cfg store.Config, drv *DerivationValue) error {
@@ -352,7 +353,7 @@ func (ev *Evaluator) writeDerivationFile(cfg store.Config, drv *DerivationValue)
 		dest = ev.physicalStorePath(drv.DrvPath)
 	}
 	_ = os.Remove(dest)
-	return store.WriteTextToStore(dest, body)
+	return place.Text(dest, body)
 }
 
 // PrepareDerivationPaths fills drvPath and output paths on drv the same way as derivationStrict.

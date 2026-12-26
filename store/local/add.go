@@ -23,7 +23,7 @@ import (
 	"github.com/nix-community/go-nix/pkg/nixbase32"
 	"github.com/nix-community/go-nix/pkg/nixhash"
 
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 )
 
 // AddToStoreText adds a text object that refers to every valid path whose hash
@@ -38,7 +38,7 @@ func (s *Store) AddToStoreText(name, contents string) (logicalPath string, err e
 		return "", err
 	}
 	return logicalPath, s.add(logicalPath, refs, func(phys string) error {
-		return store.WriteTextToStore(phys, contents)
+		return place.Text(phys, contents)
 	})
 }
 
@@ -50,7 +50,7 @@ func (s *Store) AddToStore(source, name string) (logicalPath string, err error) 
 		return "", err
 	}
 	return logicalPath, s.add(logicalPath, nil, func(phys string) error {
-		if err := store.CopyPathToStore(source, phys); err != nil {
+		if err := place.Tree(source, phys); err != nil {
 			return err
 		}
 		// The path was computed from an earlier read of the source.

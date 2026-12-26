@@ -21,15 +21,6 @@ func IsExecutable(path string, fi fs.FileInfo) bool {
 	return fi.Mode()&0o100 != 0
 }
 
-// MarkExecutable makes the regular file at path executable.
-func MarkExecutable(path string) error {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	return os.Chmod(path, fi.Mode().Perm()|0o111)
-}
-
 // ReadLinkTarget returns the target of the symlink at path as a NAR stores it.
 func ReadLinkTarget(path string) (string, error) {
 	return os.Readlink(path)

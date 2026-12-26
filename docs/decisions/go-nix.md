@@ -6,29 +6,32 @@ Phase 4a needs pure functions for Nix store paths, content hashes, NAR serializa
 
 ## Decision
 
-Depend on **github.com/nix-community/go-nix** and wrap:
+goonix imports the packages of go-nix that give Nix's results, and has code of its own in `store/` and `substituter/`
+where go-nix does not, or where goonix needs more than it offers. There is no fork.
 
-- `pkg/nixbase32` and `pkg/nixhash` for hash parsing and store-path digests
-- `pkg/storepath` for path structure and validation
-- `pkg/nar` for NAR output and recursive path hashing
-- `pkg/derivation` for `.drv` parsing and path/output computation
+`TestGoNixAgainstGoldens` runs go-nix on results of Nix 2.24.9: the 253 `.drv` files in the closure of `hello`, 57
+file trees, and 64 narinfo files from cache.nixos.org. `TestGoNixPackages` allows no other imports than those below.
 
-Do **not** import `pkg/sqlite` or other persistence layers from go-nix. Goonix will introduce its own store backend when we need mutation and querying.
+| Package | Used as | Result |
+|---------|---------|--------|
+| `nixbase32`, `nixhash` | library | Right in the 171 cases of `TestSourcePathsMatchNix` |
+| `storepath` | library, for the digest and name of a path | The same cases. Nix's rules for names are in `store/path.go` |
+| `derivation` | library, for its types | Reads and writes all 253 files as they are. It writes a quote or backslash in a builder's argument without its escape, so goonix reads and writes `.drv` files itself |
+| `nar` | library, for the header type | 56 of 57 trees are right: it refuses a file named `..x`. Its reader takes padding that is not zero, and an archive that stops early. goonix reads and writes archives itself |
+| `narinfo` | not used | Reads all 64 files and adds an empty `References` line to 12 of them when it prints them. goonix has its own parser, which also checks what a cache could forge |
+| `narinfo/signature` | library | Verifies all 64 files |
+| `sqlite` | never | Needs cgo |
+
+None of the imported packages, nor what they depend on, uses cgo.
 
 ## Consequences
 
-- Faster bootstrap: we inherit battle-tested parsing and hashing instead of reimplementing ATerm and NAR details.
-- CGO-free builds remain possible when only these packages are linked (verified with `CGO_ENABLED=0 go test ./...`).
-- Store directory customization is handled in goonix `store.Config` by rewriting prefixes; go-nix itself hardcodes `/nix/store` internally when fingerprinting derivations.
+- go-nix has `/nix/store` built in. goonix takes the store directory from `store.Config`.
+- go-nix has had no commit since January 2025. If a package turns out wrong, it is replaced as the others were. The
+  parts still in use are small.
 
 ## Alternatives considered
 
-- **Reimplement from scratch** — high correctness risk for subtle Nix compatibility details.
-- **Use go-nix sqlite store wholesale** — pulls CGO/sqlite into the default build and couples us to an experimental persistence layout we do not need yet.
-
-## Update
-
-go-nix's `.drv` reader and writer leave out the escapes in builder arguments, and
-its NAR reader accepts non-zero padding and an archive that stops before its end.
-goonix reads and writes `.drv` files and reads NARs with its own code in `store/`,
-and keeps go-nix's types, hashes and NAR writer.
+- **Write everything from scratch.** The hashes and signatures of go-nix are right, so that would gain nothing.
+- **Fork go-nix.** The parts that are wrong are small enough to have in goonix.
+- **Use go-nix's SQLite store.** It needs cgo. See [store-database.md](store-database.md).

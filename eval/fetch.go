@@ -7,6 +7,7 @@ package eval
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/connerohnesorge/goonix/fetch"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/store/place"
 )
 
 func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, error) {
@@ -28,11 +30,27 @@ func (ev *Evaluator) materializeTreeSource(sourceDir, name string) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	err = ev.addToStore(logical, func(phys string) error { return store.CopyPathToStore(sourceDir, phys) })
+	err = ev.addToStore(logical, func(phys string) error { return copyTree(cfg, sourceDir, phys, logical, name) })
 	if err != nil {
 		return nil, err
 	}
 	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, parser.Pos{}), nil
+}
+
+// copyTree copies a source to phys, which is where logical is on this machine.
+// logical comes from an earlier read of the source, which can have changed.
+func copyTree(cfg store.Config, sourceDir, phys, logical, name string) error {
+	if err := place.Tree(sourceDir, phys); err != nil {
+		return err
+	}
+	copied, err := cfg.StorePathForFilesystemPath(phys, name)
+	if err == nil && copied != logical {
+		err = fmt.Errorf("'%s' changed while it was being added to the store", sourceDir)
+	}
+	if err != nil {
+		return errors.Join(err, place.Remove(phys))
+	}
+	return nil
 }
 
 func builtinFetchGit(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -306,7 +324,7 @@ func (ev *Evaluator) fetchPinned(pos parser.Pos, args []*Value, who, name string
 }
 
 func (ev *Evaluator) placeFetched(file, logical string) error {
-	return ev.addToStore(logical, func(phys string) error { return store.CopyPathToStore(file, phys) })
+	return ev.addToStore(logical, func(phys string) error { return place.Tree(file, phys) })
 }
 
 func fileSHA256(file string) (string, error) {

@@ -32,6 +32,7 @@ import (
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/store/place"
 	"github.com/connerohnesorge/goonix/substituter"
 )
 
@@ -491,7 +492,7 @@ func (b *Builder) fetchOneURLOnce(ctx context.Context, d *gonixdrv.Derivation, r
 			return err
 		}
 		if fi.Mode().IsRegular() {
-			if err := store.MarkExecutable(phys); err != nil {
+			if err := place.MarkExecutable(phys); err != nil {
 				return err
 			}
 		}

@@ -28,6 +28,7 @@ Pinned Nix version: `internal/nixversion` (also re-exported from `internal/oracl
 | `parser/` | 1 | Hand-written lexer/parser + `--parse` printer |
 | `data/` | 3 | Value representation (plain Go pointers; see `data/DECISION.md`) |
 | `store/` | 4a | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
+| `store/place/` | 4a | Writing objects into a store directory |
 | `store/local/` | 4b | On-disk store + `modernc.org/sqlite` metadata |
 | `eval/` | 2 / 2b | Lazy evaluator + builtins / NIX_PATH |
 | `fetch/` | — | Git, Mercurial, tarball and file fetchers |

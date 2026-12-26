@@ -18,7 +18,7 @@ import (
 	"github.com/connerohnesorge/goonix/internal/testutil"
 )
 
-var updateFetch = flag.Bool("update-fetch", false, "write testdata/fetch from the output of Nix 2.24.9")
+var updateNix = flag.Bool("update-nix", false, "write the results in testdata/fetch and testdata/store from the output of Nix 2.24.9")
 
 // fetchCase is one fetcher call. In expr, @ROOT@ is the directory that holds
 // the fixtures and @HTTP@ is the address of the test's server.
@@ -69,19 +69,33 @@ func trimLines(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// runFetchCases evaluates every case with goonix and compares the result with
-// testdata/fetch/<file>. Where Nix 2.24.9 is installed, the file itself is
-// compared with what Nix returns now, or written by it with -update-fetch.
-// names holds the values of the placeholders.
+// runFetchCases is runNixCases for calls of the fetchers. It compares the
+// attributes of their results.
 func runFetchCases(t *testing.T, file string, names map[string]string, cases []fetchCase) {
 	t.Helper()
-	path := filepath.Join(testutil.ModuleRoot(t), "testdata", "fetch", file)
+	var shown []fetchCase
+	for _, c := range cases {
+		// A set with an outPath converts to JSON as that path alone, so the
+		// path gets another name.
+		c.expr = `let r = ` + c.expr + `; in builtins.toJSON (if builtins.isAttrs r then builtins.removeAttrs r [ "outPath" ] // { path = r.outPath; } else { path = r; })`
+		shown = append(shown, c)
+	}
+	runNixCases(t, "fetch/"+file, names, shown)
+}
+
+// runNixCases evaluates every case, a string, with goonix and compares the
+// result with the one in testdata/<file>. Where Nix 2.24.9 is installed, the file itself is
+// compared with what Nix returns now, or written by it with -update-nix.
+// names holds the values of the placeholders.
+func runNixCases(t *testing.T, file string, names map[string]string, cases []fetchCase) {
+	t.Helper()
+	path := filepath.Join(testutil.ModuleRoot(t), "testdata", filepath.FromSlash(file))
 	golden := map[string]fetchGolden{}
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &golden); err != nil {
 			t.Fatal(err)
 		}
-	} else if !*updateFetch {
+	} else if !*updateNix {
 		t.Fatal(err)
 	}
 	fill := func(s string) string {
@@ -107,9 +121,7 @@ func runFetchCases(t *testing.T, file string, names map[string]string, cases []f
 			t.Fatalf("two cases are named %q", c.name)
 		}
 		seen[c.name] = true
-		// A set with an outPath converts to JSON as that path alone, so the
-		// path gets another name.
-		expr := fill(`let r = ` + c.expr + `; in builtins.toJSON (if builtins.isAttrs r then builtins.removeAttrs r [ "outPath" ] // { path = r.outPath; } else { path = r; })`)
+		expr := fill(c.expr)
 		t.Run(c.name, func(t *testing.T) {
 			// What Nix returns can depend on what it fetched before.
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -120,7 +132,7 @@ func runFetchCases(t *testing.T, file string, names map[string]string, cases []f
 				} else {
 					got.Value = v
 				}
-				if *updateFetch {
+				if *updateNix {
 					golden[c.name] = got
 				} else if got != golden[c.name] {
 					t.Fatalf("%s is out of date\nfile %+v\nnix  %+v", file, golden[c.name], got)
@@ -145,7 +157,7 @@ func runFetchCases(t *testing.T, file string, names map[string]string, cases []f
 			}
 		})
 	}
-	if *updateFetch {
+	if *updateNix {
 		for name := range golden {
 			if !seen[name] {
 				delete(golden, name)

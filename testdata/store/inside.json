@@ -1,0 +1,68 @@
+{
+	"JSON": {
+		"value": "\"/nix/store/njan6is1wpgzmv85p153z90yn98qf0bw-sub\""
+	},
+	"argument": {
+		"error": "@S@/sub/deep/z regular"
+	},
+	"context": {
+		"value": "{\"/nix/store/njan6is1wpgzmv85p153z90yn98qf0bw-sub\":{\"path\":true}}"
+	},
+	"derivation": {
+		"value": "/nix/store/fhlvlbwcxxl3jyqbfpm0hyzdm50d7j06-d.drv"
+	},
+	"directory": {
+		"value": "/nix/store/njan6is1wpgzmv85p153z90yn98qf0bw-sub"
+	},
+	"file": {
+		"value": "/nix/store/7rp07wcszrpj1883pjamz25xp09lhiv6-file"
+	},
+	"filter": {
+		"value": "/nix/store/byswgy847asznb2cv2gd86p8m318jrca-vxz4y0k6akm5l7sw4db6fnrimgk6f3nk-goonix-inside-store"
+	},
+	"flat": {
+		"value": "/nix/store/xqdnx019dw4v1pnz61vcfgpaiwjiyc00-link"
+	},
+	"known": {
+		"value": "/nix/store/vxz4y0k6akm5l7sw4db6fnrimgk6f3nk-goonix-inside-store"
+	},
+	"known hash, other name": {
+		"error": "path '/none' does not exist"
+	},
+	"known, filter": {
+		"error": "asked"
+	},
+	"known, filter is a function": {
+		"value": "/nix/store/vxz4y0k6akm5l7sw4db6fnrimgk6f3nk-goonix-inside-store"
+	},
+	"link": {
+		"value": "/nix/store/gmjaw6ni2rwcpjf8vwq22jq2ll9djbmv-link"
+	},
+	"link upwards": {
+		"value": "/nix/store/mw1g424rlhkq5j1h40ysbr5brxmdxrk8-up"
+	},
+	"list": {
+		"value": "{\"deep\":\"directory\",\"run\":\"regular\",\"up\":\"symlink\"}"
+	},
+	"missing": {
+		"error": "path '@S@/none' does not exist"
+	},
+	"no copy": {
+		"value": "/nix/store/vxz4y0k6akm5l7sw4db6fnrimgk6f3nk-goonix-inside-store/sub"
+	},
+	"no copy, context": {
+		"value": "false"
+	},
+	"path": {
+		"value": "/nix/store/9czyrhc017r9q25vlpgpfcpz1adf4pc9-x"
+	},
+	"read": {
+		"value": "z"
+	},
+	"through a link": {
+		"value": "/nix/store/nbi5d9mhdpjldzs3gxwl1zcvm475rcf5-deep"
+	},
+	"whole": {
+		"value": "/nix/store/qdnr005wsl1875d9rrqp4js542zkkc9p-vxz4y0k6akm5l7sw4db6fnrimgk6f3nk-goonix-inside-store"
+	}
+}

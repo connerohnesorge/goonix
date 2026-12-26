@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/store/place"
 )
 
 // Nix builds the outputs of testdata/refsbuilder, and goonix scans the same
@@ -58,7 +58,7 @@ derivation ({
 		want := nixStore(t, root, "-q", "--references", p)
 		slices.Sort(want)
 		total += len(want)
-		if err := store.CopyPathToStore(filepath.Join(root, p), local.PhysicalPath(st.Root, p)); err != nil {
+		if err := place.Tree(filepath.Join(root, p), local.PhysicalPath(st.Root, p)); err != nil {
 			t.Fatal(err)
 		}
 		got, err := st.ScanPathReferences(p)

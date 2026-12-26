@@ -17,7 +17,7 @@ Nix, and not from hand-written values.
 5. The native Windows build of `hello` keeps matching its published hash.
 6. Evaluating a NixOS system takes at most twice Nix's time and memory.
 7. Every acceptance box in issues #2 to #14 is ticked with a test, or struck out
-   with a reason.
+   with a reason. [docs/acceptance.md](docs/acceptance.md) lists the tests.
 
 Out of scope: a daemon, remote builders, content-addressed derivations, builds
 on macOS, and newer versions of Nix or nixpkgs.
@@ -37,6 +37,7 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error and exit status, as Nix | `builder.TestOutputChecksMatchNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
+| Store paths | 171 texts, sources, derivations and `<nix/fetchurl.nix>` calls give Nix's path or its error | `eval.TestSourcePathsMatchNix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
 | Fetchers | `fetchGit`, `fetchMercurial`, `fetchTarball`, `fetchurl` and the git, hg, path, tarball and file types of `fetchTree` give Nix's attributes, paths and errors in 260 cases, over local repositories and a local server | `eval.TestFetchGitMatchesNix`, `TestFetchMercurialMatchesNix`, `TestFetchURLMatchesNix`, `TestGetFlakeMatchesNix` |
 
@@ -74,7 +75,6 @@ on macOS, and newer versions of Nix or nixpkgs.
   cache.
 - goonix does not read the configuration of a Mercurial repository that it
   fetches (`.hg/hgrc`), since that can name programs to run. Nix reads it.
-- Access tokens for GitHub, GitLab and SourceHut are not used.
 - A `text` hash other than SHA-256 is an error. Nix 2.24.9 aborts there.
 
 ## How it is checked
