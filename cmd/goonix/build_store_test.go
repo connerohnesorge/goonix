@@ -319,7 +319,7 @@ func TestBuildUnpackRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Evaluation stores what a link points to, so the link itself is added here.
-	storedLink, err := r.open().AddToStoreRecursive(link, "link.tar")
+	storedLink, err := r.open().AddToStore(link, "link.tar")
 	if err != nil {
 		t.Fatal(err)
 	}

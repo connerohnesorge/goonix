@@ -50,13 +50,13 @@ func TestCoerceAttrSetWithoutOutPathErrors(t *testing.T) {
 
 func TestPathPlusStringStaysPath(t *testing.T) {
 	ev := NewEvaluator()
-	p := Path("./foo")
+	p := Path("/foo")
 	s := Str("bar", parser.Pos{})
 	v, err := ev.concatCoercedStrings(p, s, parser.Pos{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Kind != VKPath || v.Path != "./foobar" {
+	if v.Kind != VKPath || v.Path != "/foobar" {
 		t.Fatalf("got %v", v)
 	}
 	if len(v.Ctx) != 0 {
