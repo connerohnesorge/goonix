@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/connerohnesorge/goonix/store/local"
 )
@@ -11,17 +10,16 @@ import (
 // nix-hash --type sha256 --base32 does, with the sha256: prefix narinfo uses.
 // On Windows the NAR reads the executable stream and case-hack names, so this
 // is the hash a Windows store registers.
-func cmdHashPath(args []string) {
+func cmdHashPath(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "hash-path expects one or more paths")
-		os.Exit(2)
+		return usagef("hash-path expects one or more paths")
 	}
 	for _, p := range args {
 		h, _, err := local.NarHashAndSize(p)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
 		fmt.Printf("sha256:%s\n", h)
 	}
+	return nil
 }

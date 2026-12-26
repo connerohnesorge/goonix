@@ -6,7 +6,7 @@ package eval
 
 import (
 	"errors"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -215,7 +215,7 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 	storePath, ok := ev.copiedPaths[p]
 	if !ok {
 		source, err := ev.resolveSourcePath(p)
-		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return nil, evalErr(pos, "path '%s' does not exist", p)
 		}
 		if err != nil {
@@ -245,7 +245,7 @@ func (ev *Evaluator) copyPathToStore(p string, pos parser.Pos) (*Value, error) {
 func (ev *Evaluator) resolveSourcePath(p string) (string, error) {
 	phys := ev.physicalStorePath(p)
 	source, err := filepath.EvalSymlinks(phys)
-	if os.IsNotExist(err) && phys != p {
+	if errors.Is(err, fs.ErrNotExist) && phys != p {
 		return filepath.EvalSymlinks(p)
 	}
 	return source, err

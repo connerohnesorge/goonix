@@ -15,18 +15,16 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"runtime/pprof"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // startProfile writes a CPU profile to $GOONIX_CPUPROFILE. With
@@ -70,185 +68,95 @@ func startProfile() func() {
 	return stop
 }
 
-func main() {
-	defer startProfile()()
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
-	}
-	switch os.Args[1] {
-	case "parse":
-		cmdParse(os.Args[2:])
-	case "eval":
-		cmdEval(os.Args[2:])
-	case "instantiate":
-		cmdInstantiate(os.Args[2:])
-	case "derivation-show":
-		cmdDerivationShow(os.Args[2:])
-	case "build":
-		cmdBuild(os.Args[2:])
-	case "drv-diff":
-		cmdDrvDiff(os.Args[2:])
-	case "gc":
-		cmdGC(os.Args[2:])
-	case "hash-path":
-		cmdHashPath(os.Args[2:])
-	case "help", "-h", "--help":
-		usage()
-	default:
-		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", os.Args[1])
-		usage()
-		os.Exit(2)
-	}
+// commands maps each subcommand to its function.
+var commands = map[string]func([]string) error{
+	"parse":           cmdParse,
+	"eval":            cmdEval,
+	"instantiate":     cmdInstantiate,
+	"derivation-show": cmdDerivationShow,
+	"build":           cmdBuild,
+	"drv-diff":        cmdDrvDiff,
+	"gc":              cmdGC,
+	"hash-path":       cmdHashPath,
 }
 
-func usage() {
-	fmt.Fprintf(os.Stderr, `goonix — minimal Nix evaluator
+func main() {
+	stop := startProfile()
+	err := run(os.Args[1:])
+	stop()
+	os.Exit(report(err))
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return usagef("no command given")
+	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		return flag.ErrHelp
+	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		return usagef("unknown command '%s'", args[0])
+	}
+	return cmd(args[1:])
+}
+
+// report prints err to stderr and returns the exit code, which is 1 for every
+// error, as in nix-instantiate. Help is not an error, and goes to stdout.
+func report(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Print(usage)
+		return 0
+	}
+	fmt.Fprintf(os.Stderr, "error: %s\n", err)
+	if errors.As(err, new(usageError)) {
+		fmt.Fprintln(os.Stderr, "Try 'goonix --help' for more information.")
+	}
+	return 1
+}
+
+const usage = `goonix — minimal Nix evaluator
 
 Usage:
-  goonix parse <file.nix>
-  goonix eval [--json] [--pure] [-I path]... [-A attr] [--arg name expr] [--argstr name str] <file.nix|dir>
-  goonix instantiate [--store DIR] [-I path]... [-A attr] [--arg name expr] [--argstr name str] <file.nix|dir>
-  goonix build [--store DIR] [--substituter URL] [--trusted-key KEY]... [-I path]... [-A attr] [--arg name expr] [--argstr name str] <file.nix|dir>
-  goonix derivation-show [--go-eval FILE [-I path]...] [--nix PATH]
-  goonix drv-diff --nix-instantiate FILE | --nix-drv PATH --go-eval FILE [-I path]...
+  goonix parse FILE
+  goonix eval [--strict] [--json | --xml [--no-location] | --raw] [--read-write-mode] [EXPR OPTIONS] [FILE...]
+  goonix instantiate [--store DIR] [EXPR OPTIONS] [FILE...]
+  goonix build [--store DIR] [--substituter URL] [--trusted-key KEY]... [EXPR OPTIONS] [FILE]
+  goonix derivation-show [--go-eval FILE | --nix-drv PATH | --nix-instantiate FILE]
+  goonix drv-diff --go-eval FILE (--nix-drv PATH | --nix-instantiate FILE)
   goonix gc --store DIR
   goonix hash-path PATH...
 
-`)
-}
+FILE is a .nix file, a directory with a default.nix, <a/lookup/path>, or - for
+standard input. It is ./default.nix when none is given.
 
-func cmdParse(args []string) {
-	fs := flag.NewFlagSet("parse", flag.ExitOnError)
-	_ = fs.Parse(args)
-	rest := fs.Args()
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "parse expects one file argument")
-		os.Exit(2)
+EXPR OPTIONS mean what they mean for nix-instantiate:
+  -E, --expr             every FILE is an expression
+  -A, --attr PATH        select an attribute, such as python3Packages.numpy (repeatable)
+  -I, --include PATH     add PATH or NAME=PATH to the search path (repeatable)
+  --arg NAME EXPR        call functions with this argument (repeatable)
+  --argstr NAME STRING   the same, with a string
+  --extra-experimental-features FEATURES
+`
+
+func cmdParse(args []string) error {
+	fs := flag.NewFlagSet("parse", flag.ContinueOnError)
+	if err := parseFlags(fs, args); err != nil {
+		return err
 	}
-	expr, err := parser.ParseFile(rest[0])
+	if fs.NArg() != 1 {
+		return usagef("parse expects one file")
+	}
+	expr, err := parser.ParseFile(fs.Arg(0))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
+	}
+	if err := eval.NewEvaluator().CheckVars(expr); err != nil {
+		return err
 	}
 	fmt.Println(parser.Print(expr))
-}
-
-func cmdEval(args []string) {
-	fs := flag.NewFlagSet("eval", flag.ExitOnError)
-	jsonOut := fs.Bool("json", false, "emit JSON")
-	pure := fs.Bool("pure", true, "pure evaluation mode")
-	extraXP := fs.String("extra-experimental-features", "", "space-separated experimental features (flakes enables fetch-tree)")
-	ra, flags, err := splitRootArgs(args)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	_ = fs.Parse(flags)
-	rest := fs.Args()
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "eval expects one file argument")
-		os.Exit(2)
-	}
-	ev := eval.NewEvaluator()
-	if *pure {
-		ev = ev.WithEffects(eval.ReadOnlyEffects{Effects: ev.Effects})
-	} else {
-		ev = ev.WithEffects(eval.IOEffects{})
-	}
-	ev = ev.WithExperimental(strings.Fields(*extraXP)...)
-	ra.apply(ev)
-	expr, curFile, err := ra.expr(rest[0])
-	ev.SetCurFile(curFile)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if *jsonOut {
-		d := eval.ToData(val, ev.Intern)
-		b, _ := json.MarshalIndent(d, "", "  ")
-		fmt.Println(string(b))
-		return
-	}
-	fmt.Println(val.DisplayString(ev, ev.Intern))
-}
-
-func cmdInstantiate(args []string) {
-	fs := flag.NewFlagSet("instantiate", flag.ExitOnError)
-	storeFlag := fs.String("store", "", "physical store root (contains store/ subdirectory)")
-	ra, flags, err := splitRootArgs(args)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	_ = fs.Parse(flags)
-	rest := fs.Args()
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "instantiate expects one file argument")
-		os.Exit(2)
-	}
-	// --store is the same physical root build uses. Logical paths stay /nix/store.
-	var eff eval.Effects = eval.IOEffects{}
-	if *storeFlag != "" {
-		eff = eval.ChrootIOEffects{PhysRoot: *storeFlag}
-	}
-	ev := eval.NewEvaluator().WithEffects(eff)
-	ra.apply(ev)
-	expr, curFile, err := ra.expr(rest[0])
-	ev.SetCurFile(curFile)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	val, err := ev.EvalWithBuiltins(expr)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fv, err := ev.ForceValue(val)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if fv.Kind != eval.VKAttrs {
-		fmt.Fprintln(os.Stderr, "error: expression does not evaluate to a derivation (or a set or list of those)")
-		os.Exit(1)
-	}
-	// nix-instantiate prints drvPath!output when the default output is not out.
-	suffix := ""
-	if out, ok, err := ev.AttrString(fv, "outputName"); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	} else if ok && out != "out" {
-		suffix = "!" + out
-	}
-	cfg := store.Config{}
-	if drvPath, err := eval.ForceStrictDrvPath(ev, fv); err == nil {
-		drv, ok := ev.LookupStrictDerivation(drvPath)
-		if !ok {
-			fmt.Fprintln(os.Stderr, "derivation was not registered during eval")
-			os.Exit(1)
-		}
-		if err := ev.WriteDerivationClosure(cfg, drv); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println(strings.TrimSpace(drv.DrvPath) + suffix)
-		return
-	}
-	drv, err := ev.AttrsToDerivation(fv)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if err := ev.WriteDerivationClosure(cfg, drv); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fmt.Println(strings.TrimSpace(drv.DrvPath) + suffix)
+	return nil
 }

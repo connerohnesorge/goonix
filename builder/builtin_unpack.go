@@ -91,23 +91,7 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 			return unpackErr("%s", err)
 		}
 	}
-	if err := local.MakeReadOnly(phys); err != nil {
-		return err
-	}
-	if isFixedOutput(d) {
-		if err := checkFixedOutput(drvPath, d, outPath, phys); err != nil {
-			_ = local.RemoveStoreTree(phys)
-			return err
-		}
-	}
-	refs, err := b.Store.ScanPathReferences(outPath)
-	if err != nil {
-		return err
-	}
-	if err := b.Store.RecordDerivationOutput(drvPath, "out", outPath); err != nil {
-		return err
-	}
-	return b.registerBuilt(outPath, phys, refs)
+	return b.registerRunOutputs(drvPath, d, outPaths, outPaths, map[string]string{"out": phys})
 }
 
 type unpacker struct {

@@ -5,6 +5,9 @@
 package eval
 
 import (
+	"bufio"
+	"errors"
+	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,192 +20,270 @@ func builtinToXML(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) 
 		return nil, err
 	}
 	var b strings.Builder
-	var ctx []StringContextElem
-	seen := map[string]bool{}
-	b.WriteString("<?xml version='1.0' encoding='utf-8'?>\n<expr>\n")
-	if err := writeXMLValue(ev, &b, &ctx, seen, args[0], 1); err != nil {
+	ctx, err := ev.printXML(&b, args[0], true, false)
+	if err != nil {
 		return nil, err
 	}
-	b.WriteString("</expr>\n")
 	return StrWithContext(b.String(), ctx, pos), nil
 }
 
-func writeXMLValue(ev *Evaluator, b *strings.Builder, ctx *[]StringContextElem, seen map[string]bool, v *Value, depth int) error {
-	fv, err := ev.forceValue(v)
+// PrintXML writes v as nix-instantiate --eval --xml does. Without strict, a
+// value that is not evaluated yet is <unevaluated />. With location, functions
+// and attributes say where they are defined. When evaluation fails, what has
+// been written so far is closed and stays well-formed.
+func (ev *Evaluator) PrintXML(w io.Writer, v *Value, strict, location bool) error {
+	out := bufio.NewWriter(w)
+	_, err := ev.printXML(out, v, strict, location)
+	return errors.Join(err, out.Flush())
+}
+
+func (ev *Evaluator) printXML(w io.Writer, v *Value, strict, location bool) ([]StringContextElem, error) {
+	p := &xmlPrinter{ev: ev, w: w, strict: strict, location: location, drvsSeen: map[string]bool{}, printing: map[any]bool{}}
+	p.write("<?xml version='1.0' encoding='utf-8'?>\n")
+	done := p.open("expr")
+	err := p.value(v)
+	done()
+	return p.ctx.elems, err
+}
+
+type xmlPrinter struct {
+	ev               *Evaluator
+	w                io.Writer
+	strict, location bool
+	depth            int
+	ctx              contextUnion
+	drvsSeen         map[string]bool
+	printing         map[any]bool // the sets and lists around the current value
+}
+
+// xmlAttr is one name="value" of an element.
+type xmlAttr struct{ name, value string }
+
+// write ignores errors: w is a strings.Builder, or a bufio.Writer that
+// reports them when it is flushed.
+func (p *xmlPrinter) write(s string) { _, _ = io.WriteString(p.w, s) }
+
+func (p *xmlPrinter) tag(name, end string, attrs []xmlAttr) {
+	p.write(strings.Repeat("  ", p.depth))
+	p.write("<" + name)
+	for _, a := range attrs {
+		p.write(" " + a.name + `="` + xmlEscaper.Replace(a.value) + `"`)
+	}
+	p.write(end)
+}
+
+func (p *xmlPrinter) empty(name string, attrs ...xmlAttr) { p.tag(name, " />\n", attrs) }
+
+// open starts an element and returns the function that ends it.
+func (p *xmlPrinter) open(name string, attrs ...xmlAttr) func() {
+	p.tag(name, ">\n", attrs)
+	p.depth++
+	return func() {
+		p.depth--
+		p.tag("/"+name, ">\n", nil)
+	}
+}
+
+// position gives the attributes for a source position, in the order Nix sorts
+// them around name. Text that is not from a file has no path.
+func (p *xmlPrinter) position(pos *parser.Pos, name ...xmlAttr) []xmlAttr {
+	if !p.location || pos == nil || pos.Line == 0 {
+		return name
+	}
+	attrs := []xmlAttr{
+		{"column", strconv.Itoa(int(pos.Col))},
+		{"line", strconv.Itoa(int(pos.Line))},
+	}
+	attrs = append(attrs, name...)
+	if pos.InFile() {
+		attrs = append(attrs, xmlAttr{"path", pos.File})
+	}
+	return attrs
+}
+
+// evaluated returns v's value, or nil when it is not evaluated and need not be.
+func (p *xmlPrinter) evaluated(v *Value) (*Value, error) {
+	if p.strict {
+		return p.ev.forceValue(v)
+	}
+	return p.ev.peekValue(v), nil
+}
+
+func (p *xmlPrinter) value(v *Value) error {
+	fv, err := p.evaluated(v)
 	if err != nil {
 		return err
 	}
 	if fv == nil {
-		fv = Null()
+		p.empty("unevaluated")
+		return nil
 	}
-	pad := strings.Repeat("  ", depth)
 	switch fv.Kind {
 	case VKInt:
-		b.WriteString(pad)
-		b.WriteString(`<int value="`)
-		b.WriteString(strconv.FormatInt(fv.Int, 10))
-		b.WriteString("\" />\n")
+		p.empty("int", xmlAttr{"value", strconv.FormatInt(fv.Int, 10)})
 	case VKBool:
-		b.WriteString(pad)
-		if fv.Bool {
-			b.WriteString("<bool value=\"true\" />\n")
-		} else {
-			b.WriteString("<bool value=\"false\" />\n")
-		}
+		p.empty("bool", xmlAttr{"value", strconv.FormatBool(fv.Bool)})
 	case VKFloat:
-		b.WriteString(pad)
-		b.WriteString(`<float value="`)
-		b.WriteString(nixXMLFloat(fv.Float))
-		b.WriteString("\" />\n")
+		p.empty("float", xmlAttr{"value", nixXMLFloat(fv.Float)})
 	case VKString:
-		*ctx = append(*ctx, fv.Ctx...)
-		b.WriteString(pad)
-		b.WriteString(`<string value="`)
-		b.WriteString(xmlEscape(fv.String))
-		b.WriteString("\" />\n")
+		p.ctx.add(fv.Ctx)
+		p.empty("string", xmlAttr{"value", fv.String})
 	case VKPath:
-		b.WriteString(pad)
-		b.WriteString(`<path value="`)
-		b.WriteString(xmlEscape(fv.Path))
-		b.WriteString("\" />\n")
+		p.empty("path", xmlAttr{"value", fv.Path})
 	case VKNull:
-		b.WriteString(pad)
-		b.WriteString("<null />\n")
+		p.empty("null")
 	case VKList:
-		b.WriteString(pad)
-		b.WriteString("<list>\n")
+		defer p.open("list")()
+		if len(fv.List) == 0 {
+			return nil
+		}
+		leave, err := enterNested(p.printing, &fv.List[0])
+		if err != nil {
+			return err
+		}
+		defer leave()
 		for _, el := range fv.List {
-			if err := writeXMLValue(ev, b, ctx, seen, el, depth+1); err != nil {
+			if err := p.value(el); err != nil {
 				return err
 			}
 		}
-		b.WriteString(pad)
-		b.WriteString("</list>\n")
 	case VKAttrs:
-		if typ, err := getAttrString(ev, fv, "type"); err == nil && typ == "derivation" {
-			return writeXMLDerivation(ev, b, ctx, seen, fv, depth)
-		}
-		b.WriteString(pad)
-		b.WriteString("<attrs>\n")
-		if err := writeXMLAttrs(ev, b, ctx, seen, fv, depth+1); err != nil {
-			return err
-		}
-		b.WriteString(pad)
-		b.WriteString("</attrs>\n")
+		return p.set(fv)
 	case VKLambda:
-		b.WriteString(pad)
-		b.WriteString("<function>\n")
-		writeXMLFunction(b, fv.Lambda, depth+1)
-		b.WriteString(pad)
-		b.WriteString("</function>\n")
+		p.function(fv.Lambda)
+	case VKBuiltin:
+		if fv.Builtin.Name != "derivation" {
+			p.empty("unevaluated")
+			return nil
+		}
+		// In Nix this one is a function in derivation.nix.
+		defer p.open("function", p.position(derivationPos(30, 1))...)()
+		defer p.open("attrspat", xmlAttr{"ellipsis", "1"}, xmlAttr{"name", "drvAttrs"})()
+		p.empty("attr", xmlAttr{"name", "outputs"})
 	default:
-		b.WriteString(pad)
-		b.WriteString("<unevaluated />\n")
+		p.empty("unevaluated")
 	}
 	return nil
 }
 
-func writeXMLDerivation(ev *Evaluator, b *strings.Builder, ctx *[]StringContextElem, seen map[string]bool, fv *Value, depth int) error {
-	pad := strings.Repeat("  ", depth)
-	drvPath, _ := getAttrString(ev, fv, "drvPath")
-	outPath, _ := getAttrString(ev, fv, "outPath")
-	b.WriteString(pad)
-	b.WriteString("<derivation")
-	if drvPath != "" {
-		b.WriteString(` drvPath="`)
-		b.WriteString(xmlEscape(drvPath))
-		b.WriteString(`"`)
+func (p *xmlPrinter) set(set *Value) error {
+	drv, err := p.ev.isDerivation(set)
+	if err != nil {
+		return err
 	}
-	if outPath != "" {
-		b.WriteString(` outPath="`)
-		b.WriteString(xmlEscape(outPath))
-		b.WriteString(`"`)
+	if !drv {
+		defer p.open("attrs")()
+		return p.attrs(set)
 	}
-	b.WriteString(">\n")
-	// Nix prints children only the first time a drvPath is seen. A missing
-	// drvPath, or one already printed, is <repeated /> so a derivation that
-	// points at itself cannot recurse forever.
-	if drvPath != "" && !seen[drvPath] {
-		seen[drvPath] = true
-		if err := writeXMLAttrs(ev, b, ctx, seen, fv, depth+1); err != nil {
+	var attrs []xmlAttr
+	var drvPath string
+	for _, name := range []string{"drvPath", "outPath"} {
+		b, ok := set.Attrs.Binds[p.ev.Intern.Intern(name)]
+		if !ok {
+			continue
+		}
+		v, err := p.evaluated(bindingValue(b))
+		if err != nil {
 			return err
 		}
-	} else {
-		b.WriteString(pad)
-		b.WriteString("  <repeated />\n")
+		if v == nil || v.Kind != VKString {
+			continue
+		}
+		attrs = append(attrs, xmlAttr{name, v.String})
+		if name == "drvPath" {
+			drvPath = v.String
+		}
 	}
-	b.WriteString(pad)
-	b.WriteString("</derivation>\n")
-	return nil
+	defer p.open("derivation", attrs...)()
+	// Nix prints the attributes only the first time it sees a drvPath, so a
+	// derivation that refers to itself ends.
+	if drvPath == "" || p.drvsSeen[drvPath] {
+		p.empty("repeated")
+		return nil
+	}
+	p.drvsSeen[drvPath] = true
+	return p.attrs(set)
 }
 
-func writeXMLAttrs(ev *Evaluator, b *strings.Builder, ctx *[]StringContextElem, seen map[string]bool, set *Value, depth int) error {
-	pad := strings.Repeat("  ", depth)
-	for _, name := range attrNames(ev, set) {
-		sym := ev.Intern.Intern(name)
-		bind := set.Attrs.Binds[sym]
-		var v *Value
-		if bind != nil && bind.Thunk != nil {
-			var err error
-			v, err = ev.forceThunk(bind.Thunk)
-			if err != nil {
-				return err
-			}
-		} else if bind != nil {
-			v = bind.Value
-		}
-		b.WriteString(pad)
-		b.WriteString(`<attr name="`)
-		b.WriteString(xmlEscape(name))
-		b.WriteString("\">\n")
-		if err := writeXMLValue(ev, b, ctx, seen, v, depth+1); err != nil {
+func (p *xmlPrinter) attrs(set *Value) error {
+	leave, err := enterNested(p.printing, set.Attrs)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	for _, name := range attrNames(p.ev, set) {
+		b := set.Attrs.Binds[p.ev.Intern.Intern(name)]
+		done := p.open("attr", p.position(b.Pos, xmlAttr{"name", name})...)
+		err := p.value(bindingValue(b))
+		done()
+		if err != nil {
 			return err
 		}
-		b.WriteString(pad)
-		b.WriteString("</attr>\n")
 	}
 	return nil
 }
 
-func writeXMLFunction(b *strings.Builder, l *LambdaValue, depth int) {
-	pad := strings.Repeat("  ", depth)
-	if l == nil || (l.Formals == nil && l.SimpleArg == "") {
-		b.WriteString(pad)
-		b.WriteString("<unevaluated />\n")
-		return
+func (p *xmlPrinter) function(l *LambdaValue) {
+	var pos *parser.Pos
+	if l.Expr != nil {
+		pos = &l.Expr.P
 	}
+	defer p.open("function", p.position(pos)...)()
 	if l.Formals == nil {
-		b.WriteString(pad)
-		b.WriteString(`<varpat name="`)
-		b.WriteString(xmlEscape(l.SimpleArg))
-		b.WriteString("\" />\n")
+		p.empty("varpat", xmlAttr{"name", l.SimpleArg})
 		return
 	}
-	b.WriteString(pad)
-	b.WriteString("<attrspat")
-	if l.SimpleArg != "" {
-		b.WriteString(` name="`)
-		b.WriteString(xmlEscape(l.SimpleArg))
-		b.WriteString(`"`)
-	}
+	var attrs []xmlAttr
 	if l.Formals.Ellipsis {
-		b.WriteString(` ellipsis="1"`)
+		attrs = append(attrs, xmlAttr{"ellipsis", "1"})
 	}
-	b.WriteString(">\n")
+	if l.SimpleArg != "" {
+		attrs = append(attrs, xmlAttr{"name", l.SimpleArg})
+	}
+	defer p.open("attrspat", attrs...)()
 	names := make([]string, 0, len(l.Formals.Params))
-	for _, p := range l.Formals.Params {
-		names = append(names, p.Name)
+	for _, f := range l.Formals.Params {
+		names = append(names, f.Name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		b.WriteString(pad)
-		b.WriteString("  ")
-		b.WriteString(`<attr name="`)
-		b.WriteString(xmlEscape(name))
-		b.WriteString("\" />\n")
+		p.empty("attr", xmlAttr{"name", name})
 	}
-	b.WriteString(pad)
-	b.WriteString("</attrspat>\n")
+}
+
+// maxPrintDepth is how deep sets and lists may nest in JSON and XML. Nix
+// reports a stack overflow between 50,000 and 100,000.
+const maxPrintDepth = 1 << 16
+
+// enterNested notes that the set or list key is being printed and returns the
+// function that ends it. Something inside itself has no end.
+func enterNested(printing map[any]bool, key any) (func(), error) {
+	if printing[key] || len(printing) >= maxPrintDepth {
+		return nil, errors.New("stack overflow (possible infinite recursion)")
+	}
+	printing[key] = true
+	return func() { delete(printing, key) }, nil
+}
+
+// bindingValue is the value of an attribute, which may not be evaluated yet.
+func bindingValue(b *AttrBinding) *Value {
+	if b.Thunk != nil {
+		return Deferred(b.Thunk)
+	}
+	return b.Value
+}
+
+// isDerivation reports whether set.type is "derivation". It evaluates type.
+func (ev *Evaluator) isDerivation(set *Value) (bool, error) {
+	b, ok := set.Attrs.Binds[ev.Intern.Intern("type")]
+	if !ok {
+		return false, nil
+	}
+	v, err := ev.forceValue(bindingValue(b))
+	if err != nil {
+		return false, err
+	}
+	return v.Kind == VKString && v.String == "derivation", nil
 }
 
 func attrNames(ev *Evaluator, set *Value) []string {
@@ -218,27 +299,11 @@ func attrNames(ev *Evaluator, set *Value) []string {
 }
 
 func nixXMLFloat(f float64) string {
+	if nixFloatNonFinite(f) {
+		return formatNixToStringFloat(f)
+	}
 	return strconv.FormatFloat(f, 'g', 6, 64)
 }
 
-func xmlEscape(s string) string {
-	var b strings.Builder
-	for i := range len(s) { // bytes: Nix strings need not be UTF-8
-		switch c := s[i]; c {
-		case '&':
-			b.WriteString("&amp;")
-		case '<':
-			b.WriteString("&lt;")
-		case '>':
-			b.WriteString("&gt;")
-		case '"':
-			b.WriteString("&quot;")
-		case '\n':
-			// A newline in an attribute would be read back as a space.
-			b.WriteString("&#xA;")
-		default:
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
-}
+// A newline is escaped because XML readers turn it into a space otherwise.
+var xmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "\n", "&#xA;")

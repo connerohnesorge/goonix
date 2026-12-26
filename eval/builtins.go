@@ -246,12 +246,22 @@ func (ev *Evaluator) importPathArg(v *Value, pos parser.Pos) (string, error) {
 	return resolveImportPath(path), nil
 }
 
+// resolveImportPath follows path while it is a symlink, so that relative paths
+// in the file start from where the file really is, and adds default.nix to a
+// directory.
 func resolveImportPath(path string) string {
-	st, err := os.Stat(path)
-	if err != nil {
-		return path
+	path = filepath.Clean(path)
+	for range 1000 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = filepath.Clean(target)
 	}
-	if st.IsDir() {
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
 		return filepath.Join(path, "default.nix")
 	}
 	return path
@@ -1004,124 +1014,11 @@ func builtinToJSON(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error)
 	if err := arity(pos, args, 1); err != nil {
 		return nil, err
 	}
-	v, err := ev.forceValue(args[0])
+	s, ctx, err := ev.printJSON(args[0], true)
 	if err != nil {
 		return nil, err
 	}
-	raw, ctx, err := valueToJSON(ev, v)
-	if err != nil {
-		return nil, err
-	}
-	b, err := marshalNixJSON(raw)
-	if err != nil {
-		return nil, err
-	}
-	return StrWithContext(string(b), ctx, pos), nil
-}
-
-func valueToJSON(ev *Evaluator, v *Value) (any, []StringContextElem, error) {
-	fv, err := ev.forceValue(v)
-	if err != nil {
-		return nil, nil, err
-	}
-	switch fv.Kind {
-	case VKNull:
-		return nil, nil, nil
-	case VKBool:
-		return fv.Bool, nil, nil
-	case VKInt:
-		return fv.Int, nil, nil
-	case VKFloat:
-		if math.IsNaN(fv.Float) || math.IsInf(fv.Float, 0) {
-			return nil, nil, nil
-		}
-		return json.Number(formatNixJSONFloat(fv.Float)), nil, nil
-	case VKString:
-		return fv.String, copyStringContext(fv.Ctx), nil
-	case VKPath:
-		return ev.jsonCopiedPath(fv.Path)
-	case VKList:
-		out := make([]any, len(fv.List))
-		var ctx contextUnion
-		for i, el := range fv.List {
-			x, c, err := valueToJSON(ev, el)
-			if err != nil {
-				return nil, nil, err
-			}
-			out[i] = x
-			ctx.add(c)
-		}
-		return out, ctx.elems, nil
-	case VKAttrs:
-		if s, c, ok, err := ev.jsonAttrsCoerce(fv); err != nil || ok {
-			return s, c, err
-		}
-		m := make(map[string]any)
-		var ctx contextUnion
-		for sym, bind := range fv.Attrs.Binds {
-			name := ev.Intern.Lookup(sym)
-			var el *Value
-			if bind.Thunk != nil {
-				el, err = ev.forceValue(Deferred(bind.Thunk))
-			} else {
-				el = bind.Value
-			}
-			if err != nil {
-				return nil, nil, err
-			}
-			x, c, err := valueToJSON(ev, el)
-			if err != nil {
-				return nil, nil, err
-			}
-			m[name] = x
-			ctx.add(c)
-		}
-		return m, ctx.elems, nil
-	case VKLambda, VKBuiltin, VKPartialBuiltin:
-		return nil, nil, fmt.Errorf("cannot convert a function to JSON")
-	default:
-		return nil, nil, fmt.Errorf("cannot convert a %s to JSON", valueKindName(fv.Kind))
-	}
-}
-
-// jsonAttrsCoerce applies Nix printValueAsJSON's attrset rules.
-// __toString is called and the result is coerced to a string. Otherwise an
-// outPath attribute is printed on its own, which is why a derivation does
-// not walk the `out` attribute back into itself.
-func (ev *Evaluator) jsonAttrsCoerce(fv *Value) (any, []StringContextElem, bool, error) {
-	if b := fv.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
-		tv, err := ev.attrsBindingForce(b)
-		if err != nil {
-			return nil, nil, true, err
-		}
-		result, err := ev.applyCallable(tv, fv, parser.Pos{})
-		if err != nil {
-			return nil, nil, true, err
-		}
-		// Unlike outPath, a path from __toString is not copied.
-		sv, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, Pos: parser.Pos{}})
-		if err != nil {
-			return nil, nil, true, err
-		}
-		return sv.String, copyStringContext(sv.Ctx), true, nil
-	}
-	if b := fv.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
-		tv, err := ev.attrsBindingForce(b)
-		if err != nil {
-			return nil, nil, true, err
-		}
-		s, ctx, err := valueToJSON(ev, tv)
-		return s, ctx, true, err
-	}
-	return nil, nil, false, nil
-}
-
-func (ev *Evaluator) jsonCopiedPath(p string) (string, []StringContextElem, error) {
-	v, err := ev.copyPathToStore(p, parser.Pos{})
-	if err != nil {
-		return "", nil, err
-	}
-	return v.String, v.Ctx, nil
+	return StrWithContext(s, ctx, pos), nil
 }
 
 func builtinStorePath(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -1735,72 +1632,6 @@ func hostSystem(goarch, goos string) string {
 		cpu = "powerpc64le"
 	}
 	return cpu + "-" + goos
-}
-
-func builtinFetchurl(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
-	params, err := ev.forceValue(args[0])
-	if err != nil {
-		return nil, err
-	}
-	var rawURL, name, wantHash string
-	switch params.Kind {
-	case VKString:
-		rawURL = params.String
-		name = filepath.Base(rawURL)
-	case VKPath:
-		rawURL = params.Path
-		name = filepath.Base(rawURL)
-	case VKAttrs:
-		rawURL, err = getAttrString(ev, params, "url")
-		if err != nil {
-			return nil, err
-		}
-		name = filepath.Base(rawURL)
-		if n, nerr := getAttrString(ev, params, "name"); nerr == nil && n != "" {
-			name = n
-		}
-		wantHash = optionalAttrString(ev, params, "sha256")
-	default:
-		return nil, evalErr(pos, "expected a set but found a %s", valueKindName(params.Kind))
-	}
-	data, err := fetchURLBytes(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	if want := wantHash; want != "" {
-		sum := sha256.Sum256(data)
-		got, gerr := nixhash.NewHash(nixhash.SHA256, sum[:])
-		if gerr != nil {
-			return nil, gerr
-		}
-		hashText := want
-		if !strings.Contains(want, ":") && !strings.HasPrefix(want, "sha256-") && len(want) == 64 {
-			hashText = "sha256:" + want
-		}
-		specified, serr := store.ParseHash(hashText)
-		if serr != nil {
-			return nil, serr
-		}
-		if specified.Format(nixhash.Base16, false) != got.Format(nixhash.Base16, false) {
-			return nil, evalErr(pos, "hash mismatch in file downloaded from '%s':\n  specified: %s\n  got:       %s", rawURL, specified.Format(nixhash.NixBase32, true), got.Format(nixhash.NixBase32, true))
-		}
-	}
-	sum := sha256.Sum256(data)
-	cfg := store.Config{StoreDir: ev.Effects.StoreDir()}
-	logical, err := store.FlatSHA256OutputPath(cfg, name, hex.EncodeToString(sum[:]))
-	if err != nil {
-		return nil, err
-	}
-	phys := ev.physicalStorePath(logical)
-	if err := ev.Effects.RealiseStorePath(logical, func() error {
-		return store.WriteTextToStore(phys, string(data))
-	}); err != nil {
-		return nil, err
-	}
-	return StrWithContext(logical, []StringContextElem{{StorePath: logical}}, pos), nil
 }
 
 func optionalAttrString(ev *Evaluator, set *Value, name string) string {
@@ -2703,7 +2534,7 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 	if !ok || b == nil {
 		return Null(), nil
 	}
-	if b.Pos == nil || (b.Pos.File == "" && b.Pos.Line == 0 && b.Pos.Col == 0) {
+	if b.Pos == nil {
 		return Null(), nil
 	}
 	return ev.posValue(*b.Pos), nil
@@ -2711,14 +2542,21 @@ func builtinUnsafeGetAttrPos(ev *Evaluator, pos parser.Pos, args []*Value) (*Val
 
 // posValue is p as __curPos and unsafeGetAttrPos give it: null outside a file.
 func (ev *Evaluator) posValue(p parser.Pos) *Value {
-	if p.File == "" || strings.HasPrefix(p.File, "«") {
+	if !p.InFile() {
 		return Null()
 	}
 	out := Attrs(false)
 	out.Attrs.Binds[ev.Intern.Intern("file")] = &AttrBinding{Value: Str(p.File, p)}
-	out.Attrs.Binds[ev.Intern.Intern("line")] = &AttrBinding{Value: Int(int64(p.Line))}
-	out.Attrs.Binds[ev.Intern.Intern("column")] = &AttrBinding{Value: Int(int64(p.Col))}
+	out.Attrs.Binds[ev.Intern.Intern("line")] = lazyInt(p.Line)
+	out.Attrs.Binds[ev.Intern.Intern("column")] = lazyInt(p.Col)
 	return out
+}
+
+// lazyInt is a number that counts as not evaluated yet, as Nix's positions do.
+func lazyInt(n int32) *AttrBinding {
+	return &AttrBinding{Thunk: &Thunk{lazy: func(*Evaluator) (*Value, error) {
+		return Int(int64(n)), nil
+	}}}
 }
 
 func builtinGenericClosure(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
@@ -2849,11 +2687,16 @@ func builtinFunctionArgs(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, 
 	switch f.Kind {
 	case VKLambda:
 		if f.Lambda.Formals != nil {
-			for _, p := range f.Lambda.Formals.Params {
-				out.Attrs.Binds[ev.Intern.Intern(p.Name)] = &AttrBinding{Value: Bool(p.Default != nil)}
+			for i := range f.Lambda.Formals.Params {
+				p := &f.Lambda.Formals.Params[i]
+				out.Attrs.Binds[ev.Intern.Intern(p.Name)] = &AttrBinding{Value: Bool(p.Default != nil), Pos: &p.P}
 			}
 		}
 	case VKBuiltin, VKPartialBuiltin:
+		if f.Builtin != nil && f.Builtin.Name == "derivation" {
+			// In Nix this one is a function in derivation.nix.
+			out.Attrs.Binds[ev.Intern.Intern("outputs")] = &AttrBinding{Value: Bool(true), Pos: derivationPos(30, 14)}
+		}
 	default:
 		return nil, evalErr(pos, "'functionArgs' requires a function")
 	}

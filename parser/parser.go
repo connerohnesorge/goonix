@@ -31,7 +31,11 @@ func ParseString(src string) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parse(newSource("«string»", src), dir)
+	// $PWD can have symlinks in it, and Nix does not use it.
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return nil, err
+	}
+	return parse(newSource(stringFile, src), dir)
 }
 
 // ParseFile parses a Nix expression from a file.

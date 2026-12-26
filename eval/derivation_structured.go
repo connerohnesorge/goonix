@@ -208,9 +208,28 @@ func (ev *Evaluator) valueToStructuredJSON(v *Value, pos parser.Pos, col *deriva
 		return out, nil
 	case VKAttrs:
 		// A set with __toString or outPath, such as a derivation, stands for that.
-		if x, ctx, ok, err := ev.jsonAttrsCoerce(fv); ok || err != nil {
-			col.mergeValueContext(ev, StrWithContext("", ctx, pos))
-			return x, err
+		if b := fv.Attrs.Binds[ev.Intern.Intern("__toString")]; b != nil {
+			f, err := ev.attrBindingValue(b)
+			if err != nil {
+				return nil, err
+			}
+			result, err := ev.applyCallable(f, fv, pos)
+			if err != nil {
+				return nil, err
+			}
+			s, err := ev.coerceToString(result, CoerceContext{Mode: CoerceStrict, Pos: pos})
+			if err != nil {
+				return nil, err
+			}
+			col.mergeValueContext(ev, s)
+			return s.String, nil
+		}
+		if b := fv.Attrs.Binds[ev.Intern.Intern("outPath")]; b != nil {
+			el, err := ev.attrBindingValue(b)
+			if err != nil {
+				return nil, err
+			}
+			return ev.valueToStructuredJSON(el, pos, col)
 		}
 		m := make(map[string]any)
 		syms := make([]data.Symbol, 0, len(fv.Attrs.Binds))

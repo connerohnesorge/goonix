@@ -71,6 +71,20 @@ func (np *NixPath) PrependEntries(raw string) {
 	np.entries = append(merged.entries, np.entries...)
 }
 
+// PrependPaths adds -I values before existing entries, the first one first.
+// Unlike in NIX_PATH, a colon does not separate entries.
+func (np *NixPath) PrependPaths(paths ...string) {
+	entries := make([]nixPathEntry, 0, len(paths)+len(np.entries))
+	for _, p := range paths {
+		prefix, dir, ok := strings.Cut(p, "=")
+		if !ok {
+			prefix, dir = "", p
+		}
+		entries = append(entries, nixPathEntry{prefix: prefix, path: dir})
+	}
+	np.entries = append(entries, np.entries...)
+}
+
 // WithSearchPath prepends -I path entries (absolute directories).
 func (np *NixPath) WithSearchPath(paths ...string) *NixPath {
 	out := &NixPath{entries: append([]nixPathEntry{}, np.entries...)}
@@ -90,6 +104,25 @@ func (np *NixPath) Entries() [][2]string {
 	return out
 }
 
+// WorkingDir is the working directory without symlinks. os.Getwd trusts $PWD,
+// which has them.
+func WorkingDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// AbsPath makes a path from the command line absolute, as Nix does.
+func AbsPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	dir, err := WorkingDir()
+	return filepath.Join(dir, path), err
+}
+
 // FindFile resolves <name> against the search path, as Nix's
 // EvalState::findFile does.
 func (np *NixPath) FindFile(name string) (string, error) {
@@ -103,19 +136,29 @@ func (np *NixPath) FindFile(name string) (string, error) {
 // corepkgs files (<nix/fetchurl.nix>).
 func findInSearchPath(entries []nixPathEntry, name string) (string, error) {
 	for _, e := range entries {
-		var c string
-		switch {
-		case e.prefix == "":
-			c = filepath.Join(e.path, name)
-		case name == e.prefix:
-			c = e.path
-		case strings.HasPrefix(name, e.prefix+"/"):
-			c = filepath.Join(e.path, name[len(e.prefix)+1:])
-		default:
+		suffix := name
+		if e.prefix != "" {
+			var ok bool
+			suffix, ok = strings.CutPrefix(name, e.prefix)
+			if !ok || suffix != "" && suffix[0] != '/' {
+				continue
+			}
+			suffix = strings.TrimPrefix(suffix, "/")
+		}
+		// -I takes a directory relative to the working directory.
+		found, err := AbsPath(e.path)
+		if err != nil {
+			return "", err
+		}
+		if _, err := os.Lstat(found); err != nil {
 			continue
 		}
-		if _, err := os.Stat(c); err == nil {
-			return c, nil
+		if suffix != "" {
+			found += "/" + suffix
+		}
+		// A symlink to nothing exists.
+		if _, err := os.Lstat(found); err == nil {
+			return filepath.Clean(found), nil
 		}
 	}
 	if rest, ok := strings.CutPrefix(name, "nix/"); ok {

@@ -24,9 +24,6 @@ eval-fail-blackhole position is part of the message
 eval-fail-call-primop message does not name the type that was found
 eval-fail-derivation-name message quotes the name differently
 eval-fail-dup-dynamic-attrs two dynamic attributes can have the same name
-eval-fail-fetchurl-baseName name is checked after the download
-eval-fail-fetchurl-baseName-attrs name is checked after the download
-eval-fail-fetchurl-baseName-attrs-name name is checked after the download
 eval-fail-hashfile-missing message of Go and not of Nix
 eval-fail-list message does not name the type that was found
 eval-fail-missing-arg message does not name the function
@@ -41,7 +38,6 @@ eval-fail-using-set-as-attr-name message is about coercion and not about the typ
 eval-okay-attrs6 __overrides is not supported
 eval-okay-context-introspection addDrvOutputDependencies takes two arguments
 eval-okay-convertHash no warning about base32
-eval-okay-getattrpos-functionargs functionArgs has no positions
 eval-okay-inherit-from __overrides is not supported
 eval-okay-overrides __overrides is not supported
 eval-okay-path path refuses a sha256 without its algorithm
