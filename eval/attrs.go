@@ -75,7 +75,11 @@ func (ev *Evaluator) bindStatic(set *parser.AttrSet, outer, inner *Env, binds ma
 				v = ev.maybeThunk(&parser.Var{P: name.Pos, Name: name.Name}, outer)
 			} else {
 				v = Deferred(&Thunk{pos: name.Pos, lazy: func(ev *Evaluator) (*Value, error) {
-					set, err := ev.forceAttrs(from, name.Pos)
+					set, err := ev.forceValue(from)
+					if err != nil {
+						return nil, err
+					}
+					set, err = ev.forceAttrs(ownList(set), name.Pos)
 					if err != nil {
 						return nil, err
 					}
@@ -129,11 +133,8 @@ func (ev *Evaluator) evalAttrSet(set *parser.AttrSet, env *Env) (*Value, error) 
 		if b.Path[0].Expr == nil {
 			continue
 		}
-		name, err := ev.evalExpr(b.Path[0].Expr, inner)
+		name, err := ev.evalOperand(b.Path[0].Expr, inner)
 		if err != nil {
-			return nil, err
-		}
-		if name, err = ev.forceValue(name); err != nil {
 			return nil, err
 		}
 		if name.Kind == VKNull {
@@ -197,7 +198,7 @@ func (ev *Evaluator) attrName(n parser.AttrName, env *Env) (string, error) {
 	if n.Expr == nil {
 		return n.Name, nil
 	}
-	v, err := ev.evalExpr(n.Expr, env)
+	v, err := ev.evalOperand(n.Expr, env)
 	if err != nil {
 		return "", err
 	}
@@ -206,7 +207,7 @@ func (ev *Evaluator) attrName(n parser.AttrName, env *Env) (string, error) {
 
 // evalSelect evaluates e.a.b, and e.a.b or def if def is not nil.
 func (ev *Evaluator) evalSelect(pos parser.Pos, e parser.Expr, path []parser.AttrName, def parser.Expr, env *Env) (*Value, error) {
-	v, err := ev.evalExpr(e, env)
+	v, err := ev.evalOperand(e, env)
 	if err != nil {
 		return nil, err
 	}
