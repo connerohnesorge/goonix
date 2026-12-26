@@ -181,7 +181,7 @@ func substitutesAllowed(drvPath string, d *gonixdrv.Derivation) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return nixconf.Settings(settings).Bool("always-allow-substitutes")
+	return nixconf.Settings(settings).Bool("always-allow-substitutes"), nil
 }
 
 // boolAttr is the boolean that d has for name.

@@ -209,9 +209,6 @@ func (a *exprArgs) configure(ev *eval.Evaluator) (*eval.Evaluator, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := eval.CheckSettings(settings); err != nil {
-		return nil, err
-	}
 	features := settings["experimental-features"] + " " + settings["extra-experimental-features"] + " " + a.features
 	ev = ev.WithExperimental(strings.Fields(features)...)
 	ev.NixPath.PrependPaths(a.search...)

@@ -728,3 +728,4 @@ builtins.typeOf builtins.nixPath
 builtins.baseNameOf (builtins.filterSource (p: t: true) <nix/fetchurl.nix>)
 builtins.path { path = <nix/fetchurl.nix>; filter = p: t: true; }
 builtins.path { path = dirOf <nix/fetchurl.nix>; name = "x"; filter = p: t: builtins.trace p (p != "/derivation-internal.nix"); }
+builtins.path { path = <nix/fetchurl.nix>; sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; }

@@ -39,19 +39,23 @@ func Load() (Settings, error) {
 	return s, s.apply(os.Getenv("NIX_CONFIG"), "NIX_CONFIG")
 }
 
+// boolSettings are the settings that goonix reads with Bool.
+var boolSettings = []string{"always-allow-substitutes", "restrict-eval", "use-xdg-base-directories"}
+
 // Bool is a setting that is true or false. One that is not there is false.
-func (s Settings) Bool(name string) (bool, error) {
-	switch v := s[name]; v {
+func (s Settings) Bool(name string) bool {
+	v, _ := parseBool(s[name])
+	return v
+}
+
+func parseBool(s string) (value, ok bool) {
+	switch s {
 	case "true", "yes", "1":
-		return true, nil
+		return true, true
 	case "false", "no", "0":
-		return false, nil
-	default:
-		if _, ok := s[name]; !ok {
-			return false, nil
-		}
-		return false, fmt.Errorf("Boolean setting '%s' has invalid value '%s'", name, v) //nolint:staticcheck // Nix's words
+		return false, true
 	}
+	return false, false
 }
 
 // userConfFiles is most important first.
@@ -129,6 +133,9 @@ func (s Settings) apply(text, path string) error {
 			name = current
 		}
 		value := strings.Join(words[2:], " ")
+		if _, ok := parseBool(value); !ok && !extra && slices.Contains(boolSettings, name) {
+			return fmt.Errorf("Boolean setting '%s' has invalid value '%s'", name, value) //nolint:staticcheck // Nix's words
+		}
 		if extra {
 			s["extra-"+name] = strings.TrimSpace(s["extra-"+name] + " " + value)
 			continue

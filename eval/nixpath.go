@@ -39,7 +39,7 @@ type nixPathEntry struct {
 // channels.
 func NewNixPathFromEnv() *NixPath {
 	raw, ok := os.LookupEnv("NIX_PATH")
-	// CheckSettings reports errors.
+	// The commands load the settings too, and report errors.
 	settings, _ := nixconf.Load()
 	np := ParseNixPath(raw)
 	if !ok {
@@ -47,21 +47,10 @@ func NewNixPathFromEnv() *NixPath {
 			np.entries = append(np.entries, parseNixPathEntry(s))
 		}
 	}
-	if restricted, _ := settings.Bool("restrict-eval"); !restricted {
-		xdg, _ := settings.Bool("use-xdg-base-directories")
-		np.entries = append(np.entries, channelEntries(xdg)...)
+	if !settings.Bool("restrict-eval") {
+		np.entries = append(np.entries, channelEntries(settings.Bool("use-xdg-base-directories"))...)
 	}
 	return np
-}
-
-// CheckSettings is an error if Nix's settings for the search path have one.
-func CheckSettings(settings nixconf.Settings) error {
-	for _, name := range []string{"restrict-eval", "use-xdg-base-directories"} {
-		if _, err := settings.Bool(name); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // channelEntries is getDefaultNixPath in Nix: the channels that exist.
@@ -71,9 +60,11 @@ func channelEntries(xdg bool) []nixPathEntry {
 		state = filepath.ToSlash(filepath.Clean(dir))
 	}
 	root := state + "/profiles/per-user/root/channels"
-	candidates := []nixPathEntry{{prefix: "nixpkgs", path: root + "/nixpkgs"}, {path: root}}
-	// Without a home directory there are no channels of the user. A path that is
-	// not absolute would find some in the working directory.
+	var candidates []nixPathEntry
+	// A path that is not absolute would find channels in the working directory.
+	if filepath.IsAbs(filepath.FromSlash(state)) {
+		candidates = []nixPathEntry{{prefix: "nixpkgs", path: root + "/nixpkgs"}, {path: root}}
+	}
 	if home, err := nixconf.Home(); err == nil {
 		user := home + "/.nix-defexpr"
 		if xdg {

@@ -610,7 +610,7 @@ func (ev *Evaluator) addSource(src source, pos parser.Pos) (*Value, error) {
 }
 
 func sourceMismatch(src source, pos parser.Pos) error {
-	return evalErr(pos, "store path mismatch in (possibly filtered) path added from '%s'", src.path)
+	return evalErr(pos, "store path mismatch in (possibly filtered) path added from '%s'", showPath(src.path))
 }
 
 func (ev *Evaluator) addFlatFile(src source, pos parser.Pos) (*Value, error) {

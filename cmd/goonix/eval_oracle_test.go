@@ -529,6 +529,7 @@ func TestDefaultSearchPathMatchesNix(t *testing.T) {
 		{"use-xdg-base-directories = yes", "unset", list},
 		{"use-xdg-base-directories = on", "unset", list},
 		{"restrict-eval = 1", "", list},
+		{"restrict-eval = on\nrestrict-eval = false", "", list},
 		{"", "nixpkgs=https://localhost:1/a:x=channel:b:y=flake:c:/d", list},
 		{"", "https://localhost/a:b: c d :=e:f=g=h", list},
 		{"", "nixpkgs=file://TARBALL", which},
