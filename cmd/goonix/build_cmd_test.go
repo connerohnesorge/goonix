@@ -18,7 +18,7 @@ func TestGoonixBuildEchoHiInTempStore(t *testing.T) {
 	root := t.TempDir()
 	storeRoot := filepath.Join(root, "goonix-store")
 	nixFile := filepath.Join(root, "t.nix")
-	src := `builtins.derivationStrict {
+	src := `derivation {
   name = "cli-echo";
   system = "x86_64-linux";
   builder = "/bin/sh";
@@ -66,7 +66,7 @@ func TestGoonixBuildDrvFileHashesToItsPath(t *testing.T) {
 	root := t.TempDir()
 	storeRoot := filepath.Join(root, "goonix-store")
 	nixFile := filepath.Join(root, "t.nix")
-	src := "builtins.derivationStrict {\n" +
+	src := "derivation {\n" +
 		"  name = \"quoted\";\n" +
 		"  system = \"x86_64-linux\";\n" +
 		"  builder = \"/bin/sh\";\n" +
