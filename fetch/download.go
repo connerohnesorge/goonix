@@ -183,14 +183,38 @@ func decode(w io.Writer, body io.Reader, encoding string) error {
 // Client is the HTTP client for a host.
 func Client(host string) *http.Client {
 	if !strings.HasSuffix(host, "sr.ht") {
-		return http.DefaultClient
+		return client
 	}
 	// HTTP/2 has stalled in the TLS handshake with git.sr.ht. HTTP/1.1 gets an
 	// answer from the same host.
 	return http1
 }
 
-var http1 = &http.Client{Transport: &http.Transport{
+var client = &http.Client{CheckRedirect: checkRedirect}
+
+// maxRedirects is how many redirects Nix follows.
+const maxRedirects = 10
+
+// checkRedirect keeps an access token from every server but the first. The
+// header with it can have any name. Go itself removes only the well-known ones,
+// and not for another port, for a subdomain or for plain http.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > maxRedirects {
+		return fmt.Errorf("Maximum (%d) redirects followed", maxRedirects)
+	}
+	first := via[0]
+	if req.URL.Scheme == first.URL.Scheme && req.URL.Host == first.URL.Host {
+		return nil
+	}
+	for name := range first.Header {
+		if name != "User-Agent" && name != "Accept-Encoding" {
+			req.Header.Del(name)
+		}
+	}
+	return nil
+}
+
+var http1 = &http.Client{CheckRedirect: checkRedirect, Transport: &http.Transport{
 	Proxy:           http.ProxyFromEnvironment,
 	TLSClientConfig: &tls.Config{NextProtos: []string{"http/1.1"}},
 	TLSNextProto:    map[string]func(string, *tls.Conn) http.RoundTripper{},

@@ -23,9 +23,14 @@ func githubHeader(token string) (name, value string) { return "Authorization", "
 func sourcehutHeader(token string) (name, value string) { return "Authorization", "Bearer " + token }
 
 // gitlabHeader is the header for a token such as PAT:x or OAuth2:x. As in Nix
-// any other kind is the name of the header.
+// any other kind is the name of the header. A token without a kind is not sent,
+// and not printed either.
 func gitlabHeader(token string) (name, value string) {
-	kind, value, _ := strings.Cut(token, ":")
+	kind, value, ok := strings.Cut(token, ":")
+	if !ok {
+		fmt.Fprintln(os.Stderr, "warning: a GitLab access token has no type, such as PAT: or OAuth2:, in front")
+		return "", ""
+	}
 	switch kind {
 	case "OAuth2":
 		return "Authorization", "Bearer " + value

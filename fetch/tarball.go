@@ -50,11 +50,19 @@ func CurlURLAttrs(raw string) (Attrs, error) {
 	return out, nil
 }
 
-func fetchTarball(in Attrs) (*Tree, error) { return Tarball(in, nil) }
+func fetchTarball(in Attrs) (*Tree, error) { return fetchTarballWith(in, nil) }
 
-// Tarball fetches the archive that in names, and sends the given header to its
+// Tarball fetches the archive at a URL, and sends the given header to its
 // server.
-func Tarball(in Attrs, header http.Header) (*Tree, error) {
+func Tarball(url string, header http.Header) (*Tree, error) {
+	in := Attrs{"type": "tarball", "url": url}
+	if err := checkCurl(in); err != nil {
+		return nil, err
+	}
+	return fetchTarballWith(in, header)
+}
+
+func fetchTarballWith(in Attrs, header http.Header) (*Tree, error) {
 	tmp, err := os.MkdirTemp("", "goonix-tarball-")
 	if err != nil {
 		return nil, err

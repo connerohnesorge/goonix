@@ -120,6 +120,7 @@ func TestAccessTokenHeaders(t *testing.T) {
 		{sourcehutHeader, "x", "Authorization", "Bearer x"},
 		{gitlabHeader, "OAuth2:x", "Authorization", "Bearer x"},
 		{gitlabHeader, "PAT:x:y", "Private-Token", "x:y"},
+		{gitlabHeader, "secret", "", ""},
 		{gitlabHeader, "Job-Token:x", "Job-Token", "x"},
 	} {
 		if name, value := test.header(test.token); name != test.name || value != test.want {

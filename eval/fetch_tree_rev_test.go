@@ -30,11 +30,15 @@ func TestForgeURLs(t *testing.T) {
 		rev     = "0123456789abcdef0123456789abcdef01234567"
 		missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	)
+	// With an access token the addresses are other ones.
+	t.Setenv("NIX_CONF_DIR", t.TempDir())
+	t.Setenv("NIX_USER_CONF_FILES", "")
+	t.Setenv("NIX_CONFIG", "")
 	ball := tinyGzipTar(t)
 	var asked []string
-	old := http.DefaultClient.Transport
-	t.Cleanup(func() { http.DefaultClient.Transport = old })
-	http.DefaultClient.Transport = roundTripper(func(r *http.Request) *http.Response {
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = roundTripper(func(r *http.Request) *http.Response {
 		asked = append(asked, r.URL.String())
 		body, status := string(ball), http.StatusOK
 		switch p := r.URL.String(); {

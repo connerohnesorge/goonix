@@ -54,7 +54,7 @@ func downloadWith(rawURL string, header http.Header) ([]byte, error) {
 
 // fetchArchive gets the archive of the commit rev of the input in.
 func fetchArchive(in fetch.Attrs, rawURL, rev string, header http.Header) (*fetch.Tree, error) {
-	tree, err := fetch.Tarball(fetch.Attrs{"type": "tarball", "url": rawURL}, header)
+	tree, err := fetch.Tarball(rawURL, header)
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +95,10 @@ func forgeInput(in fetch.Attrs, host string, authorize func(token string) (name,
 		return r, err
 	}
 	if token != "" {
-		r.header = http.Header{}
-		r.header.Set(authorize(token))
+		if name, value := authorize(token); name != "" {
+			r.header = http.Header{}
+			r.header.Set(name, value)
+		}
 	}
 	r.rev, err = in.Rev()
 	return r, err
