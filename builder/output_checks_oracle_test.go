@@ -86,6 +86,18 @@ var checkCases = map[string]struct {
 	"fixed directory":  {attrs: `builder = "${PROBE}"; args = [ "directory" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 	"fixed right hash": {attrs: `args = [ "-c" "echo -n > $out" ]; outputHashAlgo = "sha256"; outputHashMode = "flat"; outputHash = hash;`},
 
+	"builder fails": {attrs: `args = [ "-c" "echo > $out; exit 3" ];`},
+	// It is the first process of its namespace, which only the kernel can kill.
+	"builder is killed":       {attrs: `args = [ "-c" "ulimit -t 1; while :; do :; done" ];`},
+	"builder is not there":    {attrs: `builder = "/nope";`},
+	"builder is no program":   {attrs: `builder = top;`},
+	"builder is unknown":      {attrs: `builder = "builtin:nope";`},
+	"fixed builder fails":     {attrs: `args = [ "-c" "exit 3" ]; outputHashAlgo = "sha256"; outputHash = hash;`},
+	"fixed builder not there": {attrs: `builder = "/nope"; outputHashAlgo = "sha256"; outputHash = hash;`},
+	"input fails":             {attrs: `args = [ "-c" "echo > $out" ]; input = (builtins.derivationStrict (base // { name = "input"; args = [ "-c" "exit 3" ]; })).out;`},
+	"input has wrong hash": {attrs: `args = [ "-c" "echo > $out" ];
+	  input = (builtins.derivationStrict (base // { name = "input"; args = [ "-c" "echo > $out" ]; outputHashAlgo = "sha256"; outputHash = hash; })).out;`},
+
 	"graph": {attrs: `args = [ "-c" "read -r a < graph; while read -r l; do echo $l; done < graph > $out; while read -r l; do echo $l; done < drvs >> $out" ];
 	  exportReferencesGraph = [ "graph" top "drvs" topDrv ];`},
 	"graph of a file in a path": {attrs: `args = [ "-c" "while read -r l; do echo $l; done < graph > $out" ]; exportReferencesGraph = [ "graph" "${top}/x" ];`},
@@ -93,6 +105,12 @@ var checkCases = map[string]struct {
 	"graph name":                {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "../graph" top ];`},
 	"graph no path":             {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/etc" ];`},
 	"graph no input":            {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" (builtins.unsafeDiscardStringContext other) ];`},
+	"graph short":               {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/foo" ];`},
+	"graph hash":                {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000e00-x" ];`},
+	"graph path name":           {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000000-x@y" ];`},
+	"graph no path name":        {attrs: `args = [ "-c" "echo > $out" ]; exportReferencesGraph = [ "graph" "/nix/store/00000000000000000000000000000000-" ];`},
+	"structured graph short":    {attrs: `__structuredAttrs = true; args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; exportReferencesGraph.g = "/nix/store/foo";`},
+	"structured graph no path":  {attrs: `__structuredAttrs = true; args = [ "-c" "echo > $0" (builtins.placeholder "out") ]; exportReferencesGraph.g = "/etc";`},
 	"structured graph": {attrs: `__structuredAttrs = true; args = [ "-c" "while IFS= read -r l || [ -n \"$l\" ]; do echo \"$l\"; done < $NIX_ATTRS_JSON_FILE > $0" (builtins.placeholder "out") ];
 	  exportReferencesGraph = { drvs = [ topDrv ]; one = top; none = null; text = [ (builtins.toFile "x" "y") (builtins.toFile "z" "to ${builtins.toFile "x" "y"}") ];
 	    source = [ ./output_checks.go (builtins.path { path = ./output_checks.go; name = "flat"; recursive = false; }) ]; };`},
@@ -116,6 +134,7 @@ var checkCases = map[string]struct {
 	  args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
 	"structured features no list": {attrs: `__structuredAttrs = true; requiredSystemFeatures = "moon";
 	  args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
+	"no jobs":               {attrs: `args = [ "-c" "echo > $out" ];`, config: "max-jobs = 0"},
 	"no sandbox":            {attrs: `__noChroot = true; args = [ "-c" "echo > $out" ];`},
 	"structured no sandbox": {attrs: `__structuredAttrs = true; __noChroot = "x"; args = [ "-c" "echo > $0" (builtins.placeholder "out") ];`},
 }
@@ -136,6 +155,8 @@ func checkExpr(attrs string) string {
 type builtPaths struct {
 	info map[string]string
 	err  string
+	// status is the exit status of nix-store --realise, or of goonix for it.
+	status int
 }
 
 // TestOutputChecksMatchNix builds each of checkCases with Nix and with goonix.
@@ -146,6 +167,7 @@ func TestOutputChecksMatchNix(t *testing.T) {
 		t.Skip("the derivations are for x86_64-linux")
 	}
 	lay := oracle.MustLayout(t)
+	oracle.RequireNix224(t)
 	probe := buildProbe(t)
 	exprOf := func(name string) string {
 		return checkExpr(strings.ReplaceAll(checkCases[name].attrs, "PROBE", probe))
@@ -185,6 +207,9 @@ func TestOutputChecksMatchNix(t *testing.T) {
 				if got.err == "" || !strings.Contains(want.err, got.err) {
 					t.Fatalf("goonix: %s\nnix: %s", got.err, want.err)
 				}
+				if got.status != want.status {
+					t.Errorf("exit status %d, and %d from Nix for: %s", got.status, want.status, want.err)
+				}
 				return
 			}
 			if !maps.Equal(got.info, want.info) {
@@ -214,7 +239,11 @@ func nixBuiltPaths(lay oracle.Layout, root, expr, config, features string) (buil
 	drv, _, _ = strings.Cut(strings.TrimSpace(drv), "!")
 	outs, msg, err := run("nix-store", append(append(oracle.UnprivilegedBuildArgs(), more...), "--realise", drv)...)
 	if err != nil {
-		return builtPaths{err: plainWords(msg)}, nil
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return builtPaths{}, err
+		}
+		return builtPaths{err: plainWords(msg), status: exit.ExitCode()}, nil
 	}
 	raw, msg, err := run("nix", append([]string{"--extra-experimental-features", "nix-command", "path-info", "--json"}, strings.Fields(outs)...)...)
 	if err != nil {
@@ -263,11 +292,12 @@ func goonixBuiltPaths(t *testing.T, root, expr string, sub builder.Substituter, 
 	}
 	b := &builder.Builder{Store: st, Config: builder.Config{Substituter: sub}}
 	if err := b.BuildRealisation(drvPath); err != nil {
+		status := builder.ExitStatus(err)
 		// goonix says which derivation it was building before Nix's words.
 		for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
 			err = inner
 		}
-		return builtPaths{err: plainWords(err.Error())}
+		return builtPaths{err: plainWords(err.Error()), status: status}
 	}
 	gd, _ := ev.RegisteredDerivation(drvPath)
 	outs, err := store.LogicalOutputPaths(gd)

@@ -16,9 +16,6 @@ import (
 )
 
 func builtinToXML(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, error) {
-	if err := arity(pos, args, 1); err != nil {
-		return nil, err
-	}
 	var b strings.Builder
 	ctx, err := ev.printXML(&b, args[0], true, false)
 	if err != nil {
@@ -152,14 +149,7 @@ func (p *xmlPrinter) value(v *Value) error {
 	case VKLambda:
 		p.function(fv.Lambda)
 	case VKBuiltin:
-		if fv.Builtin.Name != "derivation" {
-			p.empty("unevaluated")
-			return nil
-		}
-		// In Nix this one is a function in derivation.nix.
-		defer p.open("function", p.position(derivationPos(30, 1))...)()
-		defer p.open("attrspat", xmlAttr{"ellipsis", "1"}, xmlAttr{"name", "drvAttrs"})()
-		p.empty("attr", xmlAttr{"name", "outputs"})
+		p.empty("unevaluated")
 	default:
 		p.empty("unevaluated")
 	}
@@ -167,7 +157,7 @@ func (p *xmlPrinter) value(v *Value) error {
 }
 
 func (p *xmlPrinter) set(set *Value) error {
-	drv, err := p.ev.isDerivation(set)
+	drv, err := p.ev.isDerivationType(set)
 	if err != nil {
 		return err
 	}
@@ -182,7 +172,7 @@ func (p *xmlPrinter) set(set *Value) error {
 		if !ok {
 			continue
 		}
-		v, err := p.evaluated(bindingValue(b))
+		v, err := p.evaluated(b.unforced())
 		if err != nil {
 			return err
 		}
@@ -214,7 +204,7 @@ func (p *xmlPrinter) attrs(set *Value) error {
 	for _, name := range attrNames(p.ev, set) {
 		b := set.Attrs.Binds[p.ev.Intern.Intern(name)]
 		done := p.open("attr", p.position(b.Pos, xmlAttr{"name", name})...)
-		err := p.value(bindingValue(b))
+		err := p.value(b.unforced())
 		done()
 		if err != nil {
 			return err
@@ -229,20 +219,20 @@ func (p *xmlPrinter) function(l *LambdaValue) {
 		pos = &l.Expr.P
 	}
 	defer p.open("function", p.position(pos)...)()
-	if l.Formals == nil {
-		p.empty("varpat", xmlAttr{"name", l.SimpleArg})
+	if l.Expr.Formals == nil {
+		p.empty("varpat", xmlAttr{"name", l.Expr.Arg})
 		return
 	}
 	var attrs []xmlAttr
-	if l.Formals.Ellipsis {
+	if l.Expr.Formals.Ellipsis {
 		attrs = append(attrs, xmlAttr{"ellipsis", "1"})
 	}
-	if l.SimpleArg != "" {
-		attrs = append(attrs, xmlAttr{"name", l.SimpleArg})
+	if l.Expr.Arg != "" {
+		attrs = append(attrs, xmlAttr{"name", l.Expr.Arg})
 	}
 	defer p.open("attrspat", attrs...)()
-	names := make([]string, 0, len(l.Formals.Params))
-	for _, f := range l.Formals.Params {
+	names := make([]string, 0, len(l.Expr.Formals.Params))
+	for _, f := range l.Expr.Formals.Params {
 		names = append(names, f.Name)
 	}
 	sort.Strings(names)
@@ -265,27 +255,7 @@ func enterNested(printing map[any]bool, key any) (func(), error) {
 	return func() { delete(printing, key) }, nil
 }
 
-// bindingValue is the value of an attribute, which may not be evaluated yet.
-func bindingValue(b *AttrBinding) *Value {
-	if b.Thunk != nil {
-		return Deferred(b.Thunk)
-	}
-	return b.Value
-}
-
-// isDerivation reports whether set.type is "derivation". It evaluates type.
-func (ev *Evaluator) isDerivation(set *Value) (bool, error) {
-	b, ok := set.Attrs.Binds[ev.Intern.Intern("type")]
-	if !ok {
-		return false, nil
-	}
-	v, err := ev.forceValue(bindingValue(b))
-	if err != nil {
-		return false, err
-	}
-	return v.Kind == VKString && v.String == "derivation", nil
-}
-
+// attrNames gives the names of the attributes in alphabetical order.
 func attrNames(ev *Evaluator, set *Value) []string {
 	if set == nil || set.Attrs == nil {
 		return nil

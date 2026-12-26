@@ -7,6 +7,7 @@
 package builder
 
 import (
+	"context"
 	"encoding/gob"
 	"encoding/json"
 	"errors"
@@ -75,8 +76,11 @@ type sandboxBind struct {
 // start. The descriptor closes without it when the builder starts.
 type sandboxFailure struct {
 	// NoNamespaces is set when this system does not let goonix make a sandbox.
-	NoNamespaces bool   `json:"noNamespaces"`
-	Message      string `json:"message"`
+	NoNamespaces bool `json:"noNamespaces"`
+	// NoBuilder is set when the sandbox is there and the builder is not, or is
+	// no program.
+	NoBuilder bool   `json:"noBuilder"`
+	Message   string `json:"message"`
 }
 
 // runSandboxed runs the builder in its own user, mount, process, network, IPC
@@ -84,7 +88,7 @@ type sandboxFailure struct {
 // keeps the host's network. The outputs are below root afterwards. It returns
 // errMountFallback when the sandbox cannot be set up; the builder has not run
 // then.
-func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
+func (b *Builder) runSandboxed(ctx context.Context, s *buildSpawn, root string) error {
 	binds, err := b.sandboxBinds(s)
 	if err != nil {
 		return err
@@ -107,12 +111,15 @@ func (b *Builder) runSandboxed(s *buildSpawn, root string) error {
 		Args:         append([]string{filepath.Base(s.builder)}, s.args...),
 		Env:          s.env,
 	}
-	return startSandbox(&spec, b.log())
+	log := b.log()
+	defer log.flush()
+	return startSandbox(ctx, &spec, log)
 }
 
 // startSandbox runs this program again in new namespaces, where it becomes the
-// builder, and copies what the builder writes to log.
-func startSandbox(spec *sandboxSpec, log io.Writer) error {
+// builder, and copies what the builder writes to log. When ctx is done it kills
+// the builder.
+func startSandbox(ctx context.Context, spec *sandboxSpec, log io.Writer) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -136,7 +143,7 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 	defer output.Close()
 	defer builderEnd.Close()
 
-	cmd := exec.Command(exe)
+	cmd := exec.CommandContext(ctx, exe)
 	cmd.Env = []string{sandboxStageEnv + "=" + sandboxStage}
 	cmd.Stdout = builderEnd
 	cmd.Stderr = builderEnd
@@ -196,6 +203,9 @@ func startSandbox(spec *sandboxSpec, log io.Writer) error {
 		if fail.NoNamespaces {
 			return fmt.Errorf("%w: %s", errMountFallback, fail.Message)
 		}
+		if fail.NoBuilder {
+			return noBuilder(log, fail.Message)
+		}
 		return errors.New(fail.Message)
 	}
 	return errors.Join(encodeErr, readErr, builderExitError(err))
@@ -236,18 +246,6 @@ func hostRoot() bool {
 		}
 	}
 	return false
-}
-
-// builderExitError words the end of a builder the way Nix does.
-func builderExitError(err error) error {
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		return err
-	}
-	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return fmt.Errorf("builder failed due to signal %d (%s)", ws.Signal(), ws.Signal())
-	}
-	return fmt.Errorf("builder failed with exit code %d", exit.ExitCode())
 }
 
 // writeSandboxFiles creates the directories and plain files of the builder's

@@ -16,20 +16,16 @@ import (
 )
 
 // FixedOutputPaths computes store paths for fixed-output derivations (Nix 2.24.9 makeFixedOutputPath).
-func FixedOutputPaths(cfg Config, d *gonixdrv.Derivation) (map[string]string, error) {
+func FixedOutputPaths(cfg Config, name string, d *gonixdrv.Derivation) (map[string]string, error) {
 	if d == nil {
 		return nil, fmt.Errorf("nil derivation")
-	}
-	name := DerivationName(d)
-	if name == "" {
-		return nil, fmt.Errorf("derivation missing name")
 	}
 	out := make(map[string]string, len(d.Outputs))
 	for outName, o := range d.Outputs {
 		if o == nil || o.Hash == "" {
 			return nil, fmt.Errorf("output %q is not fixed", outName)
 		}
-		p, err := MakeFixedOutputPath(cfg, d, outName, o)
+		p, err := MakeFixedOutputPath(cfg, name, d, outName, o)
 		if err != nil {
 			return nil, err
 		}
@@ -38,25 +34,17 @@ func FixedOutputPaths(cfg Config, d *gonixdrv.Derivation) (map[string]string, er
 	return out, nil
 }
 
-// FlatSHA256OutputPath is the store path of a flat fixed-output file (builtins.fetchurl).
-func FlatSHA256OutputPath(cfg Config, name, sha256Base16 string) (string, error) {
-	d := &gonixdrv.Derivation{
-		Env: map[string]string{
-			"name":           name,
-			"outputHashMode": "flat",
-		},
-		Outputs: map[string]*gonixdrv.Output{
-			"out": {Hash: sha256Base16, HashAlgorithm: "sha256"},
-		},
-	}
-	return MakeFixedOutputPath(cfg, d, "out", d.Outputs["out"])
+// FixedOutputPath is the store path of what a hash is known of: of a file, or,
+// if algo starts with r:, of its NAR.
+func FixedOutputPath(cfg Config, name, algo, base16 string) (string, error) {
+	return MakeFixedOutputPath(cfg, name, &gonixdrv.Derivation{}, "out", &gonixdrv.Output{Hash: base16, HashAlgorithm: algo})
 }
 
 // MakeFixedOutputPath implements Nix 2.24.9 store-api makeFixedOutputPath.
-func MakeFixedOutputPath(cfg Config, d *gonixdrv.Derivation, outName string, o *gonixdrv.Output) (string, error) {
-	pathName := DerivationName(d)
+func MakeFixedOutputPath(cfg Config, name string, d *gonixdrv.Derivation, outName string, o *gonixdrv.Output) (string, error) {
+	pathName := name
 	if outName != "out" {
-		pathName = DerivationName(d) + "-" + outName
+		pathName = name + "-" + outName
 	}
 	algo := fixedMethodAlgo(d, o)
 	base16Hash := o.Hash
@@ -86,14 +74,7 @@ func MakeFixedOutputPath(cfg Config, d *gonixdrv.Derivation, outName string, o *
 }
 
 func makeStorePathFromHash(cfg Config, pathName string, storeHash []byte) (string, error) {
-	sp := storepath.StorePath{
-		Name:   pathName,
-		Digest: nixhash.CompressHash(storeHash, storepath.PathHashSize),
-	}
-	if err := sp.Validate(); err != nil {
-		return "", err
-	}
-	return cfg.RewriteDefaultStoreDir(sp.Absolute()), nil
+	return cfg.MakeAbsolute(pathName, nixhash.CompressHash(storeHash, storepath.PathHashSize))
 }
 
 // fixedOutputPrintAlgo is ContentAddress::printMethodAlgo for the fixed-output inner hash.
@@ -116,46 +97,4 @@ func fixedMethodAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
 	default:
 		return strings.TrimPrefix(algo, "r:")
 	}
-}
-
-// FixedOutputDrvHashAlgo is the hashAlgo field stored in the .drv output entry.
-func FixedOutputDrvHashAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
-	return fixedMethodAlgo(d, o)
-}
-
-// ParseFixedOutputHash resolves env outputHash / outputHashAlgo into base16 hash and drv hashAlgo.
-func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvAlgo string, err error) {
-	// Nix ignores the name of an algorithm that it does not know.
-	var want *nixhash.Algorithm
-	if a, err := nixhash.ParseAlgorithm(envAlgo); err == nil {
-		want = &a
-	}
-	if envHash == "" {
-		// Nix takes an empty hash as one of all zeros.
-		if want == nil {
-			return "", "", fmt.Errorf("empty hash requires explicit hash algorithm")
-		}
-		envHash = strings.Repeat("00", want.Func().Size())
-	}
-	hw, err := ParseHashAlgo(envHash, want)
-	if err != nil {
-		return "", "", err
-	}
-	if want != nil && hw.Algo() != *want {
-		return "", "", fmt.Errorf("hash '%s' should have type '%s'", envHash, envAlgo)
-	}
-	base16 = hw.Format(nixhash.Base16, false)
-	algo := hw.Algo().String()
-	mode := envMode
-	switch mode {
-	case "nar", "recursive":
-		drvAlgo = "r:" + strings.TrimPrefix(algo, "r:")
-	case "git":
-		drvAlgo = "git:" + strings.TrimPrefix(algo, "git:")
-	case "text":
-		drvAlgo = "text:" + strings.TrimPrefix(algo, "text:")
-	default:
-		drvAlgo = strings.TrimPrefix(algo, "r:")
-	}
-	return base16, drvAlgo, nil
 }

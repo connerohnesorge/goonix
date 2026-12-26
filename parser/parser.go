@@ -31,11 +31,23 @@ func ParseString(src string) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	// $PWD can have symlinks in it, and Nix does not use it.
+	// Getwd trusts $PWD, which can have symlinks. Nix does not.
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, err
 	}
 	return parse(newSource(stringFile, src), dir)
+}
+
+// Error says what is wrong with the text at a position.
+type Error struct {
+	Pos Pos
+	Msg string
+}
+
+func (e *Error) Error() string { return e.Pos.String() + ": " + e.Msg }
+
+func errorAt(pos Pos, format string, args ...any) error {
+	return &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)}
 }
 
 // ParseFile parses a Nix expression from a file.
@@ -48,7 +60,12 @@ func ParseFile(path string) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parse(newSource(path, string(src)), filepath.Dir(abs))
+	return ParseSource(abs, string(src))
+}
+
+// ParseSource parses text as if it were the file with the absolute path file.
+func ParseSource(file, text string) (Expr, error) {
+	return parse(newSource(file, text), filepath.Dir(file))
 }
 
 // parse parses src, whose relative paths start at dir.
@@ -216,7 +233,7 @@ func (p *parser) parseLet() (Expr, error) {
 	}
 	for _, b := range binds.Binds {
 		if b.Path[0].Expr != nil {
-			return nil, fmt.Errorf("%s:%d:%d: dynamic attributes not allowed in let", pos.File, pos.Line, pos.Col)
+			return nil, errorAt(pos, "dynamic attributes not allowed in let")
 		}
 	}
 	return &Let{P: pos, Attrs: binds, Body: body}, nil
@@ -317,12 +334,12 @@ func checkFormals(fn *Lambda) error {
 	seen := make(map[string]bool, len(fn.Formals.Params))
 	for _, f := range fn.Formals.Params {
 		if seen[f.Name] {
-			return fmt.Errorf("%s:%d:%d: duplicate formal function argument '%s'", f.P.File, f.P.Line, f.P.Col, f.Name)
+			return errorAt(f.P, "duplicate formal function argument '%s'", f.Name)
 		}
 		seen[f.Name] = true
 	}
 	if seen[fn.Arg] {
-		return fmt.Errorf("%s:%d:%d: duplicate formal function argument '%s'", fn.P.File, fn.P.Line, fn.P.Col, fn.Arg)
+		return errorAt(fn.P, "duplicate formal function argument '%s'", fn.Arg)
 	}
 	return nil
 }
@@ -820,7 +837,7 @@ func (p *parser) parseInherit() (*Inherit, error) {
 			return nil, err
 		}
 		if name.Expr != nil {
-			return nil, fmt.Errorf("%s:%d:%d: dynamic attributes not allowed in inherit", name.Pos.File, name.Pos.Line, name.Pos.Col)
+			return nil, errorAt(name.Pos, "dynamic attributes not allowed in inherit")
 		}
 		inh.Names = append(inh.Names, name)
 	}

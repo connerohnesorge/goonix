@@ -37,16 +37,7 @@ func strictEvalTop(t *testing.T, attrs string) (drvPath string, outPath string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	outSym := ev.Intern.Intern("out")
-	b := fv.Attrs.Binds[outSym]
-	if b == nil {
-		t.Fatal("missing out")
-	}
-	ov, err := ev.attrsBindingForce(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outPath, err = ev.forceString(ov)
+	outPath, err = getAttrString(ev, fv, "out")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +74,7 @@ func TestModuloTwoLevelOutPathVsNix(t *testing.T) {
 	if outGoNix["out"] != want {
 		t.Fatalf("go-nix CalculateOutputPaths\nnix=%q\ngo=%q\nstrict=%q\nreps=%v", want, outGoNix["out"], gotOut, reps)
 	}
-	outMod, err := store.OutputPathsModulo(store.Config{}, gd, ev.moduloCache)
+	outMod, err := store.OutputPathsModulo(store.Config{}, drvPath[len("/nix/store/")+33:len(drvPath)-len(".drv")], gd, ev.moduloCache)
 	if err != nil {
 		t.Fatal(err)
 	}

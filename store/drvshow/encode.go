@@ -6,15 +6,14 @@ package drvshow
 
 import (
 	"sort"
+	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
-
-	"github.com/connerohnesorge/goonix/store"
 )
 
-// FromDerivation builds one nix-show entry from a parsed .drv.
-func FromDerivation(d *gonixdrv.Derivation) Entry {
-	name := store.DerivationName(d)
+// FromDerivation builds one nix-show entry from the parsed .drv at drvPath.
+func FromDerivation(drvPath string, d *gonixdrv.Derivation) Entry {
+	name := strings.TrimSuffix(LogicalName(drvPath), ".drv")
 	env := make(map[string]string, len(d.Env))
 	for k, v := range d.Env {
 		env[k] = NormalizePathValue(v)

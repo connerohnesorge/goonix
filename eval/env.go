@@ -53,10 +53,6 @@ func (e *Env) bind(sym data.Symbol, v *Value) {
 	e.set(sym, AttrBinding{Value: v})
 }
 
-func (e *Env) bindThunk(sym data.Symbol, t *Thunk) {
-	e.set(sym, AttrBinding{Thunk: t})
-}
-
 func (e *Env) set(sym data.Symbol, b AttrBinding) {
 	if e.big != nil {
 		e.big[sym] = &b
@@ -103,108 +99,56 @@ func (e *Env) lookup(sym data.Symbol) (*AttrBinding, bool) {
 	return nil, false
 }
 
-func (ev *Evaluator) lookupEnv(env *Env, sym data.Symbol) (*AttrBinding, bool, error) {
-	// Nix ExprVar: lexical scopes, then static builtins, then innermost-first `with`.
-	for cur := env; cur != nil; cur = cur.Parent {
-		if b, ok := cur.local(sym); ok {
-			return b, true, nil
-		}
+// lookupEnv finds a variable: first in the scopes around it, then among the
+// global names, and last in the sets of with, the innermost first. It returns
+// nil if nothing defines it.
+func (ev *Evaluator) lookupEnv(env *Env, sym data.Symbol) (*AttrBinding, error) {
+	if b, ok := env.lookup(sym); ok {
+		return b, nil
 	}
-	if name := ev.Intern.Lookup(sym); name != "" {
-		// true, false and null are base-environment variables: a let or
-		// function argument can shadow them, a with cannot.
-		switch name {
-		case "true":
-			return &AttrBinding{Value: Bool(true)}, true, nil
-		case "false":
-			return &AttrBinding{Value: Bool(false)}, true, nil
-		case "null":
-			return &AttrBinding{Value: Null()}, true, nil
-		}
-		if b, ok := ev.globalBuiltin(name); ok {
-			// __nixPath, __storeDir, __currentSystem and the like are
-			// values, not functions.
-			if b.Nullary {
-				v, err := b.Fn(ev, parser.Pos{}, nil)
-				if err != nil {
-					return nil, false, err
-				}
-				return &AttrBinding{Value: v}, true, nil
-			}
-			return &AttrBinding{Value: &Value{Kind: VKBuiltin, Builtin: b}}, true, nil
-		}
+	if b := ev.global(ev.Intern.Lookup(sym)); b != nil {
+		return b, nil
 	}
 	for cur := env; cur != nil; cur = cur.Parent {
 		if cur.With == nil {
 			continue
 		}
-		w, err := ev.forceWHNF(cur.With, parser.Pos{})
+		w, err := ev.forceAttrs(cur.With, parser.Pos{})
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		if w == nil || w.Kind != VKAttrs {
-			continue
-		}
-		if v, ok := getAttr(w, sym); ok {
-			return &AttrBinding{Value: v}, true, nil
+		if b := w.Attrs.Binds[sym]; b != nil {
+			return b, nil
 		}
 	}
-	return nil, false, nil
+	return nil, nil
 }
 
-func getAttr(v *Value, sym data.Symbol) (*Value, bool) {
-	if v == nil || v.Kind != VKAttrs || v.Attrs == nil {
-		return nil, false
-	}
-	b, ok := v.Attrs.Binds[sym]
-	if !ok || b == nil {
-		return nil, false
-	}
-	if b.Thunk != nil {
-		return Deferred(b.Thunk), true
-	}
-	if b.Value != nil {
-		return b.Value, true
-	}
-	return nil, false
-}
-
-// globalNames are the builtins Nix 2.24.9 puts in the base environment under
-// their own name. Every other builtin x is global only as __x. builtins,
-// true, false and null are bound elsewhere.
+// globalNames are the builtins that Nix also has under their own name outside
+// of builtins. Any other builtin x is only global as __x.
 var globalNames = map[string]bool{
-	"abort": true, "baseNameOf": true, "break": true, "derivation": true,
-	"derivationStrict": true, "dirOf": true, "fetchGit": true,
-	"fetchMercurial": true, "fetchTarball": true, "fetchTree": true,
-	"fromTOML": true, "import": true, "isNull": true, "map": true,
-	"placeholder": true, "removeAttrs": true, "scopedImport": true,
-	"throw": true, "toString": true,
+	"abort": true, "baseNameOf": true, "break": true, "builtins": true,
+	"derivation": true, "derivationStrict": true, "dirOf": true, "false": true,
+	"fetchGit": true, "fetchMercurial": true, "fetchTarball": true,
+	"fetchTree": true, "fromTOML": true, "import": true, "isNull": true,
+	"map": true, "null": true, "placeholder": true, "removeAttrs": true,
+	"scopedImport": true, "throw": true, "toString": true, "true": true,
 }
 
-// globalBuiltin resolves a free variable against the base environment the
-// way Nix does, so that `with pkgs; fetchurl` finds pkgs.fetchurl rather
-// than builtins.fetchurl.
-func (ev *Evaluator) globalBuiltin(name string) (*Builtin, bool) {
-	if globalNames[name] {
-		b, ok := ev.Builtins[name]
-		return b, ok
+// global finds a global name, which is a builtin. It returns nil if there is
+// none, so that with pkgs; fetchurl is pkgs.fetchurl.
+func (ev *Evaluator) global(name string) *AttrBinding {
+	if !globalNames[name] {
+		base, ok := strings.CutPrefix(name, "__")
+		if !ok || globalNames[base] {
+			return nil
+		}
+		name = base
 	}
-	if base, ok := strings.CutPrefix(name, "__"); ok && !globalNames[base] && base != "builtins" {
-		b, ok := ev.Builtins[base]
-		return b, ok
-	}
-	return nil, false
+	return ev.BuiltinAttrSet().Attrs.Binds[ev.Intern.Intern(name)]
 }
 
-// isGlobal reports whether Nix's base environment defines name.
-func (ev *Evaluator) isGlobal(name string) bool {
-	switch name {
-	case "builtins", "true", "false", "null":
-		return true
-	}
-	_, ok := ev.globalBuiltin(name)
-	return ok
-}
+func (ev *Evaluator) isGlobal(name string) bool { return ev.global(name) != nil }
 
 // CheckVars gives the error for a variable of expr that nothing defines. Nix
 // finds it before it evaluates anything, even in code that is never used. Like

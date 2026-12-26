@@ -7,6 +7,7 @@
 package builder
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,7 +57,7 @@ var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResum
 // spawnNative runs the builder in a job object that kills every process the
 // build started when the build ends. The process starts suspended and joins
 // the job before it runs, so nothing it spawns escapes the job.
-func spawnNative(sp *nativeSpawn) error {
+func spawnNative(ctx context.Context, sp *nativeSpawn) error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return fmt.Errorf("creating job object: %w", err)
@@ -90,7 +91,7 @@ func spawnNative(sp *nativeSpawn) error {
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("cannot spawn builder '%s': %w", sp.Builder, err)
+		return noBuilder(os.Stderr, fmt.Sprintf("executing '%s': %s", sp.Builder, err))
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_SUSPEND_RESUME, false, uint32(cmd.Process.Pid))
 	if err == nil {
@@ -107,14 +108,16 @@ func spawnNative(sp *nativeSpawn) error {
 		_ = cmd.Wait()
 		return fmt.Errorf("starting builder in a job object: %w", err)
 	}
+	stop := context.AfterFunc(ctx, func() { _ = windows.TerminateJobObject(job, 1) })
 	werr := cmd.Wait()
+	stop()
+	if ctx.Err() != nil {
+		werr = context.Cause(ctx)
+	}
 	// Anything the builder left running dies with the build.
 	_ = windows.TerminateJobObject(job, 1)
 	if werr != nil {
-		if ee, ok := werr.(*exec.ExitError); ok {
-			return fmt.Errorf("builder failed with exit code %d", ee.ExitCode())
-		}
-		return werr
+		return builderExitError(werr)
 	}
 	return nil
 }

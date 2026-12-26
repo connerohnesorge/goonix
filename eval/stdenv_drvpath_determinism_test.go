@@ -29,17 +29,9 @@ func TestStdenvDrvPathTwiceSameEvaluator(t *testing.T) {
 	}
 	get := func(name string) string {
 		t.Helper()
-		b := fv.Attrs.Binds[ev.Intern.Intern(name)]
-		if b == nil {
-			t.Fatalf("missing %s", name)
-		}
-		v, err := ev.ForceAttrBinding(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s, err := forceStringOrPathEvalTest(t, ev, v)
-		if err != nil {
-			t.Fatal(err)
+		s, ok, err := ev.AttrString(fv, name)
+		if err != nil || !ok {
+			t.Fatalf("%s: found %t, %v", name, ok, err)
 		}
 		return s
 	}

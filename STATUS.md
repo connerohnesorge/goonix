@@ -27,13 +27,14 @@ on macOS, and newer versions of Nix or nixpkgs.
 | Area | State | Evidence |
 |------|-------|----------|
 | Parsing | CI compares every 25th file of nixpkgs with `nix-instantiate --parse` | `ladder.TestParsePrintMatchesNix` |
-| Language | 152 of Nix's 204 language tests pass. The rest are listed in `testdata/parity/lang-exceptions.txt` | `ladder.TestNixLanguageSuite` |
-| `.drv` paths | Differences are listed in `testdata/parity/known-mismatches.txt` | `ladder.TestPackageDrvPathsMatchNix`, nightly |
+| Language | All of Nix's 204 language tests pass. About 6,500 expressions, among them every built-in function applied to a value of each type, give the same value as Nix or the same error | `ladder.TestNixLanguageSuite`, `eval.TestExpressionsMatchNix` |
+| `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
+| Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
 | Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
-| Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error, as Nix | `builder.TestOutputChecksMatchNix` |
+| Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error and exit status, as Nix | `builder.TestOutputChecksMatchNix` |
 | Windows | `hello` builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
 | Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
@@ -41,10 +42,11 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## Known gaps
 
-- Language: leftmost-longest regular expressions, `tryEval` giving the error text
-  as its value, deep recursion in `deepSeq` and printing, numbers accepted where
-  Nix wants a string, and what `testdata/parity/lang-exceptions.txt` lists.
-- Builds run one at a time.
+- Language: deep recursion in `deepSeq` and printing. The attributes that
+  `fromTOML` gives have another age than in Nix, which can show in which of two
+  errors comes first.
+- Only `goonix build` builds during evaluation. For the other commands, reading a
+  file of a derivation that is not built yet is an error.
 - There is no setting that turns the sandbox off. A derivation with `__noChroot`
   is an error.
 - Native Windows builds ignore `exportReferencesGraph` outside of structured
@@ -86,5 +88,11 @@ Every pull request runs:
 | `ladder` | The full suite next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt` |
 | `nix-2-35` | A few comparisons with Nix 2.35.1. May fail |
 
-The nightly run compares every package's `.drv` path with Nix, and fuzzes the
-parser, the `.drv` reader and the archive reader for ten minutes each.
+The nightly run compares every package's `.drv` path with Nix, apart from the
+package sets for other platforms, the Python versions that nixpkgs does not
+recurse into, and the NixOS tests. It also fuzzes the parser, the `.drv` reader
+and the archive reader for ten minutes each.
+
+The `lint`, `race` and nightly jobs and the coverage floor are not in
+`.github/workflows` yet. Until they are, they are run by hand. All packages were
+last compared on 2026-12-26.

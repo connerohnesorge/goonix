@@ -5,6 +5,7 @@
 package substituter_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store/local"
@@ -27,7 +28,7 @@ func TestSubstituteHelloFromCache(t *testing.T) {
 	t.Cleanup(func() { _ = local.ChmodStoreTreeWritable(root) })
 	c := substituter.NewClient(substituter.Config{})
 	path := hello
-	ok, err := c.TrySubstitute(st, path)
+	ok, err := c.TrySubstitute(context.Background(), st, path)
 	if err != nil {
 		if substituter.IsNetworkUnavailable(err) {
 			t.Skipf("substitute: %v", err)
@@ -55,7 +56,7 @@ func TestSubstituteNetToolsFromCache(t *testing.T) {
 	t.Cleanup(func() { _ = local.RemoveStoreTree(st.Root) })
 	c := substituter.NewClient(substituter.Config{})
 	path := "/nix/store/00bgd045z0d4icpbc2yyz4gx48ak44la-net-tools-1.60_p20170221182432"
-	ok, err := c.TrySubstitute(st, path)
+	ok, err := c.TrySubstitute(context.Background(), st, path)
 	if err != nil {
 		if substituter.IsNetworkUnavailable(err) {
 			t.Skipf("substitute: %v", err)

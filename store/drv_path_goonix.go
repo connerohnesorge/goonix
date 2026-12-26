@@ -16,14 +16,12 @@ import (
 	"github.com/nix-community/go-nix/pkg/storepath"
 )
 
-// DrvPathFromDerivation returns the .drv store path for d (hashes full unmasked ATerm).
-func DrvPathFromDerivation(cfg Config, d *gonixdrv.Derivation) (string, error) {
+// DrvPathFromDerivation returns the .drv store path for d (hashes full unmasked
+// ATerm). A derivation does not hold its name in a place that is sure to be
+// there, so name says it.
+func DrvPathFromDerivation(cfg Config, name string, d *gonixdrv.Derivation) (string, error) {
 	if d == nil {
 		return "", fmt.Errorf("nil derivation")
-	}
-	name := DerivationName(d)
-	if name == "" {
-		return "", fmt.Errorf("derivation missing name")
 	}
 	h := sha256.New()
 	if err := WriteDerivationForHash(h, d, false, nil); err != nil {
@@ -33,14 +31,10 @@ func DrvPathFromDerivation(cfg Config, d *gonixdrv.Derivation) (string, error) {
 }
 
 // DrvPathFromATermBytes returns the store path for raw .drv ATerm bytes.
-func DrvPathFromATermBytes(cfg Config, aterm []byte) (string, error) {
+func DrvPathFromATermBytes(cfg Config, name string, aterm []byte) (string, error) {
 	d, err := ReadDerivation(bytes.NewReader(aterm))
 	if err != nil {
 		return "", err
-	}
-	name := DerivationName(d)
-	if name == "" {
-		return "", fmt.Errorf("derivation missing name")
 	}
 	h := sha256.New()
 	h.Write(aterm)
@@ -80,13 +74,9 @@ func drvPathFromATermDigest(cfg Config, atermDigest []byte, name string, d *goni
 	hex.Encode(encoded, atermDigest)
 	h.Write(encoded)
 	h.Write([]byte(":"))
-	h.Write([]byte(DefaultStoreDir + ":"))
+	h.Write([]byte(cfg.storeDir() + ":"))
 	h.Write([]byte(name))
 	h.Write([]byte(".drv"))
 	final := h.Sum(nil)
-	sp := storepath.StorePath{
-		Name:   name + ".drv",
-		Digest: nixhash.CompressHash(final, 20),
-	}
-	return cfg.RewriteDefaultStoreDir(sp.Absolute()), nil
+	return cfg.MakeAbsolute(name+".drv", nixhash.CompressHash(final, storepath.PathHashSize))
 }

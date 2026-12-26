@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/parser"
 )
 
 func TestBuiltinImplementationsMatchNix(t *testing.T) {
@@ -177,11 +179,6 @@ func TestNix224ErrorTextMatch(t *testing.T) {
 			expr:   `builtins.readDir "/no/such/goonix-readdir-missing"`,
 			goHas:  "reading directory /no/such/goonix-readdir-missing: No such file or directory",
 			nixHas: "reading directory /no/such/goonix-readdir-missing: No such file or directory",
-		},
-		{
-			expr:   `builtins.readDir (builtins.filterSource (p: t: true) "` + dir + `")`,
-			goHas:  "is not valid",
-			nixHas: "is not valid",
 		},
 		{
 			expr:   `builtins.toJSON (x: x)`,
@@ -458,4 +455,20 @@ func mustCmd(t *testing.T, dir, name string, args ...string) []byte {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return out
+}
+
+// Without writing to the store, what filterSource gives cannot be read.
+func TestReadDirOfUnwrittenSourceFailsLikeNix(t *testing.T) {
+	lay := oracle.MustLayout(t)
+	src := `builtins.readDir (builtins.filterSource (p: t: true) "` + t.TempDir() + `")`
+	expr, err := parser.ParseString(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = eval.NewEvaluator().WithEffects(eval.ReadOnlyEffects{Effects: eval.PureEffects{}}).Eval(expr)
+	_, nixErr := lay.EvalExprAllowError(t, src)
+	const want = "is not valid"
+	if err == nil || nixErr == nil || !strings.Contains(err.Error(), want) || !strings.Contains(nixErr.Error(), want) {
+		t.Fatalf("goonix: %v\nNix: %v", err, nixErr)
+	}
 }

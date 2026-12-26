@@ -5,6 +5,7 @@
 package eval
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -12,12 +13,6 @@ import (
 	"github.com/connerohnesorge/goonix/data"
 	"github.com/connerohnesorge/goonix/parser"
 )
-
-// Nix fills the scope of a let, a rec or a function's defaults in the order of
-// its symbols, which is the order in which they came up first. A variable that
-// is bound to a name whose turn is still to come is a value of its own there.
-// Bound to an earlier name, it is that name's value. Printing shows the
-// difference, as <CODE> and «repeated».
 
 // nixSymbols are the symbols that Nix makes before it parses anything.
 var nixSymbols = []string{
@@ -69,44 +64,56 @@ func (ev *Evaluator) internNames(expr parser.Expr) {
 	parser.Names(expr, func(name string) { ev.Intern.Intern(name) })
 }
 
-// refersAhead reports whether t is a variable bound in the scope that it looks
-// in, to a name whose turn is not before its own.
-func (ev *Evaluator) refersAhead(t *Thunk, e *parser.Var) bool {
-	ref := ev.Intern.Intern(e.Name)
-	if t.env == nil {
-		return false
-	}
-	if _, ok := t.env.local(ref); !ok {
-		return false
-	}
-	own, ok := ev.frameNames.of(t)
-	return ok && ref >= own
+// scopeFiller binds the names of a scope as Nix does, which fills it in the order
+// of its symbols, the oldest first. The order only counts for a name that is
+// bound to another one of the same scope: y in let x = f 1; y = x; in y. If x is
+// the older one, y is the value of x. If not, y is a value of its own that is
+// not evaluated yet. Printing shows the difference, as «repeated» and <CODE>,
+// and so does == on functions.
+type scopeFiller struct {
+	ev        *Evaluator
+	env       *Env
+	defines   func(name string) bool // the names of the scope, or nil if it makes none
+	overrides bool                   // no name is the value of another one
+	aliases   []alias
 }
 
-// frameNames remembers the names in the large scope that was asked about last,
-// because printing asks about every member of a set in turn.
-type frameNames struct {
-	env   *Env
-	size  int // of env when names was made
-	names map[*Thunk]data.Symbol
+// alias is a name that stands for the value of an older one.
+type alias struct {
+	sym, of data.Symbol
+	pos     *parser.Pos
 }
 
-// of returns the name that t is bound to in the scope that it looks in.
-func (f *frameNames) of(t *Thunk) (data.Symbol, bool) {
-	for i := range t.env.vars {
-		if t.env.vars[i].b.Thunk == t {
-			return t.env.vars[i].sym, true
-		}
+// sibling reports whether e is a variable that the scope itself defines.
+func (s *scopeFiller) sibling(e parser.Expr) (*parser.Var, bool) {
+	v, ok := e.(*parser.Var)
+	return v, ok && s.defines != nil && s.defines(v.Name)
+}
+
+// bind calls put with the binding of sym to e, now or in finish.
+func (s *scopeFiller) bind(sym data.Symbol, e parser.Expr, pos *parser.Pos, put func(data.Symbol, AttrBinding)) {
+	if s.overrides {
+		put(sym, binding(thunkOf(e, s.env), pos))
+		return
 	}
-	if t.env.big == nil {
-		return 0, false
+	v, ok := s.sibling(e)
+	if !ok {
+		put(sym, binding(s.ev.maybeThunk(e, s.env), pos))
+		return
 	}
-	if f.env != t.env || f.size != len(t.env.big) {
-		f.env, f.size, f.names = t.env, len(t.env.big), make(map[*Thunk]data.Symbol, len(t.env.big))
-		for sym, b := range t.env.big {
-			f.names[b.Thunk] = sym
-		}
+	if of := s.ev.Intern.Intern(v.Name); of < sym {
+		s.aliases = append(s.aliases, alias{sym, of, pos})
+		return
 	}
-	sym, ok := f.names[t]
-	return sym, ok
+	put(sym, binding(thunkOf(e, s.env), pos))
+}
+
+// finish binds the aliases, once all other names are there. An alias of an alias
+// comes after it.
+func (s *scopeFiller) finish(put func(data.Symbol, AttrBinding)) {
+	slices.SortFunc(s.aliases, func(a, b alias) int { return cmp.Compare(a.sym, b.sym) })
+	for _, a := range s.aliases {
+		b, _ := s.env.local(a.of)
+		put(a.sym, binding(b.unforced(), a.pos))
+	}
 }

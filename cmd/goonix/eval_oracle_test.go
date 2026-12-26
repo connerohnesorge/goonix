@@ -59,6 +59,7 @@ func evalFixture(t *testing.T) string {
 		"bytes.nix":       "\"\\\\ \001\b\f\037\177\303\251\342\200\250<>&/\"",
 		"latin1.nix":      "\"\377a\"",
 		"syntax.nix":      "{ a = ; }",
+		"scoped.nix":      "let zc = zb; zb = zy; zy = [ 1 ]; in builtins.seq zy [ zc zb zy given ]",
 		"positions.nix":   positionsNix,
 	} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -389,6 +390,8 @@ var scopeCases = []string{
 	`rec { fetchurl = fetchTarball; fetchTarball = 1; }`,
 	`rec { f = getFlake; getFlake = 1; }`,
 	`let a = 0; c = 1; in rec { inherit c; a = c; }`,
+	`builtins.scopedImport { given = 1; } ./scoped.nix`,
+	`builtins.scopedImport { given = 1; zb = 1; } ./scoped.nix`,
 	`let or' = h; h = 1; in (rec { inherit h; or' = h; })`,
 }
 

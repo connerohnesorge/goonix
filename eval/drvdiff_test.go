@@ -150,7 +150,7 @@ func TestDrvDiffHelloGoldenClosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goPath, err := eval.ForceDerivationAttrs(ev, fv)
+	goPath, err := eval.ForceStrictDrvPath(ev, fv)
 	if err != nil {
 		t.Fatal(err)
 	}

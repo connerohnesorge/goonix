@@ -15,7 +15,6 @@
 package parser
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 )
@@ -127,7 +126,7 @@ func (s *source) pos(offset int) Pos {
 
 func (s *source) errorAt(offset int, format string, args ...any) error {
 	p := s.pos(offset)
-	return fmt.Errorf("%s:%d:%d: %s", p.File, p.Line, p.Col, fmt.Sprintf(format, args...))
+	return errorAt(p, format, args...)
 }
 
 // lexState is a start condition of Nix's lexer.l.

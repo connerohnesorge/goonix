@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
+	"github.com/nix-community/go-nix/pkg/nixbase32"
 
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/connerohnesorge/goonix/store/local"
@@ -40,10 +41,11 @@ func (b *Builder) checkOutputs(drvPath string, d *gonixdrv.Derivation, outPaths,
 		if err := checkFixedKind(d, outPaths["out"], physOuts["out"]); err != nil {
 			return nil, err
 		}
-		if err := checkFixedReferences(drvPath, d, infos["out"].Refs); err != nil {
+		hash := func() error { return checkFixedOutput(drvPath, d, outPaths["out"], physOuts["out"]) }
+		if err := checkFixedReferences(drvPath, d, infos["out"].Refs, hash); err != nil {
 			return nil, err
 		}
-		if err := checkFixedOutput(drvPath, d, outPaths["out"], physOuts["out"]); err != nil {
+		if err := hash(); err != nil {
 			return nil, err
 		}
 	}
@@ -172,13 +174,18 @@ func checkFixedKind(d *gonixdrv.Derivation, logical, phys string) error {
 }
 
 // checkFixedReferences refuses references in a fixed output: its path says
-// nothing about them.
-func checkFixedReferences(drvPath string, d *gonixdrv.Derivation, refs []string) error {
+// nothing about them. hash checks the hash of the output.
+func checkFixedReferences(drvPath string, d *gonixdrv.Derivation, refs []string, hash func() error) error {
 	if len(refs) == 0 {
 		return nil
 	}
 	if algo := d.Outputs["out"].HashAlgorithm; algo == "r:sha256" || strings.HasPrefix(algo, "text:") {
-		return fmt.Errorf("illegal path references in fixed-output derivation '%s'", drvPath)
+		err := fmt.Errorf("illegal path references in fixed-output derivation '%s'", drvPath)
+		// Nix reports the references, with the exit status of the hash.
+		if status := ExitStatus(hash()); status == statusHashMismatch {
+			return &statusError{status, err}
+		}
+		return err
 	}
 	_, name, _ := strings.Cut(strings.TrimSuffix(path.Base(drvPath), ".drv"), "-")
 	return fmt.Errorf("fixed output derivation '%s' is not allowed to refer to other store paths.\nYou may need to use the 'unsafeDiscardReferences' derivation attribute, see the manual for more details.", name)
@@ -326,7 +333,7 @@ func (b *Builder) writeReferenceGraphs(d *gonixdrv.Derivation, tmpDir string) er
 	value := d.Env["exportReferencesGraph"]
 	words := strings.Fields(value)
 	if len(words)%2 != 0 {
-		return fmt.Errorf("odd number of tokens in 'exportReferencesGraph': '%s'", value)
+		return inputRejected("odd number of tokens in 'exportReferencesGraph': '%s'", value)
 	}
 	if len(words) == 0 {
 		return nil
@@ -340,9 +347,12 @@ func (b *Builder) writeReferenceGraphs(d *gonixdrv.Derivation, tmpDir string) er
 		if !referenceGraphFile.MatchString(pair[0]) {
 			return fmt.Errorf("invalid file name '%s' in 'exportReferencesGraph'", pair[0])
 		}
-		root, ok := storeObject(pair[1])
-		if !ok {
-			return fmt.Errorf("'exportReferencesGraph' contains a non-store path '%s'", pair[1])
+		if _, ok := storeObject(pair[1]); !ok {
+			return inputRejected("'exportReferencesGraph' contains a non-store path '%s'", pair[1])
+		}
+		root, err := parseStoreObject(pair[1])
+		if err != nil {
+			return err
 		}
 		paths, err := b.exportReferences(graph, []string{root}, inputs)
 		if err != nil {
@@ -372,7 +382,7 @@ func (b *Builder) writeReferenceGraphs(d *gonixdrv.Derivation, tmpDir string) er
 func (b *Builder) exportReferences(graph *pathGraph, roots []string, inputs map[string]struct{}) ([]string, error) {
 	for _, root := range roots {
 		if _, ok := inputs[root]; !ok {
-			return nil, fmt.Errorf("cannot export references of path '%s' because it is not in the input closure of the derivation", root)
+			return nil, inputRejected("cannot export references of path '%s' because it is not in the input closure of the derivation", root)
 		}
 	}
 	closure, err := graph.closure(roots)
@@ -404,4 +414,24 @@ func storeObject(p string) (string, bool) {
 	}
 	name, _, _ := strings.Cut(rest, "/")
 	return store.DefaultStoreDir + "/" + name, name != ""
+}
+
+// parseStoreObject is storeObject, and refuses what cannot be a store path.
+func parseStoreObject(p string) (string, error) {
+	obj, ok := storeObject(p)
+	if !ok {
+		return "", fmt.Errorf("path '%s' is not in the Nix store", p)
+	}
+	base := path.Base(obj)
+	const hashLen = 32
+	if len(base) < hashLen+1 {
+		return "", fmt.Errorf("'%s' is too short to be a valid store path", base)
+	}
+	if i := strings.IndexFunc(base[:hashLen], func(c rune) bool { return !strings.ContainsRune(nixbase32.Alphabet, c) }); i >= 0 {
+		return "", fmt.Errorf("store path '%s' contains illegal base-32 character '%s'", base, base[i:i+1])
+	}
+	if err := store.CheckName(base[hashLen+1:]); err != nil {
+		return "", fmt.Errorf("path '%s' is not a valid store path: %w", base, err)
+	}
+	return obj, nil
 }

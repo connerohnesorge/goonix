@@ -32,12 +32,15 @@ func (e transientError) Unwrap() error { return e.err }
 const attempts = 5
 
 // retry calls f until it succeeds, fails for good, or has had its attempts.
-// After those the cache counts as down.
+// After those the cache counts as down, for the other callers too.
 func (c *Client) retry(ctx context.Context, f func() error) error {
 	delay := c.cfg.RetryDelay
 	for i := 1; ; i++ {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
+		}
+		if c.disabled() {
+			return errDisabled
 		}
 		err := f()
 		if err == nil || !IsNetworkUnavailable(err) {
@@ -47,8 +50,7 @@ func (c *Client) retry(ctx context.Context, f func() error) error {
 			return context.Cause(ctx)
 		}
 		if i == attempts {
-			c.disable()
-			return err
+			return c.disable(err)
 		}
 		select {
 		case <-ctx.Done():
