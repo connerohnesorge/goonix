@@ -118,11 +118,6 @@ func fixedMethodAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
 	}
 }
 
-// FixedOutputDrvHashAlgo is the hashAlgo field stored in the .drv output entry.
-func FixedOutputDrvHashAlgo(d *gonixdrv.Derivation, o *gonixdrv.Output) string {
-	return fixedMethodAlgo(d, o)
-}
-
 // ParseFixedOutputHash resolves env outputHash / outputHashAlgo into base16 hash and drv hashAlgo.
 func ParseFixedOutputHash(envHash, envAlgo, envMode string) (base16 string, drvAlgo string, err error) {
 	// Nix ignores the name of an algorithm that it does not know.

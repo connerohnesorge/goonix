@@ -18,7 +18,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -188,13 +187,4 @@ func copyPathRecursive(src, dst string) error {
 		}
 	}
 	return nil
-}
-
-// HashReader computes nixbase32 SHA-256 of all bytes read from r.
-func HashReader(r io.Reader) (string, error) {
-	h := sha256.New()
-	if _, err := io.Copy(h, r); err != nil {
-		return "", err
-	}
-	return nixbase32.EncodeToString(h.Sum(nil)), nil
 }

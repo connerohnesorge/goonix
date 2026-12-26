@@ -64,17 +64,6 @@ func DerivationName(d *gonixdrv.Derivation) string {
 	return structuredNameFromJSON(d.Env["__json"])
 }
 
-// NameFromDerivationValue returns the logical derivation name for validation.
-func NameFromDerivationValue(env map[string]string, structured bool, jsonEnv string) string {
-	if structured {
-		return structuredNameFromJSON(jsonEnv)
-	}
-	if env == nil {
-		return ""
-	}
-	return env["name"]
-}
-
 func isStorePathNameRune(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '.' || r == '_' || r == '?' || r == '=' || r == '-'
 }

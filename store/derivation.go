@@ -30,8 +30,3 @@ func DrvPath(d *Derivation) (string, error) {
 func DrvPathWithConfig(d *Derivation, cfg Config) (string, error) {
 	return DrvPathFromDerivation(cfg, d)
 }
-
-// OutputPaths computes output store paths for d.
-func OutputPaths(d *Derivation, inputReplacements map[string]string) (map[string]string, error) {
-	return d.CalculateOutputPaths(inputReplacements)
-}
