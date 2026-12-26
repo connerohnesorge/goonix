@@ -98,11 +98,13 @@ func (c *Client) trySubstitute(st *local.Store, storePath string, seen map[strin
 	if err := c.verifyNarInfo(ni); err != nil {
 		return false, err
 	}
+	var refs []string
 	for _, ref := range ni.References {
 		refPath := ref
 		if !strings.HasPrefix(refPath, storepath.StoreDir+"/") {
 			refPath = storepath.StoreDir + "/" + ref
 		}
+		refs = append(refs, refPath)
 		refOK, err := c.trySubstitute(st, refPath, seen)
 		if err != nil {
 			return false, err
@@ -119,8 +121,19 @@ func (c *Client) trySubstitute(st *local.Store, storePath string, seen map[strin
 		return false, err
 	}
 	defer nar.Close()
-	narHash := ni.NarHash.Format(nixhash.NixBase32, false)
-	if err := st.ImportNAR(storePath, nar, narHash); err != nil {
+	info := local.PathInfo{Path: storePath, PathMeta: local.PathMeta{
+		NarHash: ni.NarHash.Format(nixhash.NixBase32, false),
+		NarSize: int64(ni.NarSize),
+		Refs:    refs,
+		CA:      ni.CA,
+	}}
+	if ni.Deriver != "" {
+		info.Deriver = storepath.StoreDir + "/" + ni.Deriver
+	}
+	for _, sig := range ni.Signatures {
+		info.Sigs = append(info.Sigs, sig.String())
+	}
+	if err := st.ImportPath(info, nar); err != nil {
 		return false, err
 	}
 	return true, nil

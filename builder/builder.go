@@ -698,7 +698,7 @@ func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]strin
 				err = local.MoveStoreTree(filepath.Join(s.dir, "out"), s.phys)
 			}
 			if err == nil {
-				err = b.Store.RegisterValidPath(s.logical, s.meta.NarHash, s.meta.NarSize, s.meta.Refs)
+				err = b.Store.RegisterPath(local.PathInfo{Path: s.logical, PathMeta: s.meta})
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("restoring '%s' from '%s': %w", s.logical, s.dir, err))
@@ -722,7 +722,7 @@ func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]strin
 		}
 		if err = b.Store.Invalidate(logical); err == nil {
 			if err = local.MoveStoreTree(s.phys, filepath.Join(s.dir, "out")); err != nil {
-				err = errors.Join(err, b.Store.RegisterValidPath(logical, s.meta.NarHash, s.meta.NarSize, s.meta.Refs))
+				err = errors.Join(err, b.Store.RegisterPath(local.PathInfo{Path: logical, PathMeta: s.meta}))
 			}
 		}
 		if err != nil {
@@ -745,6 +745,10 @@ func (b *Builder) registerRunOutputs(drvPath string, d *gonixdrv.Derivation, out
 	infos := make(map[string]builtOutput, len(missing))
 	for outName, logicalOut := range missing {
 		physOut := physOuts[outName]
+		if err := local.MakeReadOnly(physOut); err != nil {
+			removePhysOutputs(physOuts)
+			return err
+		}
 		refs, err := b.Store.ScanPathReferencesAmong(logicalOut, also)
 		if err != nil {
 			removePhysOutputs(physOuts)
