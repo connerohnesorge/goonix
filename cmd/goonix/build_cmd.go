@@ -2,10 +2,11 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
@@ -30,9 +31,6 @@ func cmdBuild(args []string) error {
 	}, args)
 	if err != nil {
 		return err
-	}
-	if len(a.files) != 1 || len(a.attrs) != 1 || a.stdin {
-		return usagef("build expects one file and one attribute")
 	}
 	if physRoot == "" {
 		physRoot = defaultBuildStoreRoot()
@@ -69,28 +67,42 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
-	var fv *eval.Value
+	var pkgs []eval.Package
 	err = a.each(ev, func(auto, v *eval.Value) error {
-		var err error
-		fv, err = ev.AutoCall(auto, v)
+		found, err := ev.Packages(auto, v)
+		pkgs = append(pkgs, found...)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	drvPath, err := eval.ForceStrictDrvPath(ev, fv)
-	if err != nil {
-		drvPath, err = eval.ForceDerivationAttrs(ev, fv)
+	var targets []builder.Target
+	written, targeted := map[string]bool{}, map[string]bool{}
+	for _, p := range pkgs {
+		drvPath, err := p.DrvPath(ev)
 		if err != nil {
 			return err
 		}
-	}
-	gd, ok := ev.RegisteredDerivation(drvPath)
-	if !ok {
-		return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
-	}
-	if err := writeRegisteredDrvClosure(st, ev, drvPath, map[string]bool{}); err != nil {
-		return err
+		output, err := p.OutputName(ev, drvPath)
+		if err != nil {
+			return err
+		}
+		gd, ok := ev.RegisteredDerivation(drvPath)
+		if !ok {
+			return fmt.Errorf("derivation '%s' was not registered during evaluation", drvPath)
+		}
+		if gd.Outputs[output] == nil {
+			return fmt.Errorf("derivation '%s' does not have an output named '%s'", drvPath, output)
+		}
+		// Every output is built, whichever the package stands for.
+		if targeted[drvPath] {
+			continue
+		}
+		targeted[drvPath] = true
+		targets = append(targets, builder.Target{DrvPath: drvPath})
+		if err := writeRegisteredDrvClosure(st, ev, drvPath, written); err != nil {
+			return err
+		}
 	}
 
 	subCfg := substituter.Config{CacheURL: substituterURL}
@@ -120,19 +132,25 @@ func cmdBuild(args []string) error {
 			return store.ReadDerivation(f)
 		},
 	}
-	if err := b.BuildRealisation(drvPath); err != nil {
+	if err := b.Build(targets...); err != nil {
 		return err
 	}
+	for _, t := range targets {
+		gd, _ := ev.RegisteredDerivation(t.DrvPath)
+		if err := printOutputs(st, gd); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printOutputs prints the name and path of every output.
+func printOutputs(st *local.Store, gd *gonixdrv.Derivation) error {
 	outPaths, err := store.LogicalOutputPaths(gd)
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(outPaths))
-	for name := range outPaths {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(outPaths)) {
 		p := st.Config().RewriteDefaultStoreDir(outPaths[name])
 		// On Windows the result is printed where it is on disk, the path a
 		// user runs, as NovaNix prints it.
