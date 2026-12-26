@@ -73,6 +73,25 @@ func TestReadNARReadsNixDumps(t *testing.T) {
 	}
 }
 
+func TestReadNARRefusesNonZeroPadding(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var dump bytes.Buffer
+	if err := store.DumpPath(&dump, file); err != nil {
+		t.Fatal(err)
+	}
+	one := []byte("\x01\x00\x00\x00\x00\x00\x00\x00x\x00")
+	bad := bytes.Replace(dump.Bytes(), one, append(one[:9:9], 1), 1)
+	if bytes.Equal(bad, dump.Bytes()) {
+		t.Fatal("found no padding to change")
+	}
+	if err := unpack(bytes.NewReader(bad), filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Error("accepted padding that is not zero")
+	}
+}
+
 func TestStorePathForTextMatchesNix(t *testing.T) {
 	oracle.RequireNix224(t)
 	cfg := store.Config{}
