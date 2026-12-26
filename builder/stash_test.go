@@ -3,6 +3,7 @@ package builder
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/connerohnesorge/goonix/store/local"
@@ -22,7 +23,8 @@ func TestStashValidOutputs(t *testing.T) {
 	if err := os.WriteFile(phys, []byte("old"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RegisterValidPath(out, "hash", 3, []string{dep}); err != nil {
+	want := local.PathMeta{NarHash: "hash", NarSize: 3, Refs: []string{dep}, Deriver: "/nix/store/x.drv", Sigs: []string{"key:sig"}, CA: "fixed:x"}
+	if err := st.RegisterPath(local.PathInfo{Path: out, PathMeta: want}); err != nil {
 		t.Fatal(err)
 	}
 	b := &Builder{Store: st}
@@ -42,9 +44,8 @@ func TestStashValidOutputs(t *testing.T) {
 	if body, err := os.ReadFile(phys); err != nil || string(body) != "old" {
 		t.Errorf("restored %q %v", body, err)
 	}
-	meta, err := st.QueryPathMeta(out)
-	if err != nil || meta.NarHash != "hash" || meta.NarSize != 3 || len(meta.Refs) != 1 || meta.Refs[0] != dep {
-		t.Errorf("metadata %+v %v", meta, err)
+	if meta, err := st.QueryPathMeta(out); err != nil || !reflect.DeepEqual(meta, want) {
+		t.Errorf("metadata %+v %v, want %+v", meta, err, want)
 	}
 
 	// What a killed run leaves is cleaned up by gc.

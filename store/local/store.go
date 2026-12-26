@@ -8,8 +8,6 @@ package local
 import (
 	"bytes"
 	"database/sql"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -69,7 +67,8 @@ func (s *Store) StoreDir() string { return s.pathCfg.LogicalStoreDir() }
 
 func (s *Store) initSchema() error {
 	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS ValidPaths (path TEXT PRIMARY KEY, narHash TEXT, narSize INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS ValidPaths (path TEXT PRIMARY KEY, narHash TEXT, narSize INTEGER NOT NULL DEFAULT 0,
+			registrationTime INTEGER NOT NULL DEFAULT 0, deriver TEXT NOT NULL DEFAULT '', sigs TEXT NOT NULL DEFAULT '', ca TEXT NOT NULL DEFAULT '')`,
 		`CREATE TABLE IF NOT EXISTS Refs (referrer TEXT, reference TEXT, PRIMARY KEY(referrer, reference))`,
 		`CREATE TABLE IF NOT EXISTS DerivationOutputs (drvPath TEXT, id TEXT, path TEXT, PRIMARY KEY(drvPath, id))`,
 		// Paths that gc has forgotten and may not have deleted yet.
@@ -81,19 +80,31 @@ func (s *Store) initSchema() error {
 			return err
 		}
 	}
-	// Migrate older DBs created before narHash columns existed.
-	for _, mig := range []string{
-		`ALTER TABLE ValidPaths ADD COLUMN narHash TEXT`,
-		`ALTER TABLE ValidPaths ADD COLUMN narSize INTEGER NOT NULL DEFAULT 0`,
-	} {
-		_, _ = s.DB.Exec(mig)
-	}
-	return nil
+	return s.addMissingColumns()
 }
 
-// AddTextPath registers a text path already written under Root (legacy helper).
-func (s *Store) AddTextPath(logicalPath string, narHash string) error {
-	return s.registerPath(logicalPath, narHash, 0, nil)
+// addMissingColumns brings the ValidPaths table of an older store up to date.
+func (s *Store) addMissingColumns() error {
+	for _, col := range []struct{ name, def string }{
+		{"narHash", "TEXT"},
+		{"narSize", "INTEGER NOT NULL DEFAULT 0"},
+		{"registrationTime", "INTEGER NOT NULL DEFAULT 0"},
+		{"deriver", "TEXT NOT NULL DEFAULT ''"},
+		{"sigs", "TEXT NOT NULL DEFAULT ''"},
+		{"ca", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		var n int
+		if err := s.DB.QueryRow(`SELECT count(*) FROM pragma_table_info('ValidPaths') WHERE name = ?`, col.name).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := s.DB.Exec(`ALTER TABLE ValidPaths ADD COLUMN ` + col.name + ` ` + col.def); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // WriteDerivation writes a .drv file using store computation helpers.
@@ -107,20 +118,20 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 		refs = append(refs, in)
 	}
 	phys := PhysicalPath(s.Root, drvPath)
-	// The path names the content, so a file that is already there is left
-	// alone. Windows also refuses to rename over a read-only file.
-	if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
-		if err := MakeReadOnly(phys); err != nil {
-			return err
+	// The path names the content, so nothing is left to do for a file that is
+	// valid and as it should be. Older stores did not record the hash.
+	if meta, err := s.QueryPathMeta(drvPath); err == nil && meta.NarHash != "" {
+		if old, err := os.ReadFile(phys); err == nil && bytes.Equal(old, content) {
+			return nil
 		}
-		return s.registerPath(drvPath, "", 0, refs)
 	}
 	unlock, err := s.LockPaths(drvPath)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	// Another process may have written it since, and be using it.
+	// Another process may have written the file since, and be using it.
+	// Windows also refuses to rename over a read-only file.
 	if old, err := os.ReadFile(phys); err != nil || !bytes.Equal(old, content) {
 		if err := store.WriteTextToStore(phys, string(content)); err != nil {
 			return err
@@ -129,7 +140,11 @@ func (s *Store) WriteDerivation(content []byte, drvPath string) error {
 	if err := MakeReadOnly(phys); err != nil {
 		return err
 	}
-	return s.registerPath(drvPath, "", 0, refs)
+	narHash, narSize, err := NarHashAndSize(phys)
+	if err != nil {
+		return err
+	}
+	return s.RegisterValidPath(drvPath, narHash, narSize, refs)
 }
 
 // Close closes the metadata database.
@@ -148,18 +163,3 @@ func PhysicalPath(root, logical string) string {
 	base := filepath.Base(logical)
 	return filepath.Join(root, "store", base)
 }
-
-// IsValidPath reports whether logicalPath is registered (alias for method on add.go).
-func (s *Store) isValidPathQuery(logicalPath string) (bool, error) {
-	var one int
-	err := s.DB.QueryRow(`SELECT 1 FROM ValidPaths WHERE path = ?`, logicalPath).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-var _ = fmt.Sprintf

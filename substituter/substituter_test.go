@@ -112,6 +112,7 @@ func TestSubstituteNetToolsFromCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	t.Cleanup(func() { _ = local.RemoveStoreTree(st.Root) })
 	c := substituter.NewClient(substituter.Config{})
 	path := "/nix/store/00bgd045z0d4icpbc2yyz4gx48ak44la-net-tools-1.60_p20170221182432"
 	ok, err := c.TrySubstitute(st, path)

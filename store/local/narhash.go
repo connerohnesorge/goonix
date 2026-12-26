@@ -5,7 +5,6 @@
 package local
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"io"
 	"os"
@@ -17,12 +16,23 @@ import (
 
 // NarHashAndSize computes the nixbase32 SHA-256 and byte length of path's NAR encoding.
 func NarHashAndSize(path string) (hash string, size int64, err error) {
-	var buf bytes.Buffer
-	if err := store.DumpPath(&buf, path); err != nil {
+	h := sha256.New()
+	n := &countingWriter{w: h}
+	if err := store.DumpPath(n, path); err != nil {
 		return "", 0, err
 	}
-	sum := sha256.Sum256(buf.Bytes())
-	return nixbase32.EncodeToString(sum[:]), int64(buf.Len()), nil
+	return nixbase32.EncodeToString(h.Sum(nil)), n.n, nil
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // FlatNarHashAndSize hashes a single regular file as a flat NAR (root path "/").
