@@ -1,0 +1,10 @@
+StorePath: /nix/store/k2a7gww6i1lw3fxa83bmldmg7v296r3k-gnumake-4.4.1
+URL: nar/1kn49kjrmx0skgq1hglrw7ljhc45kq6jcf8faiszc51n1h7w45hs.nar.zst
+Compression: zstd
+FileHash: sha256:14r6c810ghkc0rwnapzyh9x4dxccr8ml6jdvz4vhfspc8calj7sa
+FileSize: 347952
+NarHash: sha256:1kn49kjrmx0skgq1hglrw7ljhc45kq6jcf8faiszc51n1h7w45hs
+NarSize: 1607496
+References: k2a7gww6i1lw3fxa83bmldmg7v296r3k-gnumake-4.4.1 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94
+Deriver: 47657mps3647iy1gyp842s65h56y871k-gnumake-4.4.1.drv
+Sig: cache.nixos.org-1:wK7Y4fvBp2Yuu/XL1TZOUIyu6tdu6SXh8Ij9s+5lRaIYRZ3NlLfjHgFunm5YfaOHSOru6nB1F0KEY5pzmbPwDQ==

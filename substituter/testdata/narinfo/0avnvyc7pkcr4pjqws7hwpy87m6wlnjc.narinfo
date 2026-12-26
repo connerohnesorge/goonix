@@ -1,0 +1,10 @@
+StorePath: /nix/store/0avnvyc7pkcr4pjqws7hwpy87m6wlnjc-make-4.4.1.tar.gz
+URL: nar/1cf62d12xsm5i7qz5cgk18ca7nh2rwfmnwbl73af6g23xms3pjvr.nar.zst
+Compression: zstd
+FileHash: sha256:1pn3dj70b23c5bjxg6xa15isv9pcsglb19g6rbk4xz7gj6n1idrp
+FileSize: 2348372
+NarHash: sha256:1cf62d12xsm5i7qz5cgk18ca7nh2rwfmnwbl73af6g23xms3pjvr
+NarSize: 2348312
+Deriver: cxh8cwlp0z4a7xl6bk7zsqr7ci1hzdq6-make-4.4.1.tar.gz.drv
+Sig: cache.nixos.org-1:4WBTnVZqutmIiQXOiK3QHBtanvxHmaq7c4k1RIztIHzVWQYSsWB70u6iMxTS2y2PlobHxHUQkceyRCmW54uaBg==
+CA: fixed:sha256:1cwgcmwdn7gqn5da2ia91gkyiqs9birr10sy5ykpkaxzcwfzn5nx

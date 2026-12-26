@@ -1,0 +1,11 @@
+StorePath: /nix/store/r22gg0cj4piv4jxzsz04rzqixkkyzaf0-linux-6.6.94.tar.xz
+URL: nar/1qbsganmg7ng1nfff7qibp0n5rjfi8x64zfxq42ys4q6jyxvcz6n.nar.xz
+Compression: xz
+FileHash: sha256:1qbsganmg7ng1nfff7qibp0n5rjfi8x64zfxq42ys4q6jyxvcz6n
+FileSize: 140578304
+NarHash: sha256:09gksnih2735lkmzzm8k6ilwc9zmk1pk353j3vn2s19ly6qxf1d8
+NarSize: 140571280
+References: 
+Deriver: 7s702wqb0bvrraa39n21phs3j6m25vzx-linux-6.6.94.tar.xz.drv
+Sig: cache.nixos.org-1:OD4SKmbprJk7wsHR0Y8IsjUSwUn7SiFLVVci+sE3N4/Uik7iZwX85YV8ANWDUgQ170U3bPjerSZJZniCcVnGCw==
+CA: fixed:sha256:0mncdsqbqrxii0hirnymi1kmg50jn9v0p26flimlf2xj4vm82fbi

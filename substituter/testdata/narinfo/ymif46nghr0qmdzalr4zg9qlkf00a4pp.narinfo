@@ -1,0 +1,10 @@
+StorePath: /nix/store/ymif46nghr0qmdzalr4zg9qlkf00a4pp-perl-5.42.3
+URL: nar/0rwjsrknk2vn3p04fk0bl7qw30hsabkxlnjbyqgrlhnk7qi3wphy.nar.zst
+Compression: zstd
+FileHash: sha256:1qb7bxlcbygagwl14w6317svbgqlami5vq5azkambz6f6jxjwzzm
+FileSize: 10415192
+NarHash: sha256:0rwjsrknk2vn3p04fk0bl7qw30hsabkxlnjbyqgrlhnk7qi3wphy
+NarSize: 57856672
+References: 0cv2bk6y3m1rk80ynvz54nm2giyrggpp-libxcrypt-4.5.2 h7gap3aww3525par4qvw337gdffs2hfc-zlib-1.4 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94 q6644a4ymkpgp11byxyl1l43l2rljz8b-coreutils-9.12 ymif46nghr0qmdzalr4zg9qlkf00a4pp-perl-5.42.3
+Deriver: 4mhqnrk7w8dkhz03f947c2scjf222xf7-perl-5.42.3.drv
+Sig: cache.nixos.org-1:rci7vA1upmFJ8wGOVkWqcx0s1qKma3D8RYikmK23PSeOyuz9e4XPHhhazjea8Gc8+7SyWdEp+jWcNtsm7ZdSAA==

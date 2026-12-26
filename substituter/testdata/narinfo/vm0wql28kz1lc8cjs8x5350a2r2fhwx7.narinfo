@@ -1,0 +1,11 @@
+StorePath: /nix/store/vm0wql28kz1lc8cjs8x5350a2r2fhwx7-jq-1.7.1.tar.gz
+URL: nar/17cja17zdkphkvvkxhlza3swdqm5gkc16llcvv9wimfi7k19raph.nar.xz
+Compression: xz
+FileHash: sha256:17cja17zdkphkvvkxhlza3swdqm5gkc16llcvv9wimfi7k19raph
+FileSize: 1933916
+NarHash: sha256:1ckyg2ypfz1bshz739lxhlrpirlcv3w1n9v5jkcpplqq1h7jzgn7
+NarSize: 1950760
+References: 
+Deriver: kkddwjwf8vssyn81xgf4d6w01sd369jx-jq-1.7.1.tar.gz.drv
+Sig: cache.nixos.org-1:l45KG0+5LD2QtzR302hoBz1h4KFyv10FD5Jt44EBhniRNWI+rW6NJyrziyBa/riTbgvV0w6A+vAyccT8eQPcBQ==
+CA: fixed:sha256:1hl0wppdwwrqf3gzg3xwc260s7i1br2lnc97zr1k8bpx56hrr327

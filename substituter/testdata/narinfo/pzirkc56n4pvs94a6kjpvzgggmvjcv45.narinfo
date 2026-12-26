@@ -1,0 +1,10 @@
+StorePath: /nix/store/pzirkc56n4pvs94a6kjpvzgggmvjcv45-curl-8.24.0-bin
+URL: nar/1znsnbpp4v214bwwzsszqcfg2a8nylgy6960088iahfyy3b04b2s.nar.zst
+Compression: zstd
+FileHash: sha256:1699frhrp0rf3mxlxdmd1k0gd0wxc8dwykcwbw1zdili6r3f9w7q
+FileSize: 108936
+NarHash: sha256:1znsnbpp4v214bwwzsszqcfg2a8nylgy6960088iahfyy3b04b2s
+NarSize: 298592
+References: 1sy6amfrzck1zij4c9dk1vw6xhdpnywm-nghttp2-1.71.0-lib 980vki4wnvasaxnkjlxphz59xzw70mng-brotli-1.2.1-lib d0a08smw7az6mbnrbcaywgb8hbnrsi8f-krb5-1.22.3-lib h7gap3aww3525par4qvw337gdffs2hfc-zlib-1.4 iqhj677hgz9ykzgs1908hjn47s4bq9mk-nghttp3-1.19.0 mx65rkhxkpfn8k1lbvaqsir2sxjy39fi-ngtcp2-1.26.0 ps0r6qqgmckw3z8jnla2xcxiwmzpcg7r-libssh2-1.11.1 q4ncxd1d509cmav0w39vfsavxq85ljrl-glibc-2.44-94 q76h188d5hfmxkqxkavljz0vl482sq7p-bash-5.3p20 rp2kilq88w0yv7n592rshjkinisn8992-zstd-1.6.0 w7i793414bj2017icgkgj5nr19hglfcm-openssl-3.5.10 wadkn8sfj8drp6jjwfidcqsbn3d7h0cz-libpsl-0.23.3 wsg7qb0fdayj0l7w4pr9mwc68f0yvgcx-libidn2-2.3.8 zqahvyzhrx23zxra8zkrxcsx2c6i986i-curl-8.24.0
+Deriver: vd2h85qr819s8cqgf6shvwhfy524ijk9-curl-8.24.0.drv
+Sig: cache.nixos.org-1:gYAM2XqqS4HGSmuP5PnkaqPpsJKyeHmAS/gTqjBtaIFX2aQNKo4H32zMhRU6DmVA3GXH1BFmKkPAskTGL16qDw==
