@@ -194,6 +194,11 @@ var evalCases = [][]string{
 	{"-E", "x: x", "--arg", "x", "5"},
 	{"-E", "x", "--arg", "x", "5"},
 	{"-E", "1", "--arg", "x", "undefined"},
+	{"--arg", "yy", "1", "--arg", "zz", "1", "-E", "{ yy, zz }: rec { yy = zz; zz = 1; }"},
+	{"--argstr", "yy", "a", "--argstr", "xx", "1", "-E", "{ yy, xx }: rec { yy = xx; xx = 1; }"},
+	{"--arg", "p", "zz: 1", "--arg", "o", "yy: 1", "-E", "{ p, o }: rec { zz = yy; yy = 1; }"},
+	{"--arg", "yy", "zz: 1", "--arg", "yy", "1", "-E", "{ yy }: rec { zz = yy; yy = 1; }"},
+	{"--arg", "y", "1 +", "--arg", "y", "1", "-E", "{ y }: y"},
 	{"-E", "let a = undefined; in 1"},
 
 	// Flags.
@@ -377,6 +382,14 @@ var scopeCases = []string{
 	`rec { drv = derivation; derivation = 1; }`,
 	`rec { a = b; b = 1; c = 1; d = 1; e = 1; f = 1; g = 1; h = 1; i = 1; j = a; k = b; }`,
 	`rec { a.b = z; c = y; a.d = y; y = 1; z = 2; }`,
+	`let f = zz > yy; zz = 1; yy = 1; in rec { yy = zz; zz = 1; }`,
+	`let f = zz <= yy; zz = 1; yy = 1; in rec { yy = zz; zz = 1; }`,
+	`rec { pkgs = x; x = 1; }`,
+	`rec { stdenv = strict; strict = 1; }`,
+	`rec { fetchurl = fetchTarball; fetchTarball = 1; }`,
+	`rec { f = getFlake; getFlake = 1; }`,
+	`let a = 0; c = 1; in rec { inherit c; a = c; }`,
+	`let or' = h; h = 1; in (rec { inherit h; or' = h; })`,
 }
 
 // evalVariants are the ways to print a value.

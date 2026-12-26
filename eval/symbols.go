@@ -30,7 +30,7 @@ var nixSymbols = []string{
 }
 
 // nixBuiltins are the builtins in the order in which Nix adds them, under their
-// global names. Those that are not in its primops.cc come last.
+// global names, and then the names in its derivation.nix.
 var nixBuiltins = []string{
 	"builtins", "true", "false", "null", "__currentTime", "__currentSystem", "__nixVersion", "__storeDir",
 	"__langVersion", "__traceVerbose", "__nixPath", "scopedImport", "import", "__typeOf", "isNull",
@@ -46,6 +46,10 @@ var nixBuiltins = []string{
 	"__bitAnd", "__bitOr", "__bitXor", "__lessThan", "toString", "__substring", "__stringLength", "__hashString",
 	"__convertHash", "__match", "__split", "__concatStringsSep", "__replaceStrings", "__parseDrvName",
 	"__compareVersions", "__splitVersion",
+	"__unsafeDiscardStringContext", "__hasContext", "__unsafeDiscardOutputDependency",
+	"__addDrvOutputDependencies", "__getContext", "__appendContext", "fetchMercurial", "fetchTree", "__fetchurl",
+	"fetchTarball", "fetchGit", "fromTOML", "__parseFlakeRef", "__flakeRefToString", "__getFlake", "derivation",
+	"strict", "drvAttrs", "commonAttrs", "outputsList", "x", "outputToAttrListElement",
 }
 
 // internNixSymbols makes the symbols that Nix has from the start.
@@ -75,21 +79,34 @@ func (ev *Evaluator) refersAhead(t *Thunk, e *parser.Var) bool {
 	if _, ok := t.env.local(ref); !ok {
 		return false
 	}
-	own, ok := t.env.nameOf(t)
+	own, ok := ev.frameNames.of(t)
 	return ok && ref >= own
 }
 
-// nameOf returns the name that t is bound to in this frame.
-func (e *Env) nameOf(t *Thunk) (data.Symbol, bool) {
-	for i := range e.vars {
-		if e.vars[i].b.Thunk == t {
-			return e.vars[i].sym, true
+// frameNames remembers the names in the large scope that was asked about last,
+// because printing asks about every member of a set in turn.
+type frameNames struct {
+	env   *Env
+	size  int // of env when names was made
+	names map[*Thunk]data.Symbol
+}
+
+// of returns the name that t is bound to in the scope that it looks in.
+func (f *frameNames) of(t *Thunk) (data.Symbol, bool) {
+	for i := range t.env.vars {
+		if t.env.vars[i].b.Thunk == t {
+			return t.env.vars[i].sym, true
 		}
 	}
-	for sym, b := range e.big {
-		if b.Thunk == t {
-			return sym, true
+	if t.env.big == nil {
+		return 0, false
+	}
+	if f.env != t.env || f.size != len(t.env.big) {
+		f.env, f.size, f.names = t.env, len(t.env.big), make(map[*Thunk]data.Symbol, len(t.env.big))
+		for sym, b := range t.env.big {
+			f.names[b.Thunk] = sym
 		}
 	}
-	return 0, false
+	sym, ok := f.names[t]
+	return sym, ok
 }

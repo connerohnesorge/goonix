@@ -69,6 +69,11 @@ func (n namer) expr(e Expr) {
 		}
 	case *Call:
 		n.expr(e.Fun)
+		if len(e.Args) == 2 && comparePos(e.Args[0].Pos(), e.Args[1].Pos()) > 0 {
+			// a > b is __lessThan b a.
+			n.exprs(e.Args[1], e.Args[0])
+			return
+		}
 		n.exprs(e.Args...)
 	case *With:
 		n.exprs(e.Attrs, e.Body)
@@ -85,6 +90,11 @@ func (n namer) expr(e Expr) {
 	}
 }
 
+// comparePos orders positions in the same file.
+func comparePos(x, y Pos) int {
+	return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col))
+}
+
 // member is a name that a set defines with its value, or an inherit.
 type member struct {
 	pos     Pos
@@ -96,9 +106,7 @@ type member struct {
 func (n namer) set(a *AttrSet) {
 	members := membersOf(a, nil)
 	// The members of a in a.b = 1; c = 2; a.d = 3 are not next to each other.
-	byPos := func(x, y member) int {
-		return cmp.Or(cmp.Compare(x.pos.Line, y.pos.Line), cmp.Compare(x.pos.Col, y.pos.Col))
-	}
+	byPos := func(x, y member) int { return comparePos(x.pos, y.pos) }
 	if !slices.IsSortedFunc(members, byPos) {
 		slices.SortStableFunc(members, byPos)
 	}

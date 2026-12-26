@@ -94,6 +94,7 @@ type Evaluator struct {
 	moduloCache      *store.ModuloCache
 
 	builtinsSet *Value // cached BuiltinAttrSet
+	frameNames  frameNames
 
 	verifyStrictMemo bool // recompute derivationStrict on memo hit and assert identical (tests)
 
@@ -425,7 +426,7 @@ func (ev *Evaluator) bindAttrInherit(inh parser.Inherit, populateEnv, bindEnv *E
 		}
 		t := ev.newThunk(expr, lookupEnv, namePos)
 		av.Attrs.Binds[sym] = &AttrBinding{Thunk: t, Pos: &t.pos}
-		if inh.From != nil && recursive {
+		if recursive {
 			bindEnv.bindThunk(sym, t)
 		}
 	}

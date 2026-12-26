@@ -6,8 +6,8 @@ package eval
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -73,15 +73,13 @@ func (ev *Evaluator) errorPrintTo(b *strings.Builder, v *Value, depth int) {
 			b.WriteString("{ ... }")
 			return
 		}
-		names := make([]string, 0, len(v.Attrs.Binds))
-		for sym := range v.Attrs.Binds {
-			names = append(names, ev.Intern.Lookup(sym))
-		}
-		sort.Strings(names)
+		// Unlike a result, an error has them in the order of the symbols.
+		syms := slices.Sorted(maps.Keys(v.Attrs.Binds))
 		b.WriteString("{ ")
-		for i, name := range names {
+		for i, sym := range syms {
+			name := ev.Intern.Lookup(sym)
 			if i == errorPrintMax {
-				fmt.Fprintf(b, "«%d attributes elided» ", len(names)-errorPrintMax)
+				fmt.Fprintf(b, "«%d attributes elided» ", len(syms)-errorPrintMax)
 				break
 			}
 			if parser.IsPlainIdent(name) {
@@ -90,7 +88,7 @@ func (ev *Evaluator) errorPrintTo(b *strings.Builder, v *Value, depth int) {
 				b.WriteString(`"` + errorStringEscaper.Replace(name) + `"`)
 			}
 			b.WriteString(" = ")
-			bind := v.Attrs.Binds[ev.Intern.Intern(name)]
+			bind := v.Attrs.Binds[sym]
 			val := bind.Value
 			if bind.Thunk != nil {
 				val = Deferred(bind.Thunk)
