@@ -7,6 +7,7 @@ package builder
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +40,7 @@ func unpackErr(format string, args ...any) error {
 	return fmt.Errorf("builtin:unpack: "+format, args...)
 }
 
-func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
+func (b *Builder) buildBuiltinUnpack(ctx context.Context, drvPath string, d *gonixdrv.Derivation, outPaths map[string]string) error {
 	srcsText, ok := d.Env["srcs"]
 	if !ok {
 		return unpackErr("derivation has no 'srcs'")
@@ -86,7 +87,11 @@ func (b *Builder) buildBuiltinUnpack(drvPath string, d *gonixdrv.Derivation, out
 	}
 	u := &unpacker{root: phys}
 	for _, a := range archives {
-		if err := u.extract(a); err != nil {
+		err := context.Cause(ctx)
+		if err == nil {
+			err = u.extract(a)
+		}
+		if err != nil {
 			_ = local.RemoveStoreTree(phys)
 			return unpackErr("%s", err)
 		}
