@@ -12,10 +12,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// lockFile takes a flock on path, creating the file. It blocks until the lock
+// LockFile takes a flock on path, creating the file. It blocks until the lock
 // is free. The lock belongs to this call: taking it twice deadlocks, also
 // within one process.
-func lockFile(path string, exclusive bool) (func(), error) {
+func LockFile(path string, exclusive bool) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err

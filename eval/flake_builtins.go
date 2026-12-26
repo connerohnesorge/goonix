@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/connerohnesorge/goonix/fetch"
 	"github.com/connerohnesorge/goonix/parser"
 	"github.com/connerohnesorge/goonix/store"
 	"github.com/nix-community/go-nix/pkg/nixbase32"
@@ -607,124 +609,91 @@ func builtinGetFlake(ev *Evaluator, pos parser.Pos, args []*Value) (*Value, erro
 	if err != nil {
 		return nil, err
 	}
-	parsed, err := parseFlakeRefString(ref)
+	in, dir, err := fetch.FlakeRef(ref)
 	if err != nil {
-		return nil, evalErr(pos, "%s", err.Error())
+		return nil, evalErr(pos, "%s", err)
 	}
-	if parsed.Type == "indirect" {
-		resolved, err := lookupFlakeInput(flakeInputFromRef(parsed))
-		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
+	if in["type"] == "indirect" {
+		if in, err = lookupIndirect(in); err != nil {
+			return nil, evalErr(pos, "%s", err)
 		}
-		parsed = flakeRefFromInput(resolved)
 	}
-	dir := parsed.Path
-	var cleanup func()
-	if parsed.Type == "github" {
-		// Resolve via the GitHub commits API and a bounded tarball download.
-		// An unlocked github: ref must not start a git clone of HEAD.
-		var err error
-		revOrRef := parsed.Rev
-		if revOrRef == "" {
-			revOrRef = parsed.Ref
-		}
-		dir, cleanup, _, _, err = fetchGitHubTree(parsed.Owner, parsed.Repo, revOrRef)
-		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
-		}
-		defer cleanup()
-	} else if parsed.Type == "tarball" {
-		unpacked, err := unpackTarballDir(parsed.URL)
-		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
-		}
-		defer os.RemoveAll(filepath.Dir(unpacked))
-		dir = stripSingleDir(unpacked)
-	} else if parsed.Type == "git" {
-		rev := parsed.Rev
-		if rev == "" {
-			rev = parsed.Ref
-		}
-		sub := parsed.Submodules != nil && *parsed.Submodules
-		var err error
-		dir, cleanup, _, err = gitExportTreeMeta(gitCloneURL(parsed.URL), rev, false, sub)
-		if err != nil {
-			return nil, evalErr(pos, "%s", err.Error())
-		}
-		defer cleanup()
-	} else if parsed.Type != "path" {
-		return nil, evalErr(pos, "flake reference '%s' is not an absolute path", ref)
-	}
-	if parsed.Dir != "" {
-		dir = filepath.Join(dir, parsed.Dir)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		if os.IsNotExist(err) {
-			// Nix 2.24.9: path '/missing' does not exist
-			return nil, evalErr(pos, "path '%s' does not exist", dir)
-		}
+	tree, err := ev.fetchToStore(pos, in, true)
+	if err != nil {
 		return nil, err
 	}
-	flakeNix := filepath.Join(dir, "flake.nix")
-	if _, err := os.Stat(flakeNix); err != nil {
-		if os.IsNotExist(err) {
-			return nil, evalErr(pos, "path '%s' does not exist", flakeNix)
-		}
-		return nil, err
-	}
-	return ev.evalPathFlake(pos, dir, flakeNix)
+	return ev.callFlake(pos, tree, dir)
 }
 
-func (ev *Evaluator) evalPathFlake(pos parser.Pos, dir, flakeNix string) (*Value, error) {
-	src, err := ev.materializeTreeSource(dir, "source")
-	if err != nil {
-		return nil, err
-	}
-	outPath := src.String
-	narHash, err := narSRI(dir)
-	if err != nil {
+// callFlake is the flake in the directory dir of a tree. It has no inputs but
+// itself.
+func (ev *Evaluator) callFlake(pos parser.Pos, tree *fetchedTree, dir string) (*Value, error) {
+	inTree := path.Clean("/" + dir)
+	flakeNix := path.Join(filepath.ToSlash(tree.dir), inTree, "flake.nix")
+	if _, err := ev.Effects.Stat(flakeNix); err != nil {
+		if os.IsNotExist(err) {
+			return nil, evalErr(pos, "path '%s' does not exist", path.Join(tree.path, inTree, "flake.nix"))
+		}
 		return nil, err
 	}
 	mod, err := ev.importModule(flakeNix)
 	if err != nil {
 		return nil, err
 	}
-	mod, err = ev.forceValue(mod)
-	if err != nil {
+	if mod, err = ev.forceValue(mod); err != nil {
 		return nil, err
 	}
 	if mod.Kind != VKAttrs {
 		return nil, evalErr(pos, "flake.nix must evaluate to an attribute set")
 	}
 	outputsVal, ok, err := attrValue(ev, mod, "outputs")
-	if err != nil || !ok {
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		return nil, evalErr(pos, "flake.nix missing outputs")
 	}
+	sourceInfo, err := ev.treeAttrs(pos, tree, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// The flake gets itself as the argument self. That includes the outputs,
+	// so a call that needs self at once is an infinite recursion.
 	self := Attrs(false)
-	self.Attrs.Binds[ev.Intern.Intern("outPath")] = &AttrBinding{Value: StrWithContext(outPath, []StringContextElem{{StorePath: outPath}}, pos)}
-	self.Attrs.Binds[ev.Intern.Intern("narHash")] = &AttrBinding{Value: Str(narHash, pos)}
-	self.Attrs.Binds[ev.Intern.Intern("_type")] = &AttrBinding{Value: Str("flake", pos)}
+	set := func(name string, v *Value) { self.Attrs.Binds[ev.Intern.Intern(name)] = &AttrBinding{Value: v} }
+	for sym, b := range sourceInfo.Attrs.Binds {
+		self.Attrs.Binds[sym] = b
+	}
+	outPath := tree.outPath(pos)
+	if dir != "" {
+		outPath = StrWithContext(tree.path+"/"+dir, outPath.Ctx, pos)
+	}
+	set("outPath", outPath)
+	set("inputs", Attrs(false))
+	set("sourceInfo", sourceInfo)
+	set("_type", Str("flake", pos))
 	arg := Attrs(false)
-	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Value: self}
-	produced, err := ev.applyCall(outputsVal, arg, pos)
+	lazySelf := &Thunk{pos: pos, locked: true}
+	arg.Attrs.Binds[ev.Intern.Intern("self")] = &AttrBinding{Thunk: lazySelf}
+	outputs, err := ev.applyCall(outputsVal, arg, pos)
 	if err != nil {
 		return nil, err
 	}
-	produced, err = ev.forceValue(produced)
-	if err != nil {
+	if outputs, err = ev.forceValue(outputs); err != nil {
 		return nil, err
 	}
-	flake := Attrs(false)
-	flake.Attrs.Binds[ev.Intern.Intern("outPath")] = self.Attrs.Binds[ev.Intern.Intern("outPath")]
-	flake.Attrs.Binds[ev.Intern.Intern("narHash")] = self.Attrs.Binds[ev.Intern.Intern("narHash")]
-	flake.Attrs.Binds[ev.Intern.Intern("_type")] = self.Attrs.Binds[ev.Intern.Intern("_type")]
-	flake.Attrs.Binds[ev.Intern.Intern("outputs")] = &AttrBinding{Value: produced}
-	if produced.Kind == VKAttrs {
-		for sym, b := range produced.Attrs.Binds {
-			flake.Attrs.Binds[sym] = b
+	if outputs.Kind != VKAttrs {
+		return nil, evalErr(pos, "expected a set but found %s", nixShowType(outputs))
+	}
+	set("outputs", outputs)
+	for sym, b := range outputs.Attrs.Binds {
+		if _, ok := self.Attrs.Binds[sym]; !ok {
+			self.Attrs.Binds[sym] = b
 		}
 	}
-	return flake, nil
+	lazySelf.memo, lazySelf.locked = self, false
+	return self, nil
 }
 
 func attrValue(ev *Evaluator, set *Value, name string) (*Value, bool, error) {

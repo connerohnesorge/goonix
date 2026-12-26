@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode"
 
 	gonixdrv "github.com/nix-community/go-nix/pkg/derivation"
 )
@@ -77,5 +76,5 @@ func NameFromDerivationValue(env map[string]string, structured bool, jsonEnv str
 }
 
 func isStorePathNameRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '+' || r == '.' || r == '_' || r == '?' || r == '=' || r == '-'
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '.' || r == '_' || r == '?' || r == '=' || r == '-'
 }

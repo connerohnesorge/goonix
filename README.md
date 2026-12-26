@@ -30,6 +30,7 @@ Pinned Nix version: `internal/nixversion` (also re-exported from `internal/oracl
 | `store/` | 4a | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
 | `store/local/` | 4b | On-disk store + `modernc.org/sqlite` metadata |
 | `eval/` | 2 / 2b | Lazy evaluator + builtins / NIX_PATH |
+| `fetch/` | — | Git, Mercurial, tarball and file fetchers |
 | `substituter/` | 6 | HTTP binary cache client |
 | `builder/` | 5 | Linux sandbox, native Windows builds, `builtin:fetchurl` |
 | `cmd/goonix` | — | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |

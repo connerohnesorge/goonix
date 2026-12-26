@@ -43,7 +43,7 @@ func OpenStoreWithConfig(physicalRoot string, cfg store.Config) (*Store, error) 
 	}
 	// Switching a new database to WAL fails at once when another process does
 	// the same, whatever the timeout, so one opens it at a time.
-	unlock, err := lockFile(filepath.Join(physicalRoot, "db.lock"), true)
+	unlock, err := LockFile(filepath.Join(physicalRoot, "db.lock"), true)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
