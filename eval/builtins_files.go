@@ -121,7 +121,7 @@ func (ev *Evaluator) evalFile(p string, env *Env, known func(string) bool) (*Val
 	if err != nil {
 		return nil, err
 	}
-	expr, err := parser.ParseSource(p, text)
+	expr, err := parser.ParseSource(p, text, ev.syntax()...)
 	if err != nil {
 		return nil, err
 	}

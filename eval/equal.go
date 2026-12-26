@@ -77,6 +77,10 @@ func (ev *Evaluator) equalValues(a, b *Value) (bool, error) {
 // equalElems compares two elements or attributes. If they are the same value in
 // memory they are equal, even if it is a function or fails when looked into.
 func (ev *Evaluator) equalElems(a, b *Value) (bool, error) {
+	if err := ev.nest(); err != nil {
+		return false, err
+	}
+	defer ev.unnest()
 	a, err := ev.forceValue(a)
 	if err != nil {
 		return false, err

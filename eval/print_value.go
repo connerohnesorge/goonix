@@ -18,26 +18,27 @@ import (
 // PrintValue prints v like nix-instantiate --eval (Nix's printAmbiguous). It
 // evaluates nothing: what is not evaluated yet is <CODE>. A set or list that
 // was printed before is «repeated», so a cyclic value ends.
-func (ev *Evaluator) PrintValue(v *Value) string {
+func (ev *Evaluator) PrintValue(v *Value) (string, error) {
 	return ev.printWith(v, valuePrinter{ambiguous: true, limit: math.MaxInt})
 }
 
 // traceText prints v like builtins.trace, which has other words for what is
 // not data: «thunk», «lambda f @ file:1:2».
-func (ev *Evaluator) traceText(v *Value) string {
+func (ev *Evaluator) traceText(v *Value) (string, error) {
 	return ev.printWith(v, valuePrinter{limit: math.MaxInt})
 }
 
 // errorPrint prints v for an error message: like traceText, but at most 10
 // attributes and 10 list items in all, nested 10 deep.
 func (ev *Evaluator) errorPrint(v *Value) string {
-	return ev.printWith(v, valuePrinter{limit: 10})
+	s, _ := ev.printWith(v, valuePrinter{limit: 10}) // which is not deep
+	return s
 }
 
-func (ev *Evaluator) printWith(v *Value, p valuePrinter) string {
+func (ev *Evaluator) printWith(v *Value, p valuePrinter) (string, error) {
 	p.ev, p.seen = ev, map[any]bool{}
 	p.print(v, 0)
-	return p.out.String()
+	return p.out.String(), p.err
 }
 
 type valuePrinter struct {
@@ -48,6 +49,7 @@ type valuePrinter struct {
 
 	seen         map[any]bool
 	attrs, items int // printed so far
+	err          error
 }
 
 // repeated reports whether key was printed before, and records it.
@@ -67,6 +69,13 @@ type listKey struct {
 }
 
 func (p *valuePrinter) print(v *Value, depth int) {
+	if p.err != nil {
+		return
+	}
+	if p.err = p.ev.nest(); p.err != nil {
+		return
+	}
+	defer p.ev.unnest()
 	t := v.Deferred
 	v = p.ev.peekValue(v)
 	if v == nil {
@@ -228,6 +237,10 @@ func (ev *Evaluator) ForceDeep(v *Value) error {
 }
 
 func (ev *Evaluator) forceDeep(v *Value, seen map[*Value]bool) error {
+	if err := ev.nest(); err != nil {
+		return err
+	}
+	defer ev.unnest()
 	v, err := ev.forceValue(v)
 	if err != nil {
 		return err
@@ -264,12 +277,10 @@ func floatText(f float64) string {
 	return strconv.FormatFloat(f, 'g', 6, 64)
 }
 
-// peekValue returns v's value if it is evaluated, and else nil.
+// peekValue returns v's value if v has been evaluated, and nil otherwise.
 func (ev *Evaluator) peekValue(v *Value) *Value {
-	for v.Kind == VKDeferred {
-		if v = v.Deferred.memo; v == nil {
-			return nil
-		}
+	for v != nil && v.Kind == VKDeferred {
+		v = v.Deferred.memo
 	}
 	return v
 }

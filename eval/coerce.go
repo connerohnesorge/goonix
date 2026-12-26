@@ -64,6 +64,10 @@ func (u *contextUnion) add(ctx []StringContextElem) {
 
 // coerceToString is Nix's EvalState::coerceToString.
 func (ev *Evaluator) coerceToString(v *Value, cc CoerceContext) (*Value, error) {
+	if err := ev.nest(); err != nil {
+		return nil, err
+	}
+	defer ev.unnest()
 	v, err := ev.forceValue(v)
 	if err != nil {
 		return nil, err

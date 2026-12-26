@@ -92,6 +92,8 @@ type Evaluator struct {
 	// max-call-depth setting.
 	MaxCallDepth int
 	callDepth    int
+	nesting      int // see nest
+	stackCheck   int // the nesting at which to look at the stack again
 
 	curFile     string
 	importCache map[string]*Value
@@ -217,9 +219,22 @@ func (ev *Evaluator) ForceValue(v *Value) (*Value, error) {
 	return ev.forceValue(v)
 }
 
+// ParseString parses source text with the syntax that the enabled experimental
+// features allow.
+func (ev *Evaluator) ParseString(src string) (parser.Expr, error) {
+	return parser.ParseString(src, ev.syntax()...)
+}
+
+func (ev *Evaluator) syntax() []parser.Feature {
+	if ev.xp[string(parser.PipeOperators)] {
+		return []parser.Feature{parser.PipeOperators}
+	}
+	return nil
+}
+
 // EvalString parses and evaluates source text.
 func (ev *Evaluator) EvalString(src string) (*Value, error) {
-	expr, err := parser.ParseString(src)
+	expr, err := ev.ParseString(src)
 	if err != nil {
 		return nil, err
 	}
@@ -233,6 +248,19 @@ func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
 	if p := expr.Pos(); p.InFile() {
 		ev.curFile = p.File
 	}
+	switch expr.(type) {
+	case *parser.Integer, *parser.Float, *parser.String, *parser.Path, *parser.Var, *parser.List, *parser.Lambda:
+		return ev.evalInner(expr, env) // which evaluates no expression inside
+	}
+	if err := ev.nest(); err != nil {
+		return nil, err
+	}
+	v, err := ev.evalInner(expr, env)
+	ev.unnest()
+	return v, err
+}
+
+func (ev *Evaluator) evalInner(expr parser.Expr, env *Env) (*Value, error) {
 	switch e := expr.(type) {
 	case *parser.Integer:
 		return Int(e.Value), nil
@@ -521,10 +549,13 @@ func (ev *Evaluator) forceThunk(t *Thunk) (*Value, error) {
 	if statsOn {
 		countThunk(t.pos)
 	}
+	err := ev.nest()
+	if err != nil {
+		return nil, err
+	}
 	t.locked = true
-	defer func() { t.locked = false }()
+	defer func() { t.locked = false; ev.unnest() }()
 	var v *Value
-	var err error
 	if t.lazy != nil {
 		v, err = t.lazy(ev)
 	} else {
