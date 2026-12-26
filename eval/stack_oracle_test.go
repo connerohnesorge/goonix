@@ -5,6 +5,7 @@
 package eval_test
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -21,7 +22,6 @@ func TestEndlessRecursionMatchesNix(t *testing.T) {
 		`let a = { x = a; }; b = { x = b; }; in a == b`,
 		`builtins.tryEval (let a = [ a ]; b = [ b ]; in a == b)`,
 		`let a = { x = a; }; in builtins.toJSON a`,
-		`let a = [ a ]; in builtins.toXML a`,
 		`let a = [ a ]; in toString a`,
 		`let a = { outPath = a; }; in "${a}"`,
 		`let a = { __toString = _: a; }; in toString a`,
@@ -35,6 +35,17 @@ func TestEndlessRecursionMatchesNix(t *testing.T) {
 		if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
 			t.Errorf("%.300s\ngoonix %.300s\nNix    %.300s", src, got, want)
 		}
+	}
+}
+
+// toXML indents every level more than the one before. With its usual stack of
+// 64 MB, Nix has 8 GB of spaces when the stack is full, so it gets less.
+func TestEndlessXMLMatchesNix(t *testing.T) {
+	oracle.RequireNix224(t)
+	const src = `let a = [ a ]; in builtins.toXML a`
+	want := nixCommandResult(exec.Command("sh", "-c", `ulimit -s 8192 && exec nix-instantiate --eval --strict -E "$0"`, src))
+	if got := goonixResult(src, eval.ReadOnlyEffects{Effects: eval.PureEffects{}}); got != want {
+		t.Errorf("goonix %.300s\nNix    %.300s", got, want)
 	}
 }
 

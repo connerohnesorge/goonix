@@ -1,0 +1,22 @@
+goonix
+Copyright 2026 The goonix authors
+Licensed under the Apache License, Version 2.0, whose text is in LICENSE.
+
+These files are not under that license:
+
+Nix (https://github.com/NixOS/nix), version 2.24.9
+Licensed under the GNU Lesser General Public License, version 2.1 or later,
+whose text is in LICENSES/LGPL-2.1.txt.
+
+  internal/nixfiles/data/fetchurl.nix  src/libexpr/fetchurl.nix, unchanged. It is
+                                       <nix/fetchurl.nix>.
+  eval/derivation.nix                  src/libexpr/primops/derivation.nix, without
+                                       its first comment. It is the function
+                                       "derivation".
+  testdata/nix/fetchurl.nix            src/libexpr/fetchurl.nix, for tests
+  testdata/lang                        see testdata/lang/README.md, for tests
+
+The first two are text inside the goonix program, which reads them as Nix code.
+Whoever passes on the program passes them on too, under their own license.
+
+pkgs/windows has code from nova-nix and nixpkgs: see pkgs/windows/NOTICE.

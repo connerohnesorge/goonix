@@ -518,7 +518,7 @@ func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *gonixdrv.De
 	}
 	cfg := b.Store.Config()
 	if cfg.LogicalStoreDir() != store.DefaultStoreDir && !b.Config.AllowRelocated {
-		return fmt.Errorf("logical store directory is %q (expected %q); set AllowRelocated only for tests", cfg.LogicalStoreDir(), store.DefaultStoreDir)
+		return fmt.Errorf("logical store directory is %q (expected %q)", cfg.LogicalStoreDir(), store.DefaultStoreDir)
 	}
 	tmpDir, err := os.MkdirTemp("", "goonix-build-")
 	if err != nil {
@@ -547,7 +547,7 @@ func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *gonixdrv.De
 	err = b.buildInSandbox(ctx, drvPath, d, outPaths, missingPhys, tmpDir, started)
 	if errors.Is(err, errMountFallback) {
 		if !b.Config.AllowRelocated {
-			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (set AllowRelocated for tests only, or enable user namespaces for bind mount)", err)
+			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (goonix needs user namespaces for its sandbox)", err)
 		} else {
 			err = b.buildRelocated(ctx, drvPath, d, outPaths, physOuts, missing, tmpDir, started)
 		}

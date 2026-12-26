@@ -40,7 +40,7 @@ func TestBuildRejectsRelocatedStoreWithoutAllowRelocated(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected non-/nix/store logical prefix to fail without AllowRelocated")
 		}
-		if !strings.Contains(err.Error(), "AllowRelocated") {
+		if !strings.Contains(err.Error(), "logical store directory") {
 			t.Fatalf("error %q", err)
 		}
 	})
@@ -62,7 +62,7 @@ func TestBuildRejectsRelocatedStoreWithoutAllowRelocated(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected build to fail without AllowRelocated when the mount namespace is unavailable")
 		}
-		if !strings.Contains(err.Error(), "AllowRelocated") {
+		if !strings.Contains(err.Error(), "user namespaces") {
 			t.Fatalf("error %q", err)
 		}
 	})

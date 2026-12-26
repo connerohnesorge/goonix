@@ -19,12 +19,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 	"runtime/pprof"
 	"strconv"
 	"time"
 
 	"github.com/connerohnesorge/goonix/builder"
 	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/nixversion"
 	"github.com/connerohnesorge/goonix/parser"
 )
 
@@ -95,11 +97,23 @@ func run(args []string) error {
 	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		return flag.ErrHelp
 	}
+	if args[0] == "--version" {
+		fmt.Printf("goonix %s, like Nix %s\n", version(), nixversion.Version)
+		return nil
+	}
 	cmd, ok := commands[args[0]]
 	if !ok {
 		return usagef("unknown command '%s'", args[0])
 	}
 	return cmd(args[1:])
+}
+
+// version is the release that go install built, or (devel).
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
 }
 
 // report prints err to stderr and returns the exit code. It is 1, as in
@@ -120,7 +134,7 @@ func report(err error) int {
 	return builder.ExitStatus(err)
 }
 
-const usage = `goonix — minimal Nix evaluator
+const usage = `goonix — Nix in pure Go
 
 Usage:
   goonix parse FILE
@@ -131,6 +145,7 @@ Usage:
   goonix drv-diff --go-eval FILE (--nix-drv PATH | --nix-instantiate FILE)
   goonix gc --store DIR
   goonix hash-path PATH...
+  goonix --version
 
 FILE is a .nix file, a directory with a default.nix, <a/lookup/path>, or - for
 standard input. It is ./default.nix when none is given.
