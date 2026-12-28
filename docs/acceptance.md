@@ -9,7 +9,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 |-----|-------|
 | Builds and tests without cgo on Linux and macOS | CI job `test` |
 | No package with cgo files | `scripts/check-cgo.sh`, in CI |
-| Lint | `golangci-lint run ./...` reports nothing, for Linux, Windows and macOS. It is run by hand until CI has the job for it |
+| Lint | CI job `lint`: `scripts/lint.sh` reports nothing, for Linux, Windows and macOS |
 | A script regenerates the expected files, and the versions are in one place | `scripts/update-goldens.sh`, `internal/oracle/pins.go` |
 | Nix's language tests are kept here | Struck out: they are LGPL. `testdata/lang` has 28 of the files, with their license (LGPL). `ladder.TestNixLanguageSuite` runs all of them, and downloads them pinned by hash |
 | A test with an expected file runs without Nix | `ladder.TestInstantiateClosureMatchesGolden`, `ladder.TestParityCasesMatchGolden` |
@@ -20,9 +20,9 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 | Box | Tests |
 |-----|-------|
 | Nix's parse-okay and parse-fail tests | `ladder.TestNixLanguageSuite` |
-| Every file of nixpkgs gives the same verdict and the same text | `ladder.TestParsePrintMatchesNix`. All 36,860 match with `GOONIX_PARSE=all`; CI compares every 25th |
+| Every file of nixpkgs gives the same verdict and the same text | `ladder.TestParsePrintMatchesNix`. All 36,860 match in the nightly run; each pull request compares every 25th |
 | Line and column of syntax errors | `parser.TestErrorPositionsMatchNix`, `ladder.TestNixLanguageSuite` |
-| Fuzzing for 10 minutes without a panic | `FuzzParse` in `parser`: 3.6 million programs in 10 minutes on 2 cores |
+| Fuzzing for 10 minutes without a panic | `FuzzParse` in `parser`, in the nightly run: 3.6 million programs in 10 minutes on 2 cores |
 | Speed is measured | All 36,860 files, 99 MB, in 2.8 s on 4 cores: 36 MB/s |
 
 ## [#4](https://github.com/connerohnesorge/goonix/issues/4) Evaluator
@@ -42,7 +42,7 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 |-----|-------|
 | Two prototypes and a small benchmark | Struck out, since only a part was done: a benchmark, now removed, built and read small sets in both. There is no run with 10 million entries and none like an evaluation. Instead, the evaluator itself was rewritten and measured on a NixOS system. See [values.md](decisions/values.md) and `ladder.TestSystemSpeed` |
 | Decision written down | [values.md](decisions/values.md) |
-| Symbols are the same in each run, and no data races | `eval.TestSymbolsAreDeterministic`, and `go test -race`, by hand until CI has the job for it |
+| Symbols are the same in each run, and no data races | `eval.TestSymbolsAreDeterministic`, and CI job `race` |
 
 ## [#6](https://github.com/connerohnesorge/goonix/issues/6) Store computation
 
@@ -79,8 +79,8 @@ Every acceptance box of issues #2 to #14 has the tests that show it, or the reas
 | Box | Tests |
 |-----|-------|
 | `hello` and its closure, byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
-| The other attributes | `ladder.TestPackageDrvPathsMatchNix`, for all of nixpkgs |
-| In CI without cgo and without Nix | `ladder.TestInstantiateClosureMatchesGolden`, `ladder.TestParityCasesMatchGolden`. CI downloads nixpkgs each time until `ci.yml` has the cache for it |
+| The other attributes | `ladder.TestPackageDrvPathsMatchNix`, for all of nixpkgs in the nightly run |
+| In CI without cgo and without Nix | `ladder.TestInstantiateClosureMatchesGolden`, `ladder.TestParityCasesMatchGolden`. CI job `test`, which keeps nixpkgs in its cache |
 | Time and memory | `ladder.TestSystemSpeed`, and [STATUS.md](../STATUS.md) |
 | Every builtin has tests | `eval.TestEveryBuiltinIsCompared` |
 

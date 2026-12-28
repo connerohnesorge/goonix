@@ -4,7 +4,11 @@ builder 75.5
 cmd/goonix 81.7
 eval 86.0
 fetch 46.5
+internal/drvdiff 0.0
+internal/nixconf 71.4
+internal/nixfiles 0.0
 internal/oracle 19.2
+internal/testutil 0.0
 parser 86.0
 store 69.0
 store/local 71.3

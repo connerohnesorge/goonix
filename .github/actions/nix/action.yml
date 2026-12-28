@@ -1,0 +1,20 @@
+name: Nix
+description: Install one version of Nix, and allow its sandbox
+inputs:
+  version:
+    description: The version of Nix
+    default: 2.24.9
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v30
+      with:
+        install_url: https://releases.nixos.org/nix/nix-${{ inputs.version }}/install
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        nix-instantiate --version | grep -F "$VERSION"
+        # AppArmor of Ubuntu 24.04 forbids the user namespaces that a sandbox needs.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        command -v hg || { sudo apt-get update -q && sudo apt-get install -qy mercurial; }

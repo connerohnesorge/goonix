@@ -10,12 +10,14 @@
 //
 // GOONIX_PARITY_STORE names a store to keep, and then a second run goes on where
 // the first one stopped. What is in it already is compared again, but not built
-// again. The two tests need a store each.
+// again. The two tests need a store each. GOONIX_PARITY_PACKAGES names packages to
+// build instead of all, and GOONIX_PARITY_PART=2/6 takes the second of six parts.
 
 package builder_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -139,6 +141,19 @@ func TestFiftyPackagesMatchNix(t *testing.T) {
 	names := parityPackages
 	if v := os.Getenv("GOONIX_PARITY_PACKAGES"); v != "" {
 		names = strings.Fields(v)
+	}
+	if v := os.Getenv("GOONIX_PARITY_PART"); v != "" {
+		var part, parts int
+		if n, err := fmt.Sscanf(v, "%d/%d", &part, &parts); n != 2 || err != nil || part < 1 || part > parts {
+			t.Fatalf("GOONIX_PARITY_PART=%q, want for example 2/6", v)
+		}
+		var mine []string
+		for i, name := range names {
+			if i%parts == part-1 {
+				mine = append(mine, name)
+			}
+		}
+		names = mine
 	}
 	if len(names) == 0 {
 		t.Fatal("no packages")

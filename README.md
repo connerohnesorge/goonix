@@ -70,7 +70,7 @@ The versions are in `internal/nixversion` and `internal/oracle/pins.go`. See [CO
 - **Nix:** 2.24.9  
 - **nixpkgs:** `50ab793786d9de88ee30ec4e4c24fb4236fc2674` (nixos-24.11)
 
-CI downloads nixpkgs for ladder jobs; it is not vendored in git (see `.gitignore`).
+CI downloads nixpkgs and keeps it in its cache; it is not vendored in git (see `.gitignore`).
 
 ## Prior art & license
 
