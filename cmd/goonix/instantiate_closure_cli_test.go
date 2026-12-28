@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 func TestInstantiateAndBuildWriteDependencyDrvs(t *testing.T) {

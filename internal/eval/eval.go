@@ -1,0 +1,534 @@
+// Copyright 2026 The goonix authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package eval
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/connerohnesorge/goonix/internal/parser"
+	"github.com/connerohnesorge/goonix/internal/store"
+)
+
+// EvalError reports evaluation failures with source context.
+type EvalError struct {
+	Pos parser.Pos
+	Msg string
+	// Thrown marks what builtins.throw and assert raise. builtins.tryEval
+	// catches nothing else.
+	Thrown bool
+	// Context says what was being evaluated, the outermost first. It comes
+	// from builtins.addErrorContext.
+	Context []string
+
+	cause error
+}
+
+func (e *EvalError) Unwrap() error { return e.cause }
+
+func (e *EvalError) Error() string {
+	text := e.Msg
+	if e.Pos != 0 {
+		text = fmt.Sprintf("%s: %s", e.Pos, text)
+	}
+	for _, c := range e.Context {
+		text += "\n… " + c
+	}
+	return text
+}
+
+func evalErr(pos parser.Pos, msg string, args ...any) error {
+	e := &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...)}
+	for _, a := range args {
+		if cause, ok := a.(error); ok {
+			e.cause = cause
+			e.Thrown = e.Thrown || isThrown(cause)
+		}
+	}
+	return e
+}
+
+// atPos gives an error that has no position yet the position pos.
+func atPos(err error, pos parser.Pos) error {
+	var e *EvalError
+	var parse *parser.Error
+	if err == nil || errors.As(err, &e) || errors.As(err, &parse) {
+		return err
+	}
+	return evalErr(pos, "%v", err)
+}
+
+func thrownErr(pos parser.Pos, msg string, args ...any) error {
+	return &EvalError{Pos: pos, Msg: fmt.Sprintf(msg, args...), Thrown: true}
+}
+
+func isThrown(err error) bool {
+	var e *EvalError
+	return errors.As(err, &e) && e.Thrown
+}
+
+// Evaluator walks the parser AST with lazy semantics.
+type Evaluator struct {
+	symbols  symbolTable
+	exprs    []parser.Expr // those that a value was deferred for, by their ID
+	Builtins map[string]*Builtin
+	NixPath  *NixPath
+
+	// MaxCallDepth is how deep calls nest before it is an error, as Nix's
+	// max-call-depth setting.
+	MaxCallDepth int
+	callDepth    int
+	nesting      int // see nest
+	stackCheck   int // the nesting at which to look at the stack again
+
+	store Store
+
+	importCache map[string]*Value
+
+	// textRefs holds the references of files written by builtins.toFile.
+	textRefs map[string][]string
+	// foreignRefs holds the references of paths that were in the store before.
+	foreignRefs map[string][]string
+
+	kept        map[string]string      // store paths that are in the cache, see placeFetched
+	copiedPaths map[string]string      // copyPathToStore's results by source path
+	dirInfo     map[string]fs.FileInfo // the directories that lstat has seen
+	regexes     map[string]*regex
+	searchDirs  map[string]string // what resolveEntry downloaded
+
+	made    map[string]bool // the derivations that this evaluation has made
+	added   map[string]bool // the store paths that this evaluation has added
+	foreign map[string]bool // those that an expression names, see references
+	drvs    store.Derivations
+
+	builtinsSet *Value   // cached BuiltinAttrSet
+	globals     []*Value // by symbol, see global
+
+	// xp holds enabled experimental features (Nix --extra-experimental-features).
+	// flakes also enables fetch-tree, matching Nix 2.24.9.
+	xp map[string]bool
+}
+
+// NewEvaluator makes an evaluator that reads /nix/store and writes nothing.
+func NewEvaluator() *Evaluator {
+	e := &Evaluator{
+		MaxCallDepth: 10000,
+		store:        Store{ReadOnly: true},
+		NixPath:      NewNixPathFromEnv(),
+		importCache:  make(map[string]*Value),
+		dirInfo:      make(map[string]fs.FileInfo),
+		regexes:      make(map[string]*regex),
+		searchDirs:   make(map[string]string),
+		xp:           make(map[string]bool),
+		made:         make(map[string]bool),
+	}
+	e.registerBuiltins()
+	e.internNixSymbols()
+	return e
+}
+
+// WithStore makes ev use the given store. It is for before the first evaluation.
+func (ev *Evaluator) WithStore(st Store) *Evaluator {
+	ev.store = st
+	return ev
+}
+
+// WithExperimental enables experimental features of Nix. "flakes" also enables
+// "fetch-tree". It is for before the first evaluation.
+func (ev *Evaluator) WithExperimental(features ...string) *Evaluator {
+	for _, f := range features {
+		ev.xp[f] = true
+		if f == "flakes" {
+			ev.xp["fetch-tree"] = true
+		}
+	}
+	ev.registerBuiltins()
+	return ev
+}
+
+func (ev *Evaluator) requireExperimental(pos parser.Pos, feature string) error {
+	if ev.xp[feature] {
+		return nil
+	}
+	return evalErr(pos, "experimental Nix feature '%s' is disabled; add '--extra-experimental-features %s' to enable it", feature, feature)
+}
+
+// Eval evaluates expr in a fresh environment and forces the result. It stores
+// its symbols in expr, so two evaluators need an expr each.
+func (ev *Evaluator) Eval(expr parser.Expr) (*Value, error) {
+	if err := ev.CheckVars(expr); err != nil {
+		return nil, err
+	}
+	v, err := ev.evalExpr(expr, nil)
+	if err != nil {
+		return nil, err
+	}
+	if v, err = ev.forceValue(v); err != nil {
+		return nil, err
+	}
+	return ownCell(v), nil
+}
+
+// ForceValue evaluates v if that has not been done yet.
+func (ev *Evaluator) ForceValue(v *Value) (*Value, error) {
+	return ev.forceValue(v)
+}
+
+// ParseString parses source text with the syntax that the enabled experimental
+// features allow.
+func (ev *Evaluator) ParseString(src string) (parser.Expr, error) {
+	return parser.ParseString(src, ev.syntax()...)
+}
+
+func (ev *Evaluator) syntax() []parser.Feature {
+	if ev.xp[string(parser.PipeOperators)] {
+		return []parser.Feature{parser.PipeOperators}
+	}
+	return nil
+}
+
+func (ev *Evaluator) evalExpr(expr parser.Expr, env *Env) (*Value, error) {
+	if expr == nil {
+		return Null(), nil
+	}
+	switch expr.(type) {
+	case *parser.Integer, *parser.Float, *parser.String, *parser.Path, *parser.Var, *parser.List, *parser.Lambda:
+		return ev.evalInner(expr, env) // which evaluates no expression inside
+	}
+	if err := ev.nest(); err != nil {
+		return nil, err
+	}
+	v, err := ev.evalInner(expr, env)
+	ev.unnest()
+	return v, err
+}
+
+func (ev *Evaluator) evalInner(expr parser.Expr, env *Env) (*Value, error) {
+	switch e := expr.(type) {
+	case *parser.Integer:
+		return Int(e.Value), nil
+	case *parser.Float:
+		return Float(e.Value), nil
+	case *parser.Var:
+		return ev.evalVar(e, env)
+	case *parser.String:
+		return Str(e.Text, e.P), nil
+	case *parser.Path:
+		return Path(e.Text), nil
+	case *parser.List:
+		out := make([]*Value, len(e.Elems))
+		for i, el := range e.Elems {
+			out[i] = ev.maybeThunk(el, env)
+		}
+		return List(out...), nil
+	case *parser.AttrSet:
+		return ev.evalAttrSet(e, env)
+	case *parser.Call:
+		return ev.evalCall(e, env)
+	case *parser.Select:
+		return ev.evalSelect(e.P, e.Expr, e.Path, nil, env)
+	case *parser.SelectOr:
+		return ev.evalSelect(e.P, e.Expr, e.Path, e.Default, env)
+	case *parser.HasAttr:
+		return ev.evalHasAttr(e, env)
+	case *parser.Not:
+		b, err := ev.evalBool(e.Expr, env, e.P)
+		if err != nil {
+			return nil, err
+		}
+		return Bool(!b), nil
+	case *parser.BinaryOp:
+		return ev.evalBinary(e, env)
+	case *parser.If:
+		b, err := ev.evalBool(e.Cond, env, e.P)
+		if err != nil {
+			return nil, err
+		}
+		if b {
+			return ev.evalExpr(e.Then, env)
+		}
+		return ev.evalExpr(e.Else, env)
+	case *parser.Assert:
+		b, err := ev.evalBool(e.Cond, env, e.P)
+		if err != nil {
+			return nil, err
+		}
+		if !b {
+			return nil, ev.assertionError(e, env)
+		}
+		return ev.evalExpr(e.Body, env)
+	case *parser.With:
+		var outer *Env
+		if e.Outer > 0 {
+			outer = env.ancestor(e.Outer - 1)
+		}
+		return ev.evalExpr(e.Body, newWithEnv(env, ev.maybeThunk(e.Attrs, env), outer))
+	case *parser.Let:
+		return ev.evalLet(e, env)
+	case *parser.Lambda:
+		return lambdaValue(&LambdaValue{Expr: e, Env: env}), nil
+	case *parser.ConcatStrings:
+		return ev.evalConcatStrings(e, env)
+	case *parser.CurPos:
+		return ev.position(e.P), nil
+	default:
+		// stub-scan: exempt — parser types are exhaustive; this line is the honest fallthrough if a new type appears.
+		return nil, evalErr(expr.Pos(), "unsupported expression %T", expr) // stub-scan: exempt
+	}
+}
+
+// evalOperand evaluates e for an operator or another part of an expression that
+// needs its value now. Nix has that value in a variable of its own there, so a
+// list is not the same as the one that its elements may refer to. Only an error
+// message tells: with d = [ d ], that of d + 1 has [ [ «repeated» ] ].
+func (ev *Evaluator) evalOperand(e parser.Expr, env *Env) (*Value, error) {
+	v, err := ev.evalExpr(e, env)
+	if err != nil {
+		return nil, err
+	}
+	if v, err = ev.forceValue(v); err != nil {
+		return nil, err
+	}
+	return ownList(v), nil
+}
+
+// ownList returns a copy of a list, and any other value itself. Unlike
+// ownCell it is cheap enough for every operand and every result of a call.
+func ownList(v *Value) *Value {
+	if v.Kind != VKList {
+		return v
+	}
+	own := *v
+	return &own
+}
+
+func (ev *Evaluator) evalBool(e parser.Expr, env *Env, pos parser.Pos) (bool, error) {
+	v, err := ev.evalOperand(e, env)
+	if err != nil {
+		return false, err
+	}
+	return ev.forceBool(v, pos)
+}
+
+func (ev *Evaluator) evalBinary(b *parser.BinaryOp, env *Env) (*Value, error) {
+	switch b.Op {
+	case "||", "&&", "->":
+		left, err := ev.evalBool(b.Left, env, b.P)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case b.Op == "||" && left, b.Op == "->" && !left:
+			return Bool(true), nil
+		case b.Op == "&&" && !left:
+			return Bool(false), nil
+		}
+		right, err := ev.evalBool(b.Right, env, b.P)
+		if err != nil {
+			return nil, err
+		}
+		return Bool(right), nil
+	case "//":
+		return ev.evalOpUpdate(b, env)
+	}
+	l, r, err := ev.evalOperands(b, env)
+	if err != nil {
+		return nil, err
+	}
+	switch b.Op {
+	case "++":
+		return ev.concatLists([]*Value{l, r}, b.P)
+	case "==", "!=":
+		eq, err := ev.equalValues(l, r)
+		if err != nil {
+			return nil, err
+		}
+		return Bool(eq == (b.Op == "==")), nil
+	}
+	return nil, evalErr(b.P, "unknown operator %q", b.Op)
+}
+
+func (ev *Evaluator) evalOperands(b *parser.BinaryOp, env *Env) (l, r *Value, err error) {
+	if l, err = ev.evalExpr(b.Left, env); err != nil {
+		return nil, nil, err
+	}
+	if l, err = ev.forceValue(l); err != nil {
+		return nil, nil, err
+	}
+	if r, err = ev.evalExpr(b.Right, env); err != nil {
+		return nil, nil, err
+	}
+	r, err = ev.forceValue(r)
+	return l, r, err
+}
+
+// concatLists joins lists. If only one of them has elements, the result is
+// that list itself, as in Nix.
+func (ev *Evaluator) concatLists(lists []*Value, pos parser.Pos) (*Value, error) {
+	var out []*Value
+	for _, l := range lists {
+		elems, err := ev.forceList(l, pos)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case len(elems) == 0:
+		case out == nil:
+			out = slices.Clip(elems) // so that appending copies it
+		default:
+			out = append(out, elems...)
+		}
+	}
+	return List(out...), nil
+}
+
+// evalConcatStrings is Nix's ExprConcatStrings::eval, for a + b and for
+// strings and paths with interpolations. Unless ForceString is set, the first
+// part's type decides: an integer or a float starts a sum, a path gives a
+// path, and anything else gives a string.
+func (ev *Evaluator) evalConcatStrings(c *parser.ConcatStrings, env *Env) (*Value, error) {
+	kind := VKString
+	var n int64
+	var f float64
+	var text strings.Builder
+	var ctx contextUnion
+	for i, part := range c.Parts {
+		v, err := ev.evalOperand(part, env)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 && !c.ForceString {
+			kind = v.Kind
+		}
+		switch {
+		case kind == VKInt && v.Kind == VKInt:
+			n += v.Int()
+		case kind == VKInt && v.Kind == VKFloat:
+			kind, f = VKFloat, float64(n)+v.Float()
+		case kind == VKInt:
+			return nil, evalErr(c.At[i], "cannot add %s to an integer", nixShowType(v))
+		case kind == VKFloat && v.Kind == VKInt:
+			f += float64(v.Int())
+		case kind == VKFloat && v.Kind == VKFloat:
+			f += v.Float()
+		case kind == VKFloat:
+			return nil, evalErr(c.At[i], "cannot add %s to a float", nixShowType(v))
+		default:
+			sv, err := ev.coerceToString(v, CoerceContext{Mode: CoerceStrict, Pos: c.At[i], CopyPaths: kind == VKString})
+			if err != nil {
+				return nil, err
+			}
+			text.WriteString(sv.Text())
+			ctx.add(sv.Ctx())
+		}
+	}
+	switch kind {
+	case VKInt:
+		return Int(n), nil
+	case VKFloat:
+		return Float(f), nil
+	case VKPath:
+		if hasNixStringContext(ctx.elems) {
+			return nil, evalErr(c.P, "a string that refers to a store path cannot be appended to a path")
+		}
+		return Path(filepath.Clean(text.String())), nil
+	}
+	return StrWithContext(text.String(), ctx.elems, c.P), nil
+}
+
+func (ev *Evaluator) evalOpUpdate(b *parser.BinaryOp, env *Env) (*Value, error) {
+	l, err := ev.evalOperand(b.Left, env)
+	if err != nil {
+		return nil, err
+	}
+	if l, err = ev.forceAttrs(l, b.P); err != nil {
+		return nil, err
+	}
+	r, err := ev.evalOperand(b.Right, env)
+	if err != nil {
+		return nil, err
+	}
+	if r, err = ev.forceAttrs(r, b.P); err != nil {
+		return nil, err
+	}
+	return updateAttrs(l, r), nil
+}
+
+// maybeThunk is Nix's Expr::maybeThunk, used for function arguments and
+// list elements, where env is complete: a variable bound in a lexical scope
+// is passed as its existing value or thunk, and a literal as its value,
+// instead of allocating a new thunk around it.
+func (ev *Evaluator) maybeThunk(e parser.Expr, env *Env) *Value {
+	switch x := e.(type) {
+	case *parser.Var:
+		if v := ev.lookup(x, env); v != nil {
+			return v
+		}
+	case *parser.Integer:
+		return Int(x.Value)
+	case *parser.Float:
+		return Float(x.Value)
+	case *parser.String:
+		return Str(x.Text, x.P)
+	case *parser.Path:
+		return Path(x.Text)
+	case *parser.List:
+		if len(x.Elems) == 0 {
+			return List()
+		}
+	}
+	return ev.thunkOf(e, env)
+}
+
+// ownCell gives a value that a new variable has. In Nix each variable has its
+// own copy of a value. That shows because == takes a value to be equal to
+// itself, even one that is not equal to its copy, as a function or NaN, or that
+// fails when looked into, as a set or a list may.
+func ownCell(v *Value) *Value {
+	switch v.Kind {
+	case VKLambda, VKBuiltin, VKPartialBuiltin, VKAttrs, VKList, VKFloat:
+		c := *v
+		return &c
+	default:
+		return v
+	}
+}
+
+// forceValue evaluates v if that has not been done yet. It returns v itself.
+func (ev *Evaluator) forceValue(v *Value) (*Value, error) {
+	if v.Kind != VKDeferred {
+		return v, nil
+	}
+	if err := ev.evalThunk(v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// updateAttrs is l // r for two sets.
+func updateAttrs(l, r *Value) *Value {
+	// As in Nix, a // with an empty side returns the other side itself.
+	if r.Attrs().Len() == 0 {
+		return l
+	}
+	if l.Attrs().Len() == 0 {
+		return r
+	}
+	return Attrs(l.Attrs().update(r.Attrs()))
+}

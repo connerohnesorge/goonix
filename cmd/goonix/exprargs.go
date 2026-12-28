@@ -16,9 +16,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/eval"
 	"github.com/connerohnesorge/goonix/internal/nixconf"
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 // exprArgs holds the arguments that eval, instantiate and build share with

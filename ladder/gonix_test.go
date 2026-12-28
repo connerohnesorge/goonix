@@ -19,8 +19,8 @@ import (
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
 	"github.com/nix-community/go-nix/pkg/nixhash"
 
+	"github.com/connerohnesorge/goonix/internal/store"
 	"github.com/connerohnesorge/goonix/internal/testutil"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 // goNixPackages are the packages of go-nix that goonix imports. The decision
@@ -150,7 +150,7 @@ func TestGoNixAgainstGoldens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	infos, err := filepath.Glob(filepath.Join(root, "substituter", "testdata", "narinfo", "*.narinfo"))
+	infos, err := filepath.Glob(filepath.Join(root, "internal", "substituter", "testdata", "narinfo", "*.narinfo"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/internal/parser"
 )
 
 var ansiColor = regexp.MustCompile(`\x1b\[[0-9;]*m`)

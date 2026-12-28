@@ -1,0 +1,652 @@
+// Copyright 2026 The goonix authors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package builder
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nix-community/go-nix/pkg/nixbase32"
+
+	"github.com/connerohnesorge/goonix/internal/store"
+	"github.com/connerohnesorge/goonix/internal/store/local"
+)
+
+// errMountFallback signals that the sandbox could not be set up. runBuilder may
+// rewrite paths only when AllowRelocated is set. A builder that already ran and
+// exited nonzero is not this error.
+var errMountFallback = errors.New("mount namespace unavailable")
+
+// Loader loads derivations by store path.
+type Loader func(drvPath string) (*store.Derivation, error)
+
+// Substituter tries binary-cache substitution before building.
+type Substituter interface {
+	TrySubstitute(ctx context.Context, st *local.Store, storePath string) (bool, error)
+}
+
+// Config controls builder behaviour.
+type Config struct {
+	// Substituter is optional; when set, output paths are fetched before building.
+	Substituter Substituter
+	// AllowRelocated permits physical-path rewriting when a /nix/store bind mount
+	// is unavailable. Default false: builds fail unless the builder runs with logical
+	// store paths under /nix/store (see runSandboxed).
+	AllowRelocated bool
+}
+
+// Builder executes derivations into a local store.
+type Builder struct {
+	Store  *local.Store
+	Config Config
+	Load   Loader
+}
+
+// log is where a builder writes. As in Nix its output, standard output
+// included, goes to the standard error of goonix, in whole lines.
+func (b *Builder) log() *lineWriter { return &lineWriter{w: os.Stderr} }
+
+// lineWriter passes on whole lines, so that those of builders that run at the
+// same time do not mix.
+type lineWriter struct {
+	w    io.Writer
+	line []byte
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.line = append(l.line, p...)
+	end := bytes.LastIndexByte(l.line, '\n') + 1
+	if end == 0 && len(l.line) < 1<<16 {
+		return len(p), nil
+	}
+	if end == 0 {
+		end = len(l.line)
+	}
+	_, err := l.w.Write(l.line[:end])
+	l.line = append(l.line[:0], l.line[end:]...)
+	return len(p), err
+}
+
+// flush writes what is left of a line without an end.
+func (l *lineWriter) flush() {
+	if len(l.line) > 0 {
+		_, _ = l.w.Write(append(l.line, '\n'))
+		l.line = nil
+	}
+}
+
+// buildSpawn is everything needed to start a builder on Linux.
+type buildSpawn struct {
+	system  string
+	builder string
+	args    []string
+	env     []string
+	// tmpDir is the build directory on the host.
+	tmpDir string
+	// inputs are the physical paths of the input closure.
+	inputs []string
+	// outPaths are the logical paths of all outputs, by name.
+	outPaths   map[string]string
+	privateNet bool
+	// started is called when the builder runs.
+	started func()
+}
+
+// Target is a derivation to build.
+type Target struct {
+	DrvPath string
+	// Outputs are the names of the outputs that are wanted. When there are none,
+	// every output is.
+	Outputs []string
+}
+
+// BuildRealisation builds every output of rootDrv.
+func (b *Builder) BuildRealisation(rootDrv string) error {
+	return b.Build(Target{DrvPath: rootDrv})
+}
+
+// Build makes the outputs of targets valid, and everything that they need for
+// it. It stops at the first failure. ExitStatus says what kind it is.
+func (b *Builder) Build(targets ...Target) error {
+	// Hold off garbage collection until this build is done.
+	unlock, err := b.Store.LockForBuild()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if b.Load == nil {
+		b.Load = func(p string) (*store.Derivation, error) {
+			f, err := os.Open(local.PhysicalPath(b.Store.Root, p))
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return store.ReadDerivation(f)
+		}
+	}
+	// TopoSort rejects an unloadable graph before anything runs.
+	for _, t := range targets {
+		if _, err := TopoSort(t.DrvPath, b.Load); err != nil {
+			return err
+		}
+	}
+	r, err := b.newRealiser()
+	if err != nil {
+		return err
+	}
+	return r.run(targets)
+}
+
+// run runs the builder of d, and calls started as soon as it runs.
+func (b *Builder) run(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string, started func()) error {
+	switch {
+	case d.Builder == builtinUnpack:
+		started()
+		return b.buildBuiltinUnpack(ctx, drvPath, d, outPaths)
+	case d.Builder == "builtin:fetchurl" && isFixedOutput(d):
+		started()
+		return b.buildFetchurl(ctx, drvPath, d, outPaths)
+	}
+	return b.runBuilder(ctx, drvPath, d, outPaths, started)
+}
+
+// missingOutputs is the part of outPaths that is not valid.
+func (b *Builder) missingOutputs(outPaths map[string]string) (map[string]string, error) {
+	missing := map[string]string{}
+	for name, p := range outPaths {
+		ok, err := b.Store.HasPath(p)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			missing[name] = p
+		}
+	}
+	return missing, nil
+}
+
+// trySubstitutePath substitutes one store path and its references.
+func (b *Builder) trySubstitutePath(ctx context.Context, p string) bool {
+	sub := b.Config.Substituter
+	if sub == nil {
+		return false
+	}
+	ok, err := sub.TrySubstitute(ctx, b.Store, p)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Something else failed, and that is what the user has to see.
+			return false
+		}
+		// The build goes on without the cache, but the user has to learn why:
+		// a wrong key would otherwise look like an empty cache.
+		fmt.Fprintf(os.Stderr, "warning: cannot substitute '%s': %v\n", p, err)
+		return false
+	}
+	return ok
+}
+
+func (b *Builder) runBuilder(ctx context.Context, drvPath string, d *store.Derivation, outPaths map[string]string, started func()) error {
+	if nativeBuilds {
+		return b.runNativeBuilder(ctx, drvPath, d, outPaths, started)
+	}
+	cfg := b.Store.Config()
+	if cfg.LogicalStoreDir() != store.DefaultStoreDir && !b.Config.AllowRelocated {
+		return fmt.Errorf("logical store directory is %q (expected %q)", cfg.LogicalStoreDir(), store.DefaultStoreDir)
+	}
+	tmpDir, err := os.MkdirTemp("", "goonix-build-")
+	if err != nil {
+		return err
+	}
+	// Builders leave read-only directories behind.
+	defer func() { _ = local.RemoveStoreTree(tmpDir) }()
+
+	physOuts := make(map[string]string, len(outPaths))
+	for name, logical := range outPaths {
+		physOuts[name] = local.PhysicalPath(b.Store.Root, logical)
+	}
+	// Only outputs that are not valid leave the sandbox. What an interrupted
+	// build left at their paths must not end up in the new output.
+	missing, err := b.missingOutputs(outPaths)
+	if err != nil {
+		return err
+	}
+	missingPhys := make(map[string]string, len(missing))
+	for name := range missing {
+		missingPhys[name] = physOuts[name]
+		if err := local.RemoveStoreTree(physOuts[name]); err != nil {
+			return err
+		}
+	}
+	err = b.buildInSandbox(ctx, drvPath, d, outPaths, missingPhys, tmpDir, started)
+	if errors.Is(err, errMountFallback) {
+		if !b.Config.AllowRelocated {
+			err = fmt.Errorf("cannot build with logical /nix/store paths: %w (goonix needs user namespaces for its sandbox)", err)
+		} else {
+			err = b.buildRelocated(ctx, drvPath, d, outPaths, physOuts, missing, tmpDir, started)
+		}
+	}
+	if err != nil {
+		removePhysOutputs(missingPhys)
+		return err
+	}
+	return b.registerRunOutputs(drvPath, d, outPaths, missing, missingPhys)
+}
+
+// buildInSandbox runs the builder of d in a sandbox and moves the outputs in
+// physOuts to their physical paths.
+func (b *Builder) buildInSandbox(ctx context.Context, drvPath string, d *store.Derivation, outPaths, physOuts map[string]string, tmpDir string, started func()) error {
+	inputs, err := b.inputClosure(d)
+	if err != nil {
+		return err
+	}
+	rewrite := func(s string) string { return b.rewriteValueLogical(s, outPaths) }
+	s := &buildSpawn{
+		system:     d.Platform,
+		builder:    d.Builder,
+		tmpDir:     tmpDir,
+		inputs:     b.physicalPaths(inputs),
+		outPaths:   outPaths,
+		privateNet: !isFixedOutput(d),
+		started:    started,
+	}
+	for _, a := range d.Arguments {
+		s.args = append(s.args, rewrite(a))
+	}
+	if s.env, err = b.prepareBuild(drvPath, d, outPaths, tmpDir, sandboxBuildDir, rewrite); err != nil {
+		return err
+	}
+	// Outputs are renamed into place, so the sandbox is in the store too.
+	storeDir := filepath.Dir(local.PhysicalPath(b.Store.Root, drvPath))
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		return err
+	}
+	parent, err := os.MkdirTemp(storeDir, local.BuildRootPrefix)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = local.RemoveStoreTree(parent) }()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o750); err != nil {
+		return err
+	}
+	if err := b.runSandboxed(ctx, s, root); err != nil {
+		return err
+	}
+	// The builder owned these directories. Following a link would leave the
+	// sandbox.
+	for dir := filepath.Join(root, store.DefaultStoreDir); dir != root; dir = filepath.Dir(dir) {
+		if fi, err := os.Lstat(dir); err != nil {
+			return err
+		} else if !fi.IsDir() {
+			return fmt.Errorf("path '%s' is not a directory", dir)
+		}
+	}
+	for name, phys := range physOuts {
+		built := filepath.Join(root, outPaths[name])
+		if err := checkBuiltOutput(drvPath, name, outPaths[name], built); err != nil {
+			return err
+		}
+		if err := local.MakeReadOnly(built); err != nil {
+			return err
+		}
+		if err := local.MoveStoreTree(built, phys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkBuiltOutput refuses an output that is not there, or that somebody else
+// could have written to.
+func checkBuiltOutput(drvPath, name, logical, phys string) error {
+	fi, err := os.Lstat(phys)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("builder for '%s' failed to produce output path for output '%s' at '%s'", drvPath, name, logical)
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("suspicious ownership or permission on '%s' for output '%s'; rejecting this build output", logical, name)
+	}
+	return nil
+}
+
+// buildRelocated runs the builder of d without a sandbox, against the physical
+// store. Tests use it where there are no user namespaces.
+func (b *Builder) buildRelocated(ctx context.Context, drvPath string, d *store.Derivation, outPaths, physOuts, missing map[string]string, tmpDir string, started func()) error {
+	rewrite := func(s string) string { return b.rewriteValuePhys(s, d, outPaths, physOuts) }
+	args := make([]string, 0, len(d.Arguments))
+	for _, a := range d.Arguments {
+		args = append(args, rewrite(a))
+	}
+	env, err := b.prepareBuild(drvPath, d, outPaths, tmpDir, tmpDir, rewrite)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, d.Builder, args...)
+	cmd.Dir = tmpDir
+	cmd.Env = env
+	log := b.log()
+	defer log.flush()
+	cmd.Stdout = log
+	cmd.Stderr = log
+	restore, err := b.stashValidOutputs(outPaths, physOuts, missing)
+	if err != nil {
+		return err
+	}
+	runErr := cmd.Start()
+	started()
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
+	if err := restore(); err != nil {
+		return err
+	}
+	if runErr != nil && cmd.ProcessState == nil {
+		return noBuilder(log, runErr.Error())
+	}
+	return builderExitError(runErr)
+}
+
+// stashValidOutputs moves the outputs that are already valid out of the way
+// of a builder that writes straight into the physical store. The returned
+// function puts them back over whatever the builder wrote there. They are not
+// valid in between, so a run that is killed leaves outputs to build again and
+// not wrong ones.
+func (b *Builder) stashValidOutputs(outPaths, physOuts, missing map[string]string) (func() error, error) {
+	type stash struct {
+		logical, phys, dir string
+		meta               local.PathMeta
+	}
+	var stashed []stash
+	restore := func() error {
+		var errs []error
+		for _, s := range stashed {
+			err := local.RemoveStoreTree(s.phys)
+			if err == nil {
+				err = local.MoveStoreTree(filepath.Join(s.dir, "out"), s.phys)
+			}
+			if err == nil {
+				err = b.Store.RegisterPath(local.PathInfo{Path: s.logical, PathMeta: s.meta})
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("restoring '%s' from '%s': %w", s.logical, s.dir, err))
+				continue
+			}
+			_ = os.RemoveAll(s.dir)
+		}
+		return errors.Join(errs...)
+	}
+	for name, logical := range outPaths {
+		if _, ok := missing[name]; ok {
+			continue
+		}
+		s := stash{logical: logical, phys: physOuts[name]}
+		var err error
+		if s.meta, err = b.Store.QueryPathMeta(logical); err != nil {
+			return nil, errors.Join(err, restore())
+		}
+		if s.dir, err = os.MkdirTemp(filepath.Dir(s.phys), local.ValidStashPrefix); err != nil {
+			return nil, errors.Join(err, restore())
+		}
+		if err = b.Store.Invalidate(logical); err == nil {
+			if err = local.MoveStoreTree(s.phys, filepath.Join(s.dir, "out")); err != nil {
+				err = errors.Join(err, b.Store.RegisterPath(local.PathInfo{Path: logical, PathMeta: s.meta}))
+			}
+		}
+		if err != nil {
+			_ = os.Remove(s.dir)
+			return nil, errors.Join(err, restore())
+		}
+		stashed = append(stashed, s)
+	}
+	return restore, nil
+}
+
+// registerRunOutputs scans, checks and registers the outputs in missing, which
+// are at physOuts, or removes them. The other outputs in outPaths were valid
+// before the build.
+func (b *Builder) registerRunOutputs(drvPath string, d *store.Derivation, outPaths, missing, physOuts map[string]string) error {
+	infos, err := b.scanOutputs(d, outPaths, missing, physOuts)
+	var order []string
+	if err == nil {
+		order, err = b.checkOutputs(drvPath, d, outPaths, physOuts, infos)
+	}
+	if err != nil {
+		removePhysOutputs(physOuts)
+		return err
+	}
+	// A path is only registered when all that it refers to is, so an
+	// interruption leaves no output without its references.
+	for _, outName := range order {
+		logicalOut, info := outPaths[outName], infos[outName]
+		if err := b.Store.RecordDerivationOutput(drvPath, outName, logicalOut); err != nil {
+			return err
+		}
+		info.Deriver = drvPath
+		if isFixedOutput(d) {
+			if info.CA, err = fixedContentAddress(d); err != nil {
+				return err
+			}
+		}
+		if err := b.Store.RegisterPath(local.PathInfo{Path: logicalOut, PathMeta: info}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scanOutputs gives the outputs in missing their final metadata and reads them.
+func (b *Builder) scanOutputs(d *store.Derivation, outPaths, missing, physOuts map[string]string) (map[string]local.PathMeta, error) {
+	// An output can refer to the inputs and to the outputs. The store holds
+	// other paths too, and a build does not know about them.
+	known, err := b.inputClosure(d)
+	if err != nil {
+		return nil, err
+	}
+	also := slices.Collect(maps.Values(outPaths))
+	for _, p := range also {
+		known[p] = struct{}{}
+	}
+	infos := make(map[string]local.PathMeta, len(missing))
+	for outName, logicalOut := range missing {
+		if err := local.MakeReadOnly(physOuts[outName]); err != nil {
+			return nil, err
+		}
+		var info local.PathMeta
+		if info.Refs, err = b.Store.ScanPathReferencesAmong(logicalOut, also); err != nil {
+			return nil, err
+		}
+		info.Refs = slices.DeleteFunc(info.Refs, func(p string) bool {
+			_, ok := known[p]
+			return !ok
+		})
+		if info.NarHash, info.NarSize, err = local.NarHashAndSize(physOuts[outName]); err != nil {
+			return nil, err
+		}
+		infos[outName] = info
+	}
+	return infos, nil
+}
+
+// prepareBuild writes the files that the builder of d finds in its build
+// directory, and returns its environment, in Nix's order. tmpDir is that
+// directory on the host and buildDir where the builder sees it. rewrite
+// replaces output placeholders.
+func (b *Builder) prepareBuild(drvPath string, d *store.Derivation, outPaths map[string]string, tmpDir, buildDir string, rewrite func(string) string) ([]string, error) {
+	structured := d.Env["__json"] != ""
+	cores, err := builderCores()
+	if err != nil {
+		return nil, err
+	}
+	// The derivation's own variables win over these.
+	env := map[string]string{
+		"PATH":            "/path-not-set",
+		"HOME":            "/homeless-shelter",
+		"NIX_STORE":       b.Store.Config().LogicalStoreDir(),
+		"NIX_BUILD_CORES": cores,
+	}
+	if structured {
+		if err := b.writeStructuredAttrsFiles(d, outPaths, tmpDir); err != nil {
+			return nil, err
+		}
+	} else {
+		passAsFile := strings.Fields(d.Env["passAsFile"])
+		// In order, because one variable can be the path of another.
+		for _, k := range slices.Sorted(maps.Keys(d.Env)) {
+			v := d.Env[k]
+			if !slices.Contains(passAsFile, k) {
+				env[k] = v
+				continue
+			}
+			file := passAsFileName(k)
+			if err := os.WriteFile(filepath.Join(tmpDir, file), []byte(rewrite(v)), 0o644); err != nil {
+				return nil, err
+			}
+			env[k+"Path"] = filepath.Join(buildDir, file)
+		}
+		if err := b.writeReferenceGraphs(d, tmpDir); err != nil {
+			return nil, err
+		}
+	}
+	// And these win over the derivation's.
+	for _, k := range []string{"NIX_BUILD_TOP", "TMPDIR", "TEMPDIR", "TMP", "TEMP", "PWD"} {
+		env[k] = buildDir
+	}
+	if isFixedOutput(d) {
+		env["NIX_OUTPUT_CHECKED"] = "1"
+		names, _, err := stringsAttr(drvPath, d, "impureEnvVars")
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range names {
+			env[k] = os.Getenv(k)
+		}
+	}
+	env["NIX_LOG_FD"] = "2"
+	env["TERM"] = "xterm-256color"
+	if structured {
+		env["NIX_ATTRS_JSON_FILE"] = filepath.Join(buildDir, ".attrs.json")
+		env["NIX_ATTRS_SH_FILE"] = filepath.Join(buildDir, ".attrs.sh")
+	}
+	out := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, rewrite(k+"="+env[k]))
+	}
+	return out, nil
+}
+
+// stringsAttr is the list of strings that d has for name. Without structured
+// attributes it is the words of the variable.
+func stringsAttr(drvPath string, d *store.Derivation, name string) (list []string, ok bool, err error) {
+	if d.Env["__json"] == "" {
+		v, ok := d.Env[name]
+		return strings.Fields(v), ok, nil
+	}
+	doc, err := parseNixJSON(d.Env["__json"])
+	if err != nil {
+		return nil, false, err
+	}
+	v, ok := doc[name]
+	if !ok {
+		return nil, false, nil
+	}
+	bad := fmt.Errorf("attribute '%s' of derivation '%s' must be a list of strings", name, path.Base(drvPath))
+	items, isList := v.([]any)
+	if !isList {
+		return nil, true, bad
+	}
+	for _, item := range items {
+		s, isString := item.(string)
+		if !isString {
+			return nil, true, bad
+		}
+		list = append(list, s)
+	}
+	return list, true, nil
+}
+
+// builderCores is the cores setting, which is the number of CPUs by default. 0
+// is passed on: GNU make takes -j0 for every CPU.
+func builderCores() (string, error) {
+	settings, err := loadNixSettings()
+	if err != nil {
+		return "", err
+	}
+	if v := settings["cores"]; v != "" {
+		return v, nil
+	}
+	return strconv.Itoa(runtime.NumCPU()), nil
+}
+
+func passAsFileName(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return ".attr-" + nixbase32.EncodeToString(sum[:])
+}
+
+func (b *Builder) rewriteValuePhys(val string, d *store.Derivation, outPaths, physOuts map[string]string) string {
+	cfg := b.Store.Config()
+	out := val
+	for name, logical := range outPaths {
+		phys := physOuts[name]
+		out = strings.ReplaceAll(out, store.OutputPlaceholder(name), phys)
+		out = strings.ReplaceAll(out, cfg.RewriteDefaultStoreDir(store.OutputPlaceholder(name)), phys)
+		out = strings.ReplaceAll(out, logical, phys)
+	}
+	for _, src := range d.InputSources {
+		phys := local.PhysicalPath(b.Store.Root, src)
+		out = strings.ReplaceAll(out, src, phys)
+	}
+	for inp := range d.InputDerivations {
+		out = strings.ReplaceAll(out, inp, local.PhysicalPath(b.Store.Root, inp))
+		if b.Load != nil {
+			if dep, err := b.Load(inp); err == nil && dep != nil {
+				for _, o := range dep.Outputs {
+					out = strings.ReplaceAll(out, o.Path, local.PhysicalPath(b.Store.Root, o.Path))
+				}
+			}
+		}
+	}
+	return cfg.RewriteDefaultStoreDir(out)
+}
+
+// rewriteValueLogical replaces output placeholders by the output paths.
+func (b *Builder) rewriteValueLogical(val string, outPaths map[string]string) string {
+	cfg := b.Store.Config()
+	for name, logical := range outPaths {
+		val = strings.ReplaceAll(val, store.OutputPlaceholder(name), logical)
+		val = strings.ReplaceAll(val, cfg.RewriteDefaultStoreDir(store.OutputPlaceholder(name)), logical)
+	}
+	return cfg.RewriteDefaultStoreDir(val)
+}
+
+func removePhysOutputs(physOuts map[string]string) {
+	for _, p := range physOuts {
+		_ = local.RemoveStoreTree(p)
+	}
+}
+
+// physicalPaths are the physical paths of the store paths in set, sorted.
+func (b *Builder) physicalPaths(set map[string]struct{}) []string {
+	phys := make([]string, 0, len(set))
+	for _, p := range slices.Sorted(maps.Keys(set)) {
+		phys = append(phys, local.PhysicalPath(b.Store.Root, p))
+	}
+	return phys
+}

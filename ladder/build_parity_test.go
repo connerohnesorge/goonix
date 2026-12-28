@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/connerohnesorge/goonix/internal/store/local"
 	"github.com/connerohnesorge/goonix/internal/testutil"
-	"github.com/connerohnesorge/goonix/store/local"
 )
 
 // buildParityCases are nixpkgs packages built from source by both goonix and

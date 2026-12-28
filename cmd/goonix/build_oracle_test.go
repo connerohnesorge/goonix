@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/internal/store/local"
 )
 
 // buildsNix has an attribute for each case of TestBuildCommandMatchesNix.

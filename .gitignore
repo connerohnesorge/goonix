@@ -2,6 +2,6 @@
 *.tar.gz
 .DS_Store
 eval.test
-builder/result
+internal/builder/result
 /testdata/nix-lang/
 /goonix

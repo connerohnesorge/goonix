@@ -51,16 +51,18 @@ The versions are in `internal/nixversion` and `internal/oracle/pins.go`. See [CO
 
 ## Layout
 
+Only the `goonix` command is stable. The Go packages are internal: other programs cannot import them.
+
 | Package | Role |
 |---------|------|
-| `parser/` | Hand-written lexer/parser + `--parse` printer |
-| `store/` | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
-| `store/place/` | Writing objects into a store directory |
-| `store/local/` | On-disk store + `modernc.org/sqlite` metadata |
-| `eval/` | Lazy evaluator, builtins and search path |
-| `fetch/` | Git, Mercurial, tarball and file fetchers |
-| `substituter/` | HTTP binary cache client |
-| `builder/` | Linux sandbox, native Windows builds, `builtin:fetchurl` |
+| `internal/parser/` | Hand-written lexer/parser + `--parse` printer |
+| `internal/store/` | Store-path hashing, NAR, `.drv` (built on [go-nix](https://github.com/nix-community/go-nix) pure packages) |
+| `internal/store/place/` | Writing objects into a store directory |
+| `internal/store/local/` | On-disk store + `modernc.org/sqlite` metadata |
+| `internal/eval/` | Lazy evaluator, builtins and search path |
+| `internal/fetch/` | Git, Mercurial, tarball and file fetchers |
+| `internal/substituter/` | HTTP binary cache client |
+| `internal/builder/` | Linux sandbox, native Windows builds, `builtin:fetchurl` |
 | `cmd/goonix` | `parse`, `eval`, `instantiate`, `build`, `derivation-show`, `drv-diff`, `hash-path`, `gc` |
 | `pkgs/windows` | The packages for native Windows builds, from NovaNix |
 | `ladder/` | Integration tests vs committed goldens |

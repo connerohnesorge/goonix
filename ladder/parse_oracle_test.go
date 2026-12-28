@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/internal/parser"
 )
 
 // TestParsePrintMatchesNix compares goonix's parse printer with

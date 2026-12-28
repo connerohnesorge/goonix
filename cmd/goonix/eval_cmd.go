@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/eval"
 )
 
 // cmdEval is nix-instantiate --eval.
