@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build nixpkgsparity
+//go:build nixpkgsparity && linux
 
 // These tests take hours, so they need a build tag:
 //
@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/nix-community/go-nix/pkg/nixhash"
+	"golang.org/x/sys/unix"
 
 	"github.com/connerohnesorge/goonix/builder"
 	"github.com/connerohnesorge/goonix/eval"
@@ -65,6 +66,22 @@ func (s refusingSubstituter) TrySubstitute(ctx context.Context, st *local.Store,
 type parityStore struct {
 	*local.Store
 	ev *eval.Evaluator
+}
+
+// limitStack gives builds the usual stack limit of 8 MiB, as they had when the
+// cache was built. The script of libtool has the longest command line in it, which
+// Linux takes from that limit. GitHub's machines have 16 MiB, and there a build with
+// Nix differs from the cache as well.
+func limitStack(t *testing.T) {
+	t.Helper()
+	var old unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_STACK, &old); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setrlimit(unix.RLIMIT_STACK, &unix.Rlimit{Cur: 8 << 20, Max: old.Max}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Setrlimit(unix.RLIMIT_STACK, &old) })
 }
 
 // openParityStore opens the store at root, or a temporary one.
@@ -136,6 +153,7 @@ func (s parityStore) compareWithCache(t *testing.T, cache *substituter.Client, d
 // TestFiftyPackagesMatchNix builds each package from source and takes only its
 // inputs from the cache.
 func TestFiftyPackagesMatchNix(t *testing.T) {
+	limitStack(t)
 	shared := openParityStore(t, os.Getenv("GOONIX_PARITY_STORE"))
 	cache := substituter.NewClient(substituter.Config{})
 	names := parityPackages
@@ -231,6 +249,7 @@ func (s parityStore) built(t *testing.T, drvPath string) bool {
 // and the sources, come from the cache. Every derivation that is built on the way
 // is compared.
 func TestStdenvFromSeedsMatchesNix(t *testing.T) {
+	limitStack(t)
 	st := openParityStore(t, os.Getenv("GOONIX_PARITY_STORE"))
 	cache := substituter.NewClient(substituter.Config{})
 	s, drvPath := instantiateNixpkgs(t, st, "stdenv")
