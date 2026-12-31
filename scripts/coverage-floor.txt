@@ -5,7 +5,7 @@ internal/builder 75.5
 internal/drvdiff 0.0
 internal/eval 86.0
 internal/fetch 46.5
-internal/nixconf 71.4
+internal/nixconf 57.1
 internal/nixfiles 0.0
 internal/oracle 19.2
 internal/parser 86.0
