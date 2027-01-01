@@ -15,29 +15,32 @@ Nix, and not from hand-written values.
    output hashes of a Nix build.
 4. `goonix eval` prints what `nix-instantiate --eval` prints, `--json` included.
 5. The native Windows build of `hello` (`pkgs/windows`) keeps matching its published hash.
-6. Evaluating a NixOS system takes at most twice Nix's time and memory.
+6. Evaluating a NixOS system takes at most 1.5 times Nix's time and memory.
 7. Every acceptance box in issues #2 to #14 is ticked with a test, or struck out
-   with a reason. [docs/acceptance.md](docs/acceptance.md) lists the tests.
+   with a reason. [docs/acceptance.md](docs/acceptance.md) lists the tests. GitHub
+   runs all of them, on each pull request or each night.
 
 Out of scope: a daemon, remote builders, content-addressed derivations, builds
-on macOS, and newer versions of Nix or nixpkgs.
+on macOS, and newer versions of Nix or nixpkgs. The options that `goonix build` lacks
+are known gaps, listed below. Only the `goonix` command is stable. Its Go packages are not
+an interface for other programs.
 
 ## Where it stands
 
 | Area | State | Evidence |
 |------|-------|----------|
-| Parsing | All 36,860 files of nixpkgs parse as with `nix-instantiate --parse`. CI compares every 25th | `ladder.TestParsePrintMatchesNix` |
+| Parsing | All 36,860 files of nixpkgs parse as with `nix-instantiate --parse`. Each pull request compares every 25th, and the nightly run all | `ladder.TestParsePrintMatchesNix` |
 | Language | All of Nix's 204 language tests pass. About 6,500 expressions, which call every built-in function, give the same value as Nix or the same error | `ladder.TestNixLanguageSuite`, `eval.TestExpressionsMatchNix`, `eval.TestEveryBuiltinIsCompared` |
 | nixpkgs' tests of `lib` | All pass, among them 265 of the module system | `ladder.TestNixpkgsLibTests` |
 | `.drv` paths | No known differences: `testdata/parity/known-mismatches.txt` is empty. Compared are the top level and the sets in it, the systems of `nixos/release.nix`, and a sample with nixpkgs in the store | `ladder.TestPackageDrvPathsMatchNix`, nightly |
 | Refused packages | goonix refuses the packages that Nix refuses. Unfree, broken, insecure and unsupported ones match once allowed | `ladder.TestPackageDrvPathsMatchNix`, `ladder.TestRefusedPackagesFailLikeNix` |
-| Speed and memory | A NixOS system takes about as long as with Nix, and 1.2 times its memory (5.1 s and 990 MiB; Nix 5.0 s and 840 MiB). The drvPaths of `firefox`, `libreoffice`, `gimp` and `vlc` take 1.0 to 1.2 times Nix's time and 0.8 times its memory. goonix uses 1.4 times as much processor time as time on the clock, because Go collects garbage on other cores | `ladder.TestSystemSpeed` for the system. The time is checked with `GOONIX_SPEED=1`, on an idle machine with 4 cores |
+| Speed and memory | A NixOS system takes about as long as with Nix, and 1.2 times its memory (5.1 s and 990 MiB; Nix 5.0 s and 840 MiB). The drvPaths of `firefox`, `libreoffice`, `gimp` and `vlc` take 1.0 to 1.2 times Nix's time and 0.8 times its memory. goonix uses 1.4 times as much processor time as time on the clock, because Go collects garbage on other cores | `ladder.TestSystemSpeed` for the system. The time is checked each night, on a machine that does nothing else |
 | `.drv` files | The closures of `hello`, `stdenv`, `bash` and `coreutils` match byte for byte | `ladder.TestInstantiateClosureMatchesGolden` |
 | Builds | `runCommand`, `which`, `tree`, `zlib`, `hello`, `lua` and `jq` match Nix in output hash and references | `ladder.TestBuildOutputsMatchNix` |
 | Printing | `goonix eval`, plain and with `--strict`, `--json`, `--xml` and `--raw`, matches Nix in output and exit code on about 200 expressions and command lines | `cmd/goonix.TestEval*MatchesNix` |
 | Search path | `-I`, `NIX_PATH`, `nix-path` in `nix.conf`, channels, tarballs and `flake:` references resolve as in Nix | `cmd/goonix.TestNixPathMatchesNix`, `TestDefaultSearchPathMatchesNix` |
 | Commands | `goonix instantiate` finds the packages of sets and lists as `nix-instantiate` does, and `goonix build` those of `nix-build`, with its exit codes. `derivation-show` prints what `nix derivation show` prints | `cmd/goonix.TestInstantiateMatchesNix`, `TestBuildCommandMatchesNix`, `TestDerivationShowMatchesNix` |
-| Builds from source | 65 packages of the pinned nixpkgs, and all 135 derivations from the bootstrap seeds to `stdenv`, have the hash, size and references that Nix's builds have in cache.nixos.org | `builder.TestFiftyPackagesMatchNix`, `TestStdenvFromSeedsMatchesNix` (build tag `nixpkgsparity`, takes hours) |
+| Builds from source | 65 packages of the pinned nixpkgs, and all 135 derivations from the bootstrap seeds to `stdenv`, have the hash, size and references that Nix's builds have in cache.nixos.org | `builder.TestFiftyPackagesMatchNix`, `TestStdenvFromSeedsMatchesNix`, nightly |
 | Build order | On random graphs builds run in Nix's order, and of several failures the same one is reported | `builder.TestBuildOrderMatchesNix`, `TestFirstFailureMatchesNix` |
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error and exit status, as Nix | `builder.TestOutputChecksMatchNix` |
@@ -96,24 +99,25 @@ on macOS, and newer versions of Nix or nixpkgs.
 
 ## How it is checked
 
-Every pull request is checked with these, some of them by hand for now:
+Every pull request is checked with these:
 
 | Job | Checks |
 |-----|--------|
 | `lint` | gofmt and golangci-lint, for Linux, Windows and macOS |
 | `test` | Build, short tests and `go vet` on Linux and macOS, and no cgo |
-| `race` | The race detector on store, builder, substituter, commands and parser |
+| `race` | The race detector on store, builder, substituter, commands and parser, and on the evaluator with every expression of `eval/testdata` |
 | `windows` | The native `hello` build, and store, builder and substituter tests |
-| `ladder` | The tests next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt` |
+| `ladder` | All tests, next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt`. Each run compares another 200th of nixpkgs |
 | `nix-2-35` | A few comparisons with Nix 2.35.1. May fail |
 
-The nightly run compares every package's `.drv` path with Nix, apart from the
-package sets for other platforms, the Python versions that nixpkgs does not
-recurse into, and the NixOS tests. It also fuzzes the parser, the `.drv` reader
-and the archive reader for ten minutes each.
+And each night with these:
 
-The `lint`, `race` and nightly jobs and the coverage floor are not in
-`.github/workflows` yet. Until they are, they are run by hand, and so are the tests of
-`parser`, `fetch` and `substituter` that compare with Nix: the `ladder` job there
-has only one test of `substituter`. All packages were
-last compared on 2026-12-26.
+| Job | Checks |
+|-----|--------|
+| `packages` | Every package's `.drv` path, apart from the package sets for other platforms, the Python versions that nixpkgs does not recurse into, and the NixOS tests |
+| `builds`, `stdenv` | The 65 packages, and `stdenv` from the bootstrap seeds, built from source |
+| `speed` | A NixOS system in at most 1.5 times Nix's time and memory |
+| `parse` | Every file of nixpkgs |
+| `fuzz` | The parser, the `.drv` reader and the archive reader, for ten minutes each |
+
+`scripts/lint.sh`, `scripts/race.sh` and `scripts/nix-tests.sh` run the same checks by hand.

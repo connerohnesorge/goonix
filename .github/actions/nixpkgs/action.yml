@@ -1,0 +1,19 @@
+name: Pinned nixpkgs
+description: Unpack the nixpkgs of testdata/pinned-nixpkgs-rev to testdata/nixpkgs, from the cache if it is there
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: nixpkgs.tar.gz
+        key: nixpkgs-${{ hashFiles('testdata/pinned-nixpkgs-rev') }}
+        enableCrossOsArchive: true
+    - shell: bash
+      run: |
+        if [ ! -s nixpkgs.tar.gz ]; then
+          rev=$(cat testdata/pinned-nixpkgs-rev)
+          curl -fsSL --retry 5 -o nixpkgs.part "https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz"
+          mv nixpkgs.part nixpkgs.tar.gz
+        fi
+        mkdir -p testdata/nixpkgs
+        tar -xzf nixpkgs.tar.gz -C testdata/nixpkgs --strip-components=1

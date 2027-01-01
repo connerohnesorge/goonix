@@ -63,15 +63,15 @@ in builtins.concatMap top (builtins.attrNames pkgs)`
 // configuration that allows it. The systems of nixos/release.nix are compared
 // too, and some packages of a nixpkgs that is itself in the store.
 //
-// That takes hours, so GOONIX_PACKAGES=2/20 selects one part of twenty and the
-// test does nothing without it. Mismatches listed in
+// That takes hours, so GOONIX_PACKAGES=2/20 selects one part of twenty, and the
+// test is skipped without it. Mismatches listed in
 // testdata/parity/known-mismatches.txt are allowed. A listed package that
 // matches fails the test, so the list can only shrink.
 func TestPackageDrvPathsMatchNix(t *testing.T) {
 	part, parts := 0, 0
 	sel := os.Getenv("GOONIX_PACKAGES")
 	if sel == "" {
-		return
+		t.Skip("GOONIX_PACKAGES does not say which part to compare")
 	}
 	if n, err := fmt.Sscanf(sel, "%d/%d", &part, &parts); n != 2 || err != nil || part < 1 || part > parts {
 		t.Fatalf("GOONIX_PACKAGES=%q, want for example 2/20", sel)

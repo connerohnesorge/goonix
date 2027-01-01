@@ -26,6 +26,9 @@ type Layout struct {
 func MustLayout(t *testing.T) Layout {
 	t.Helper()
 	if _, err := exec.LookPath("nix-instantiate"); err != nil {
+		if os.Getenv("GOONIX_REQUIRE_NIX_224") == "1" {
+			t.Fatal("nix-instantiate not on PATH")
+		}
 		t.Skip("nix-instantiate not on PATH")
 	}
 	testdata := filepath.Join(testutil.ModuleRoot(t), "testdata")
