@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/drvdiff"
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/eval"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 func cmdDerivationShow(args []string) error {

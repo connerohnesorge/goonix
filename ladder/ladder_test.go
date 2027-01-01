@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/eval"
 	"github.com/connerohnesorge/goonix/internal/drvdiff"
+	"github.com/connerohnesorge/goonix/internal/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
+	"github.com/connerohnesorge/goonix/internal/store"
 	"github.com/connerohnesorge/goonix/internal/testutil"
-	"github.com/connerohnesorge/goonix/store"
 )
 
 func ladderRoot(t *testing.T) string {

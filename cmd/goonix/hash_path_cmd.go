@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/internal/store/local"
 )
 
 // cmdHashPath prints the SHA-256 NAR hash of each path in Nix base32, as

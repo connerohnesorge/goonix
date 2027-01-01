@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/internal/store/local"
 )
 
 func TestGoonixGCRespectsRoots(t *testing.T) {

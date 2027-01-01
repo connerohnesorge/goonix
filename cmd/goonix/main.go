@@ -22,10 +22,10 @@ import (
 	"runtime/debug"
 	"runtime/pprof"
 
-	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/builder"
+	"github.com/connerohnesorge/goonix/internal/eval"
 	"github.com/connerohnesorge/goonix/internal/nixversion"
-	"github.com/connerohnesorge/goonix/parser"
+	"github.com/connerohnesorge/goonix/internal/parser"
 )
 
 // startProfile starts a CPU profile in $GOONIX_CPUPROFILE. The function that it

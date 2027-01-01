@@ -12,7 +12,8 @@ import (
 	"testing"
 )
 
-// TestAcceptanceTestsExist looks up every test that docs/acceptance.md names.
+// TestAcceptanceTestsExist looks up every test that docs/acceptance.md names. The
+// document leaves out "internal/" from the names of packages.
 func TestAcceptanceTestsExist(t *testing.T) {
 	root := ladderRoot(t)
 	doc, err := os.ReadFile(filepath.Join(root, "docs", "acceptance.md"))
@@ -27,10 +28,9 @@ func TestAcceptanceTestsExist(t *testing.T) {
 	for _, m := range named {
 		dir, name := m[1], m[2]
 		if _, ok := sources[dir]; !ok {
-			files, err := filepath.Glob(filepath.Join(root, dir, "*_test.go"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			files, _ := filepath.Glob(filepath.Join(root, dir, "*_test.go"))
+			internal, _ := filepath.Glob(filepath.Join(root, "internal", dir, "*_test.go"))
+			files = append(files, internal...)
 			var all strings.Builder
 			for _, f := range files {
 				b, err := os.ReadFile(f)

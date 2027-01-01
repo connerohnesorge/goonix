@@ -16,7 +16,7 @@
   `GOONIX_PACKAGES=1/60 go test ./ladder -run PackageDrvPaths -v`.
 - `GOONIX_PARSE=all go test ./ladder -run ParsePrint` parses every file of nixpkgs
   with goonix and Nix, in about 8 minutes.
-- `GOONIX_FUZZ_NIX=1 go test ./parser -run FuzzParse` compares the parser with
+- `GOONIX_FUZZ_NIX=1 go test ./internal/parser -run FuzzParse` compares the parser with
   `nix-instantiate --parse`. Add `-fuzz FuzzParse` to try random programs.
 - `ladder.TestNixLanguageSuite` runs Nix's own language tests. It downloads
   them. A few are in `testdata/lang`, under their own license. `testdata/parity/lang-exceptions.txt`

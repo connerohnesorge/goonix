@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 // An expression that reads what a derivation makes has that derivation built

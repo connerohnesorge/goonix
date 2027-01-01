@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/connerohnesorge/goonix/store"
-	"github.com/connerohnesorge/goonix/store/local"
+	"github.com/connerohnesorge/goonix/internal/store"
+	"github.com/connerohnesorge/goonix/internal/store/local"
 )
 
 // buildRig runs goonix build in one store. Builds use /bin/sh in the sandbox.

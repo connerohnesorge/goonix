@@ -33,9 +33,9 @@ The prototypes were removed once the evaluator was measured. Building a small se
 and 35 allocations with pointers, and 1.1 µs and 8 allocations with an arena.
 Reading it took 0.14 µs with both.
 
-`eval/value.go` reads values through `unsafe.Pointer`, which the garbage collector
-follows like any other pointer. Besides the methods of `Value`, only `eval/env.go`,
-for the slots of a scope, and `eval/thunk.go` do so.
+`internal/eval/value.go` reads values through `unsafe.Pointer`, which the garbage collector
+follows like any other pointer. Besides the methods of `Value`, only `internal/eval/env.go`,
+for the slots of a scope, and `internal/eval/thunk.go` do so.
 Reading a file makes a string of its bytes in the same way, without a copy.
 
 ## Reconsider when

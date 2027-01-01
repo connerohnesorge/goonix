@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/eval"
 	"github.com/connerohnesorge/goonix/internal/oracle"
-	"github.com/connerohnesorge/goonix/parser"
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/parser"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 // nixLangHash is the hash of tests/functional/lang at oracle.NixCommit.

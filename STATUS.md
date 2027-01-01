@@ -22,8 +22,8 @@ Nix, and not from hand-written values.
 
 Out of scope: a daemon, remote builders, content-addressed derivations, builds
 on macOS, and newer versions of Nix or nixpkgs. The options that `goonix build` lacks
-are known gaps, listed below. Only the `goonix` command is stable. Its Go packages are not
-an interface for other programs.
+are known gaps, listed below. Only the `goonix` command is stable. Its Go packages are
+in `internal/`, so other programs cannot import them.
 
 ## Where it stands
 
@@ -45,7 +45,7 @@ an interface for other programs.
 | Sandbox | A builder that writes down its process, environment and files sees the same in goonix as in Nix | `builder.TestSandboxLooksLikeNix` |
 | Output checks | Allowed and disallowed references, circles, fixed hashes, reference graphs, platforms and features give the same output, or the same error and exit status, as Nix | `builder.TestOutputChecksMatchNix` |
 | Windows | The `hello` in `pkgs/windows`, which comes from NovaNix, builds natively and matches NovaNix's hash | `scripts/windows-e2e.sh`, CI job `windows` |
-| Store, garbage collection | Reference closure from direct, indirect and profile roots | `store/local`, `cmd/goonix` |
+| Store, garbage collection | Reference closure from direct, indirect and profile roots | `internal/store/local`, `cmd/goonix` |
 | Store paths | 171 texts, sources, derivations and `<nix/fetchurl.nix>` calls give Nix's path or its error | `eval.TestSourcePathsMatchNix` |
 | Binary cache | Closures from cache.nixos.org, and from caches that Nix writes in five compression formats, give the store that Nix gets | `substituter.TestSubstituteHelloMatchesNix`, `TestSubstituteFromNixCache` |
 | Fetchers | `fetchGit`, `fetchMercurial`, `fetchTarball`, `fetchurl` and the git, hg, path, tarball and file types of `fetchTree` give Nix's attributes, paths and errors in 260 cases, over local repositories and a local server | `eval.TestFetchGitMatchesNix`, `TestFetchMercurialMatchesNix`, `TestFetchURLMatchesNix`, `TestGetFlakeMatchesNix` |
@@ -105,7 +105,7 @@ Every pull request is checked with these:
 |-----|--------|
 | `lint` | gofmt and golangci-lint, for Linux, Windows and macOS |
 | `test` | Build, short tests and `go vet` on Linux and macOS, and no cgo |
-| `race` | The race detector on store, builder, substituter, commands and parser, and on the evaluator with every expression of `eval/testdata` |
+| `race` | The race detector on store, builder, substituter, commands and parser, and on the evaluator with every expression of `internal/eval/testdata` |
 | `windows` | The native `hello` build, and store, builder and substituter tests |
 | `ladder` | All tests, next to Nix 2.24.9. A test that skips fails the job. No package's coverage may fall below `scripts/coverage-floor.txt`. Each run compares another 200th of nixpkgs |
 | `nix-2-35` | A few comparisons with Nix 2.35.1. May fail |

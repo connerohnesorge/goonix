@@ -74,5 +74,5 @@ done
 echo "Wrote testdata/golden/parity.txt"
 
 # The paths, attributes and errors of the fetchers and of files in the store.
-(cd "$ROOT" && PATH="$(dirname "$(command -v "$NIX")"):$PATH" GOONIX_REQUIRE_NIX_224=1 CGO_ENABLED=0 go test ./eval -count=1 -update-nix \
+(cd "$ROOT" && PATH="$(dirname "$(command -v "$NIX")"):$PATH" GOONIX_REQUIRE_NIX_224=1 CGO_ENABLED=0 go test ./internal/eval -count=1 -update-nix \
   -run '^(TestFetchGitMatchesNix|TestFetchMercurialMatchesNix|TestFetchURLMatchesNix|TestSourcePathsMatchNix|TestSourceInsideTheStore)$')

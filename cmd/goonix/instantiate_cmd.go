@@ -7,7 +7,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/connerohnesorge/goonix/eval"
+	"github.com/connerohnesorge/goonix/internal/eval"
 )
 
 func cmdInstantiate(args []string) error {

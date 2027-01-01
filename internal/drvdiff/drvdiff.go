@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 // Loader finds the derivation at a store path.

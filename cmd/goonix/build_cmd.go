@@ -11,11 +11,11 @@ import (
 
 	"github.com/nix-community/go-nix/pkg/narinfo/signature"
 
-	"github.com/connerohnesorge/goonix/builder"
-	"github.com/connerohnesorge/goonix/eval"
-	"github.com/connerohnesorge/goonix/store"
-	"github.com/connerohnesorge/goonix/store/local"
-	"github.com/connerohnesorge/goonix/substituter"
+	"github.com/connerohnesorge/goonix/internal/builder"
+	"github.com/connerohnesorge/goonix/internal/eval"
+	"github.com/connerohnesorge/goonix/internal/store"
+	"github.com/connerohnesorge/goonix/internal/store/local"
+	"github.com/connerohnesorge/goonix/internal/substituter"
 )
 
 func cmdBuild(args []string) error {

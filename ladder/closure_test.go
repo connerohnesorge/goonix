@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/connerohnesorge/goonix/store"
+	"github.com/connerohnesorge/goonix/internal/store"
 )
 
 // buildGoonix compiles cmd/goonix once per test into dir.

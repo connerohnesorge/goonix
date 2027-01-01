@@ -1,7 +1,7 @@
 # Acceptance boxes and their tests
 
 Every acceptance box of issues #2 to #14 has the tests that show it, or the reason why it does not apply.
-`TestAcceptanceTestsExist` checks that these tests are still there.
+`TestAcceptanceTestsExist` checks that these tests are still there. The names of packages leave out `internal/`.
 
 ## [#2](https://github.com/connerohnesorge/goonix/issues/2) Scaffolding
 
